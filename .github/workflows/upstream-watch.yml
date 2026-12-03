@@ -71,9 +71,6 @@ jobs:
           fi
           if [ -z "$existing" ]; then
             closed="$(gh pr list --head "$branch" --state closed --limit 1 --json number,url --jq '.[0] | select(.number != null) | "\(.number) \(.url)"')"
-            if [ -z "$closed" ]; then
-              closed="$(gh pr list --label upstream-sync --state closed --limit 1 --json number,url --jq '.[0] | select(.number != null) | "\(.number) \(.url)"')"
-            fi
             if [ -n "$closed" ]; then
               closed_number="${closed%% *}"
               closed_url="${closed#* }"
