@@ -60,12 +60,11 @@ function renderFileList(lines, files) {
   if (files.length > 50) lines.push('- ... ' + (files.length - 50) + ' more files');
 }
 
-function renderReport(changed, fingerprint, generatedAt, patchName) {
+function renderReport(changed, fingerprint, patchName) {
   const lines = [];
-  lines.push('# Upstream sync review - ' + generatedAt.slice(0, 10));
+  lines.push('# Upstream sync review');
   lines.push('');
   lines.push('Fingerprint: ' + fingerprint);
-  lines.push('Generated: ' + generatedAt);
   lines.push('');
   lines.push('This PR is a draft review vehicle and the **only** merge vehicle for this sync. It records detected upstream commits; it does not auto-merge or auto-port code.');
   lines.push('');
@@ -168,7 +167,7 @@ async function main() {
   const patch = renderCandidatePatch(triaged);
   const patchName = patch ? fingerprint + '.patch' : '';
   const reportPath = path.join(outputDir, fingerprint + '.md');
-  const report = renderReport(triaged, fingerprint, new Date().toISOString(), patchName);
+  const report = renderReport(triaged, fingerprint, patchName);
   await mkdir(outputDir, { recursive: true });
   await writeFile(reportPath, report);
   if (patch) await writeFile(path.join(outputDir, patchName), patch);

@@ -55,35 +55,79 @@ jobs:
         run: |
           set -euo pipefail
           branch="$BRANCH"
-          # Lifecycle invariant: one sync PR per fingerprint branch.
+          # Reuse the single open sync PR. Report updates are additive and never force-pushed.
           # This workflow never closes, reopens, or replaces a PR.
+          open_prs="$(gh pr list --label upstream-sync --state open --limit 2 --json number,headRefName --jq '.[] | "\(.number) \(.headRefName)"')"
+          open_count="$(printf '%s\n' "$open_prs" | sed '/^$/d' | wc -l | tr -d ' ')"
+          if [ "$open_count" -gt 1 ]; then
+            echo "::error::Multiple open upstream-sync PRs found. Keep one and close/merge the others manually, then re-run." >&2
+            exit 1
+          fi
+          existing=""
+          if [ "$open_count" -eq 1 ]; then
+            existing="${open_prs%% *}"
+            branch="${open_prs#* }"
+            echo "Reusing open sync PR #$existing on branch $branch"
+          fi
+          if [ -z "$existing" ]; then
+            closed="$(gh pr list --head "$branch" --state closed --limit 1 --json number,url --jq '.[0] | select(.number != null) | "\(.number) \(.url)"')"
+            if [ -z "$closed" ]; then
+              closed="$(gh pr list --label upstream-sync --state closed --limit 1 --json number,url --jq '.[0] | select(.number != null) | "\(.number) \(.url)"')"
+            fi
+            if [ -n "$closed" ]; then
+              closed_number="${closed%% *}"
+              closed_url="${closed#* }"
+              echo "::error::Sync PR #$closed_number ($closed_url) is closed. This workflow never closes, reopens, or replaces a sync PR. Reopen it or resolve the branch manually, then re-run." >&2
+              exit 1
+            fi
+          fi
+          artifact_dir="$(mktemp -d)"
+          cp "$REPORT_PATH" "$artifact_dir/report.md"
+          if [ -n "${PATCH_PATH:-}" ]; then
+            cp "$PATCH_PATH" "$artifact_dir/candidate.patch"
+          fi
+          rm -f "$REPORT_PATH"
+          if [ -n "${PATCH_PATH:-}" ]; then
+            rm -f "$PATCH_PATH"
+          fi
           remote_exists=0
           if git ls-remote --exit-code --heads origin "$branch" >/dev/null 2>&1; then
             remote_exists=1
           fi
+          if [ -n "$existing" ] && [ "$remote_exists" -eq 0 ]; then
+            echo "::error::Open sync PR #$existing points at missing branch $branch; refusing to create a replacement." >&2
+            exit 1
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           if [ "$remote_exists" -eq 0 ]; then
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git checkout -B "$branch"
-            git add "$REPORT_PATH"
-            if [ -n "${PATCH_PATH:-}" ]; then
-              git add "$PATCH_PATH"
-            fi
+          else
+            git fetch --quiet origin "$branch"
+            git checkout -B "$branch" "origin/$branch"
+          fi
+          mkdir -p "$(dirname "$REPORT_PATH")"
+          cp "$artifact_dir/report.md" "$REPORT_PATH"
+          if [ -n "${PATCH_PATH:-}" ]; then
+            cp "$artifact_dir/candidate.patch" "$PATCH_PATH"
+          fi
+          git add "$REPORT_PATH"
+          if [ -n "${PATCH_PATH:-}" ]; then
+            git add "$PATCH_PATH"
+          fi
+          if git diff --cached --quiet; then
+            echo "Report/patch already up to date on $branch"
+          else
             git commit -m "chore: record upstream review ($FINGERPRINT)"
             git push origin "HEAD:$branch"
           fi
-          existing="$(gh pr list --head "$branch" --state open --limit 1 --json number --jq '.[0].number // empty')"
+          if [ -z "$existing" ]; then
+            existing="$(gh pr list --head "$branch" --state open --limit 1 --json number --jq '.[0].number // empty')"
+          fi
           if [ -n "$existing" ]; then
             gh pr edit "$existing" --title "chore: upstream sync review $FINGERPRINT" --body-file "$REPORT_PATH"
             pr_number="$existing"
           else
-            closed="$(gh pr list --head "$branch" --state closed --limit 1 --json number,url --jq '.[0] | select(.number != null) | "\(.number) \(.url)"')"
-            if [ -n "$closed" ]; then
-              closed_number="${closed%% *}"
-              closed_url="${closed#* }"
-              echo "::error::Sync PR #$closed_number ($closed_url) is closed for branch $branch. This workflow never closes, reopens, or replaces a sync PR. Reopen it or delete the branch explicitly, then re-run." >&2
-              exit 1
-            fi
             if ! gh pr create --draft --base main --head "$branch" --title "chore: upstream sync review $FINGERPRINT" --body-file "$REPORT_PATH" --label upstream-sync; then
               echo "::error::Could not create PR. This workflow does not replace or reopen PRs; resolve the branch/PR state manually, then re-run." >&2
               exit 1

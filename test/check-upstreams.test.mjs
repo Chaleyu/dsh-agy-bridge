@@ -81,6 +81,19 @@ test('triage never advances checked; the port commit must do it', async () => {
     assert.match(report, /Do not merge this PR until the port commit is included/);
     assert.match(report, /Port relevant changes into \*\*this same PR branch\*\*/);
     assert.match(report, /set commit \*\*and\*\* checked/);
+    assert.doesNotMatch(report, /Generated:/);
+    const second = await execFileAsync(process.execPath, [
+      path.join(root, 'scripts/check-upstreams.mjs'),
+      '--manifest',
+      manifestPath,
+      '--output-dir',
+      outputDir,
+    ], {
+      cwd: root,
+      env: { ...process.env, GITHUB_API_URL: apiBase, GITHUB_TOKEN: 'test' },
+    });
+    assert.match(second.stdout, /upstreams\.json left unchanged/);
+    assert.equal(await readFile(path.join(outputDir, reports[0]), 'utf8'), report);
     assert.ok(requests.some((url) => url && url.includes('/compare/')));
   } finally {
     await new Promise((resolve) => server.close(resolve));
