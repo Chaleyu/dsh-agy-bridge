@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "updatedAt": "2026-12-02T14:00:00Z",
+  "updatedAt": "2026-12-03T17:43:31.515Z",
   "upstreams": {
     "dsh-agy-native": {
       "repo": "weijiafu14/dsh-agy-native",
@@ -42,8 +42,8 @@
       "repo": "amlyczz/dsh-agy-link",
       "ref": "main",
       "commit": "f58b41fa7baaa43dc6def1f21090ec12253d733f",
-      "checked": "f58b41fa7baaa43dc6def1f21090ec12253d733f",
-      "checkedAt": "2026-12-02T11:21:34Z",
+      "checked": "aaca21e45c9fd8a7761ce1f4c7102a2c784b91fb",
+      "checkedAt": "2026-12-03T17:43:31.515Z",
       "license": "MIT",
       "areas": [
         "agy CLI image bridge",
