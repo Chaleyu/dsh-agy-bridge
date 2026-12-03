@@ -72,6 +72,7 @@ pnpm test        # node:test
 
 - `scripts/triage-upstreams.mjs` 实现 glob 匹配与三分类：先 `include`（relevant），再 `exclude`（excluded），其余为 `needs semantic review`。
 - `upstreams.json` 的 `triage.include/exclude` 只决定候选范围，不自动改代码；`dsh-agy-link` 的账号池、OAuth、quota、客户端 UI 等路径保持 excluded。
-- `scripts/check-upstreams.mjs` 在报告中输出三组计数与文件，并生成 `.github/upstream-sync/<fingerprint>.patch`；补丁只含 relevant 文件，使用上游路径，明确不可直接应用。
-- `upstream-watch.yml` 创建/更新 draft PR 后，默认请求 `github.repository_owner` 评审（组织仓库用 `vars.UPSTREAM_SYNC_REVIEWER` 指定 User）；不自动 approve、不自动 merge、不发布。
-- DSH 侧栏“代码评审”接收 reviewer 请求；人工或 LLM 在本地完成语义移植，跑 CI 后手动 merge。
+- `scripts/check-upstreams.mjs` 在报告中输出三组计数与文件，并生成 `.github/upstream-sync/<fingerprint>.patch`；补丁只含 relevant 文件，使用上游路径，明确不可直接应用。该脚本**不修改** `upstreams.json` 的 `commit`/`checked`，只把 detected head 写进报告。
+- `upstream-watch.yml` 创建的初始同步分支只提交报告/候选补丁，不推进 `checked`；创建/更新 draft PR 后，默认请求 `github.repository_owner` 评审（组织仓库用 `vars.UPSTREAM_SYNC_REVIEWER` 指定 User）。
+- DSH 侧栏“代码评审”接收 reviewer 请求；人工或 LLM 在**该 PR 的同一分支**完成语义移植，更新 `commit`/`checked`/`checkedAt`，跑 CI 后只 merge 这一个 PR。
+- **禁止先合并 triage 提交再合并移植提交**：那会让未移植的 HEAD 被标记为已同步。若某上游全部 excluded/确认无需移植，也应在同一 PR 说明并把 `commit`/`checked` 推进到 detected head 后一次 merge。

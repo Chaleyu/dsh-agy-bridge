@@ -63,11 +63,11 @@ jobs:
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git checkout -B "$branch"
-            git add upstreams.json "$REPORT_PATH"
+            git add "$REPORT_PATH"
             if [ -n "${PATCH_PATH:-}" ]; then
               git add "$PATCH_PATH"
             fi
-            git commit -m "chore: record upstream updates ($FINGERPRINT)"
+            git commit -m "chore: record upstream review ($FINGERPRINT)"
             git push origin "HEAD:$branch"
           fi
           existing="$(gh pr list --head "$branch" --state open --limit 1 --json number --jq '.[0].number // empty')"

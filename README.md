@@ -91,15 +91,15 @@ dsh plugin --profile desktop add link:$(pwd)
 - `.github/workflows/upstream-watch.yml`：每周一 `02:17 UTC`（及手动触发）检测 `upstreams.json` 中三个上游的 HEAD。有变化时：
   1. 在 `.github/upstream-sync/` 生成变更报告和候选补丁；
   2. 按 `upstreams.json` 的 `triage.include` / `triage.exclude` 把文件分为 `relevant`、`needs semantic review`、`excluded`；
-  3. 创建/更新 `upstream-sync` Issue 和 **draft** PR，并自动请求 reviewer；
+  3. 创建/更新 `upstream-sync` Issue 和 **draft** PR（初始分支只含报告/补丁，**不推进** `checked`），并自动请求 reviewer；
   4. 在 PR 分支运行同一套 CI。
 
   **不会自动合并、不会创建 tag、不会发布 npm。**
 
 `upstreams.json` 的状态字段：
 
-- `commit`：上次已人工移植并验证的基线。
-- `checked`：最近一次检测到的上游 HEAD；监控工作流只更新它。
+- `commit`：上次已人工移植并验证的基线；由移植提交维护。
+- `checked`：监控比较用的基线，正常与 `commit` 相同；**工作流不会自动更新它**，只有同一同步 PR 中的移植提交才推进它。
 - `triage.include`：允许进入候选补丁的上游路径；命中即 `relevant`。
 - `triage.exclude`：明确排除的路径（TOS/账号/OAuth 边界、生成物或无关模块）；未命中 include/exclude 的文件归入 `needs semantic review`。
 
@@ -107,10 +107,14 @@ dsh plugin --profile desktop add link:$(pwd)
 
 1. 在 DSH 侧栏的“代码评审”打开 draft PR（reviewer 已自动请求；也可直接用 PR URL 打开）。
 2. 查看报告与候选补丁。候选补丁使用上游路径，只包含 `relevant` 文件，**不能直接 `git apply`**；`needs semantic review` 需要逐项判断，`excluded` 不迁入。
-3. 人工或驱动 LLM 把相关改动移植到本地分支并处理冲突。
+3. 在**该 PR 的同一分支**上人工或驱动 LLM 完成移植并处理冲突；不要先合并 triage 提交。
 4. 运行 `node scripts/security-audit.mjs`、`pnpm typecheck`、`pnpm test`、`pnpm build`，并提交 `dist/`。
-5. 把对应上游的 `commit` 设为 `checked`；如许可证有变化更新 `THIRD-PARTY-NOTICES.md`。
-6. 将 draft PR 标记为 ready，人工 review 后手动 merge。draft 状态和人工 review 是防止误合并的最后一道闸门。
+5. 在移植提交中把对应上游的 `commit` 和 `checked` 都设为报告里的 detected head，并更新 `checkedAt`；如许可证有变化更新 `THIRD-PARTY-NOTICES.md`。
+6. 将 draft PR 标记为 ready，人工 review 后**只 merge 这一个 PR**。draft 状态和人工 review 是防止误合并的最后一道闸门。
+
+**禁止在移植前合并 triage PR。** 初始 PR 只有报告和候选补丁；先合并会把未移植的 HEAD 错误标记为 `checked`。正确顺序是：同一 PR 内评审 → 移植 → 验证 → 更新基线 → 一次 merge。
+
+若某个上游的改动全部被 triage 排除且确认无需移植，也应在这个 PR 中说明理由、把 `commit`/`checked` 推进到 detected head，然后一次 merge，避免下一次检测重复生成同一个 PR。
 
 自动 reviewer 默认取 `vars.UPSTREAM_SYNC_REVIEWER`，未设置时使用 `github.repository_owner`。用户仓库的 owner 是 User，可直接请求；组织仓库需要把该变量设为一个 User 账号，否则工作流会跳过并给出 notice。
 

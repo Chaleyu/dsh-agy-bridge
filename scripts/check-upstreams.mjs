@@ -67,7 +67,9 @@ function renderReport(changed, fingerprint, generatedAt, patchName) {
   lines.push('Fingerprint: ' + fingerprint);
   lines.push('Generated: ' + generatedAt);
   lines.push('');
-  lines.push('This PR is a draft review vehicle. It records detected upstream commits; it does not auto-merge or auto-port code.');
+  lines.push('This PR is a draft review vehicle and the **only** merge vehicle for this sync. It records detected upstream commits; it does not auto-merge or auto-port code.');
+  lines.push('');
+  lines.push('> **Do not merge this PR until the port commit is included.** Merging a triage-only commit first advances the baseline without the ported code.');
   lines.push('');
   lines.push('| Upstream | Baseline | Latest | Compare | Relevant | Review | Excluded |');
   lines.push('| --- | --- | --- | --- | --- | --- | --- |');
@@ -122,11 +124,11 @@ function renderReport(changed, fingerprint, generatedAt, patchName) {
   lines.push('Triage uses triage.include/triage.exclude from upstreams.json. Include wins over exclude; unmatched files are marked review.');
   lines.push('');
   lines.push('1. Start with Relevant candidates and the candidate patch. The patch uses upstream paths and is not directly applyable.');
-  lines.push('2. Port relevant changes into the bridge; for Needs semantic review, compare the local mapping before editing. Excluded files are intentionally out of scope (TOS/account/OAuth boundaries).');
+  lines.push('2. Port relevant changes into **this same PR branch**; for Needs semantic review, compare the local mapping before editing. Excluded files are intentionally out of scope (TOS/account/OAuth boundaries). Do not merge the triage-only commit first.');
   lines.push('3. Run node scripts/security-audit.mjs, pnpm typecheck, pnpm test, and pnpm build; commit the rebuilt dist/.');
-  lines.push('4. For each reviewed upstream, set commit to checked in upstreams.json and keep checkedAt.');
+  lines.push('4. In this same PR branch, after porting, set commit **and** checked to the detected head in upstreams.json, and set checkedAt. This is the only step that advances the baseline.');
   lines.push('5. Update THIRD-PARTY-NOTICES.md if any upstream license or copyright changed.');
-  lines.push('6. Have the repository owner review in DSH code review, then mark this draft PR ready only after the human/LLM port and CI pass. This workflow never merges or publishes.');
+  lines.push('6. Have the repository owner review in DSH code review, then mark this draft PR ready and merge this single PR once. Never merge triage and port as two separate PRs. This workflow never merges or publishes.');
   lines.push('');
   return lines.join('\n') + '\n';
 }
@@ -170,13 +172,7 @@ async function main() {
   await mkdir(outputDir, { recursive: true });
   await writeFile(reportPath, report);
   if (patch) await writeFile(path.join(outputDir, patchName), patch);
-  const now = new Date().toISOString();
-  for (const item of changed) {
-    item.entry.checked = item.head.sha;
-    item.entry.checkedAt = now;
-  }
-  manifest.updatedAt = now;
-  await writeFile(manifestPath, JSON.stringify(manifest, null, 2) + '\n');
+  console.log('upstreams.json left unchanged; the port commit in this PR must advance commit/checked after review.');
   const relativeReport = path.relative(process.cwd(), reportPath).split(path.sep).join('/');
   const relativePatch = patchName ? path.relative(process.cwd(), path.join(outputDir, patchName)).split(path.sep).join('/') : '';
   await setOutput('changed', 'true');
