@@ -118,6 +118,8 @@ dsh plugin --profile desktop add link:$(pwd)
 
 自动 reviewer 默认取 `vars.UPSTREAM_SYNC_REVIEWER`，未设置时使用 `github.repository_owner`。用户仓库的 owner 是 User，可直接请求；组织仓库需要把该变量设为一个 User 账号，否则工作流会跳过并给出 notice。
 
+**PR 生命周期：** 每个 fingerprint 只维护一个同步 PR。工作流只创建/更新 open PR，**不会自动关闭、重开或替换 PR**。如果同步 PR 被人工关闭，后续运行会报错并在日志中给出该 PR 链接，要求人工重开或显式删除分支；不会自动创建第二个 PR。修复同步分支时请直接更新同一个 PR，不要关闭后重开。
+
 如果仓库设置禁止 GitHub Actions 创建 pull request，需要在 **Settings → Actions → General** 允许创建 PR；本工作流本身从不 approve 或 merge。
 
 ### 诊断

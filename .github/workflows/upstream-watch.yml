@@ -55,6 +55,8 @@ jobs:
         run: |
           set -euo pipefail
           branch="$BRANCH"
+          # Lifecycle invariant: one sync PR per fingerprint branch.
+          # This workflow never closes, reopens, or replaces a PR.
           remote_exists=0
           if git ls-remote --exit-code --heads origin "$branch" >/dev/null 2>&1; then
             remote_exists=1
@@ -75,8 +77,15 @@ jobs:
             gh pr edit "$existing" --title "chore: upstream sync review $FINGERPRINT" --body-file "$REPORT_PATH"
             pr_number="$existing"
           else
+            closed="$(gh pr list --head "$branch" --state closed --limit 1 --json number,url --jq '.[0] | select(.number != null) | "\(.number) \(.url)"')"
+            if [ -n "$closed" ]; then
+              closed_number="${closed%% *}"
+              closed_url="${closed#* }"
+              echo "::error::Sync PR #$closed_number ($closed_url) is closed for branch $branch. This workflow never closes, reopens, or replaces a sync PR. Reopen it or delete the branch explicitly, then re-run." >&2
+              exit 1
+            fi
             if ! gh pr create --draft --base main --head "$branch" --title "chore: upstream sync review $FINGERPRINT" --body-file "$REPORT_PATH" --label upstream-sync; then
-              echo "::error::Could not create PR. If this branch has a closed PR, delete or rename the branch, then re-run." >&2
+              echo "::error::Could not create PR. This workflow does not replace or reopen PRs; resolve the branch/PR state manually, then re-run." >&2
               exit 1
             fi
             pr_number="$(gh pr view "$branch" --json number --jq .number)"

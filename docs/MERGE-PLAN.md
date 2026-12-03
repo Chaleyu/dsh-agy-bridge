@@ -76,3 +76,4 @@ pnpm test        # node:test
 - `upstream-watch.yml` 创建的初始同步分支只提交报告/候选补丁，不推进 `checked`；创建/更新 draft PR 后，默认请求 `github.repository_owner` 评审（组织仓库用 `vars.UPSTREAM_SYNC_REVIEWER` 指定 User）。
 - DSH 侧栏“代码评审”接收 reviewer 请求；人工或 LLM 在**该 PR 的同一分支**完成语义移植，更新 `commit`/`checked`/`checkedAt`，跑 CI 后只 merge 这一个 PR。
 - **禁止先合并 triage 提交再合并移植提交**：那会让未移植的 HEAD 被标记为已同步。若某上游全部 excluded/确认无需移植，也应在同一 PR 说明并把 `commit`/`checked` 推进到 detected head 后一次 merge。
+- **PR 生命周期**：每个 fingerprint 只维护一个 PR；工作流只创建/更新 open PR，不自动关闭、重开或替换。若 PR 被人工关闭，后续运行会报错并给出 PR 链接，要求人工重开或显式删除分支，不会自动生成第二个 PR；修复分支时直接更新同一个 PR。
