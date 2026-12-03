@@ -1,0 +1,57 @@
+{
+  "schemaVersion": 1,
+  "updatedAt": "2026-12-02T14:00:00Z",
+  "upstreams": {
+    "dsh-agy-native": {
+      "repo": "weijiafu14/dsh-agy-native",
+      "ref": "main",
+      "commit": "25ea45c34b9fb5deb75a84b2ee99a87b5bf225cd",
+      "checked": "25ea45c34b9fb5deb75a84b2ee99a87b5bf225cd",
+      "checkedAt": "2026-11-30T07:50:02Z",
+      "license": "MIT",
+      "areas": [
+        "ACP adapter",
+        "worker pool",
+        "MCP reverse bridge",
+        "session sync",
+        "trajectory DB",
+        "catalog",
+        "binary",
+        "doctor",
+        "CLI"
+      ],
+      "mapping": "docs/MERGE-PLAN.md"
+    },
+    "dsh-llm-agy": {
+      "repo": "flg1217/dsh-llm-agy",
+      "ref": "master",
+      "commit": "38620ffebdcaf014346e2325a49ee9ca413ab738",
+      "checked": "38620ffebdcaf014346e2325a49ee9ca413ab738",
+      "checkedAt": "2026-11-03T06:22:43Z",
+      "license": "MIT",
+      "areas": [
+        "search provider",
+        "search tool",
+        "delegation guide",
+        "dedicated subagent",
+        "image understanding"
+      ],
+      "mapping": "docs/MERGE-PLAN.md"
+    },
+    "dsh-agy-link": {
+      "repo": "amlyczz/dsh-agy-link",
+      "ref": "main",
+      "commit": "f58b41fa7baaa43dc6def1f21090ec12253d733f",
+      "checked": "f58b41fa7baaa43dc6def1f21090ec12253d733f",
+      "checkedAt": "2026-12-02T11:21:34Z",
+      "license": "MIT",
+      "areas": [
+        "agy CLI image bridge",
+        "image prompt contract",
+        "artifact validation",
+        "copy/outPath handling"
+      ],
+      "mapping": "docs/MERGE-PLAN.md"
+    }
+  }
+}

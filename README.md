@@ -83,6 +83,22 @@ dsh plugin --profile desktop add link:$(pwd)
 - `pnpm test` 会先构建再跑测试；发布到 npm 时 `prepack` 仍会重新构建并打包 `dist/`。
 - `.gitignore` 只忽略 `node_modules/`、`*.tsbuildinfo`、`.DS_Store`，不再忽略 `dist/`。
 
+### 上游同步自动化
+
+仓库包含两个 GitHub Actions 工作流：
+
+- `.github/workflows/ci.yml`：在 push `main` 和 pull request 上运行 frozen install、安全静态审计、typecheck、构建/测试、`dist/` 一致性检查与 npm 包内容检查；也作为可复用工作流被同步任务调用。
+- `.github/workflows/upstream-watch.yml`：每周一 `02:17 UTC`（及手动触发）检测 `upstreams.json` 中三个上游的 HEAD；有变化时创建/更新 `upstream-sync` Issue 和 **draft** PR，并在 PR 分支上运行同一套 CI。**不会自动合并、不会创建 tag、不会发布 npm。**
+
+`upstreams.json` 的两个状态字段：
+
+- `commit`：上次已人工移植并验证的基线。
+- `checked`：最近一次检测到的上游 HEAD；监控工作流只更新它。
+
+同步流程：查看自动生成的报告和 commit 列表 → 人工移植相关改动并处理冲突 → 运行 `node scripts/security-audit.mjs`、`pnpm typecheck`、`pnpm test`、`pnpm build` 并提交 `dist/` → 把对应上游的 `commit` 设为 `checked` → 如许可证有变化更新 `THIRD-PARTY-NOTICES.md` → 将 draft PR 标记为 ready。draft 状态和人工 review 是防止误合并的最后一道闸门。
+
+如果仓库设置禁止 GitHub Actions 创建 pull request，需要在 **Settings → Actions → General** 允许创建 PR；本工作流本身从不 approve 或 merge。
+
 ### 诊断
 
 ```bash

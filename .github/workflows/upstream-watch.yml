@@ -1,0 +1,128 @@
+name: Upstream watch
+
+on:
+  schedule:
+    - cron: "17 2 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+  pull-requests: write
+
+concurrency:
+  group: upstream-watch
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      changed: ${{ steps.check.outputs.changed }}
+      branch: ${{ steps.pr.outputs.branch }}
+      pr_number: ${{ steps.pr.outputs.number }}
+      report_path: ${{ steps.check.outputs.report_path }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Detect upstream changes
+        id: check
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node scripts/check-upstreams.mjs --output-dir .github/upstream-sync
+      - name: Ensure label
+        if: steps.check.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh label create upstream-sync --color 1D76DB --description "Upstream plugin sync tracking" --force
+      - name: Create or update draft PR
+        id: pr
+        if: steps.check.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BRANCH: ${{ steps.check.outputs.branch }}
+          REPORT_PATH: ${{ steps.check.outputs.report_path }}
+          FINGERPRINT: ${{ steps.check.outputs.fingerprint }}
+        run: |
+          set -euo pipefail
+          branch="$BRANCH"
+          remote_exists=0
+          if git ls-remote --exit-code --heads origin "$branch" >/dev/null 2>&1; then
+            remote_exists=1
+          fi
+          if [ "$remote_exists" -eq 0 ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git checkout -B "$branch"
+            git add upstreams.json "$REPORT_PATH"
+            git commit -m "chore: record upstream updates ($FINGERPRINT)"
+            git push origin "HEAD:$branch"
+          fi
+          existing="$(gh pr list --head "$branch" --state open --limit 1 --json number --jq '.[0].number // empty')"
+          if [ -n "$existing" ]; then
+            gh pr edit "$existing" --title "chore: upstream sync review $FINGERPRINT" --body-file "$REPORT_PATH"
+            pr_number="$existing"
+          else
+            if ! gh pr create --draft --base main --head "$branch" --title "chore: upstream sync review $FINGERPRINT" --body-file "$REPORT_PATH" --label upstream-sync; then
+              echo "::error::Could not create PR. If this branch has a closed PR, delete or rename the branch, then re-run." >&2
+              exit 1
+            fi
+            pr_number="$(gh pr view "$branch" --json number --jq .number)"
+          fi
+          pr_url="$(gh pr view "$pr_number" --json url --jq .url)"
+          {
+            echo "branch=$branch"
+            echo "number=$pr_number"
+            echo "url=$pr_url"
+          } >> "$GITHUB_OUTPUT"
+      - name: Open or update tracking issue
+        if: steps.check.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPORT_PATH: ${{ steps.check.outputs.report_path }}
+          PR_URL: ${{ steps.pr.outputs.url }}
+        run: |
+          set -euo pipefail
+          body="$(mktemp)"
+          cp "$REPORT_PATH" "$body"
+          if [ -n "$PR_URL" ]; then
+            printf '\n\n---\nTracking PR: %s\n' "$PR_URL" >> "$body"
+          fi
+          issue_number="$(gh issue list --label upstream-sync --state open --limit 1 --json number --jq '.[0].number // empty')"
+          if [ -n "$issue_number" ]; then
+            gh issue edit "$issue_number" --title "Upstream updates available" --body-file "$body"
+          else
+            gh issue create --title "Upstream updates available" --label upstream-sync --body-file "$body"
+          fi
+
+  ci:
+    needs: watch
+    if: needs.watch.outputs.changed == 'true'
+    uses: ./.github/workflows/ci.yml
+    with:
+      ref: ${{ needs.watch.outputs.branch }}
+    permissions:
+      contents: read
+
+  report:
+    needs: [watch, ci]
+    if: always() && needs.watch.outputs.changed == 'true' && needs.watch.outputs.pr_number != ''
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
+    steps:
+      - name: Comment CI result on PR
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ needs.watch.outputs.pr_number }}
+          CI_RESULT: ${{ needs.ci.result }}
+        run: |
+          gh pr comment "$PR_NUMBER" --body "Inline CI on the sync branch: **$CI_RESULT**. Run: $GITHUB_SERVER_URL/$GH_REPO/actions/runs/$GITHUB_RUN_ID. This workflow never merges or publishes."

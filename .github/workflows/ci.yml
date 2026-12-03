@@ -1,0 +1,52 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call:
+    inputs:
+      ref:
+        description: Git ref to test
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Install
+        run: pnpm install --frozen-lockfile
+      - name: Validate upstream manifest
+        run: node scripts/validate-upstreams.mjs
+      - name: Security audit
+        run: node scripts/security-audit.mjs
+      - name: Typecheck
+        run: pnpm typecheck
+      - name: Test and build
+        run: pnpm test
+      - name: Check committed dist
+        run: |
+          if ! git diff --exit-code -- dist; then
+            echo "::error::dist/ is stale; run pnpm build and commit dist/"
+            exit 1
+          fi
+      - name: Pack dry run
+        run: npm pack --dry-run --json --cache /tmp/agy-bridge-npm-cache > /tmp/agy-bridge-pack.json
+      - name: Verify package contents
+        run: node scripts/verify-pack.mjs /tmp/agy-bridge-pack.json
