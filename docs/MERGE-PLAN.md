@@ -65,5 +65,13 @@ pnpm test        # node:test
 
 - `dist/` 纳入版本控制，保证 GitHub / `link:` 安装无需目标机具备 TypeScript 工具链。
 - 修改 `src/` 后先 `pnpm build`，再把 `dist/` 与源码一起提交；`pnpm test` 会强制重新构建。
-- npm 发布仍由 `prepack` 重建 `dist/`，`files` 已包含 `dist`、`docs`、`cordis.patch.yml`、`README.md`、`LICENSE`。
+- npm 发布仍由 `prepack` 重建 `dist/`，`files` 已包含 `dist`、`docs`、`cordis.patch.yml`、`README.md`、`LICENSE`、`THIRD-PARTY-NOTICES.md`。
 - `.gitignore` 只保留 `node_modules/`、`*.tsbuildinfo`、`.DS_Store`。
+
+## 6. 上游候选筛选
+
+- `scripts/triage-upstreams.mjs` 实现 glob 匹配与三分类：先 `include`（relevant），再 `exclude`（excluded），其余为 `needs semantic review`。
+- `upstreams.json` 的 `triage.include/exclude` 只决定候选范围，不自动改代码；`dsh-agy-link` 的账号池、OAuth、quota、客户端 UI 等路径保持 excluded。
+- `scripts/check-upstreams.mjs` 在报告中输出三组计数与文件，并生成 `.github/upstream-sync/<fingerprint>.patch`；补丁只含 relevant 文件，使用上游路径，明确不可直接应用。
+- `upstream-watch.yml` 创建/更新 draft PR 后，默认请求 `github.repository_owner` 评审（组织仓库用 `vars.UPSTREAM_SYNC_REVIEWER` 指定 User）；不自动 approve、不自动 merge、不发布。
+- DSH 侧栏“代码评审”接收 reviewer 请求；人工或 LLM 在本地完成语义移植，跑 CI 后手动 merge。

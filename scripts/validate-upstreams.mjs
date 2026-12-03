@@ -8,6 +8,18 @@ const entries = Object.entries(manifest.upstreams || {});
 if (entries.length === 0) throw new Error('upstreams.json has no upstreams');
 const sha = /^[0-9a-f]{40}$/;
 const problems = [];
+function validatePatterns(name, field, value, required) {
+  if (!Array.isArray(value)) {
+    if (required) problems.push(name + ': triage.' + field + ' must be an array');
+    return;
+  }
+  if (required && value.length === 0) problems.push(name + ': triage.' + field + ' must not be empty');
+  for (const pattern of value) {
+    if (typeof pattern !== 'string' || pattern.trim().length === 0) {
+      problems.push(name + ': triage.' + field + ' contains a non-string or empty pattern');
+    }
+  }
+}
 for (const [name, entry] of entries) {
   if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(entry.repo || '')) problems.push(name + ': invalid repo');
   if (typeof entry.ref !== 'string' || entry.ref.length === 0) problems.push(name + ': missing ref');
@@ -16,6 +28,12 @@ for (const [name, entry] of entries) {
   if (typeof entry.license !== 'string' || entry.license.length === 0) problems.push(name + ': missing license');
   if (!Array.isArray(entry.areas) || entry.areas.length === 0) problems.push(name + ': missing areas');
   if (typeof entry.mapping !== 'string' || entry.mapping.length === 0) problems.push(name + ': missing mapping');
+  if (!entry.triage || typeof entry.triage !== 'object' || Array.isArray(entry.triage)) {
+    problems.push(name + ': missing triage object');
+  } else {
+    validatePatterns(name, 'include', entry.triage.include, true);
+    validatePatterns(name, 'exclude', entry.triage.exclude, false);
+  }
 }
 if (problems.length > 0) {
   console.error('upstreams.json validation failed:');

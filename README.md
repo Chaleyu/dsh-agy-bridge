@@ -88,14 +88,31 @@ dsh plugin --profile desktop add link:$(pwd)
 仓库包含两个 GitHub Actions 工作流：
 
 - `.github/workflows/ci.yml`：在 push `main` 和 pull request 上运行 frozen install、安全静态审计、typecheck、构建/测试、`dist/` 一致性检查与 npm 包内容检查；也作为可复用工作流被同步任务调用。
-- `.github/workflows/upstream-watch.yml`：每周一 `02:17 UTC`（及手动触发）检测 `upstreams.json` 中三个上游的 HEAD；有变化时创建/更新 `upstream-sync` Issue 和 **draft** PR，并在 PR 分支上运行同一套 CI。**不会自动合并、不会创建 tag、不会发布 npm。**
+- `.github/workflows/upstream-watch.yml`：每周一 `02:17 UTC`（及手动触发）检测 `upstreams.json` 中三个上游的 HEAD。有变化时：
+  1. 在 `.github/upstream-sync/` 生成变更报告和候选补丁；
+  2. 按 `upstreams.json` 的 `triage.include` / `triage.exclude` 把文件分为 `relevant`、`needs semantic review`、`excluded`；
+  3. 创建/更新 `upstream-sync` Issue 和 **draft** PR，并自动请求 reviewer；
+  4. 在 PR 分支运行同一套 CI。
 
-`upstreams.json` 的两个状态字段：
+  **不会自动合并、不会创建 tag、不会发布 npm。**
+
+`upstreams.json` 的状态字段：
 
 - `commit`：上次已人工移植并验证的基线。
 - `checked`：最近一次检测到的上游 HEAD；监控工作流只更新它。
+- `triage.include`：允许进入候选补丁的上游路径；命中即 `relevant`。
+- `triage.exclude`：明确排除的路径（TOS/账号/OAuth 边界、生成物或无关模块）；未命中 include/exclude 的文件归入 `needs semantic review`。
 
-同步流程：查看自动生成的报告和 commit 列表 → 人工移植相关改动并处理冲突 → 运行 `node scripts/security-audit.mjs`、`pnpm typecheck`、`pnpm test`、`pnpm build` 并提交 `dist/` → 把对应上游的 `commit` 设为 `checked` → 如许可证有变化更新 `THIRD-PARTY-NOTICES.md` → 将 draft PR 标记为 ready。draft 状态和人工 review 是防止误合并的最后一道闸门。
+同步流程：
+
+1. 在 DSH 侧栏的“代码评审”打开 draft PR（reviewer 已自动请求；也可直接用 PR URL 打开）。
+2. 查看报告与候选补丁。候选补丁使用上游路径，只包含 `relevant` 文件，**不能直接 `git apply`**；`needs semantic review` 需要逐项判断，`excluded` 不迁入。
+3. 人工或驱动 LLM 把相关改动移植到本地分支并处理冲突。
+4. 运行 `node scripts/security-audit.mjs`、`pnpm typecheck`、`pnpm test`、`pnpm build`，并提交 `dist/`。
+5. 把对应上游的 `commit` 设为 `checked`；如许可证有变化更新 `THIRD-PARTY-NOTICES.md`。
+6. 将 draft PR 标记为 ready，人工 review 后手动 merge。draft 状态和人工 review 是防止误合并的最后一道闸门。
+
+自动 reviewer 默认取 `vars.UPSTREAM_SYNC_REVIEWER`，未设置时使用 `github.repository_owner`。用户仓库的 owner 是 User，可直接请求；组织仓库需要把该变量设为一个 User 账号，否则工作流会跳过并给出 notice。
 
 如果仓库设置禁止 GitHub Actions 创建 pull request，需要在 **Settings → Actions → General** 允许创建 PR；本工作流本身从不 approve 或 merge。
 

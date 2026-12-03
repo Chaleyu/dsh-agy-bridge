@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import process from 'node:process';
+import { classifyCompare, renderCandidatePatch } from './triage-upstreams.mjs';
 
 const args = parseArgs(process.argv.slice(2));
 const manifestPath = path.resolve(args.manifest || 'upstreams.json');
@@ -48,7 +49,18 @@ function oneLine(value, max) {
   return String(value || '').replace(/[ \t\r\n]+/g, ' ').trim().slice(0, max);
 }
 
-function renderReport(changed, fingerprint, generatedAt) {
+function renderFileList(lines, files) {
+  if (files.length === 0) {
+    lines.push('_None._');
+    return;
+  }
+  for (const file of files.slice(0, 50)) {
+    lines.push('- ' + file.status + ' ' + file.filename + ' (+' + file.additions + '/-' + file.deletions + ')');
+  }
+  if (files.length > 50) lines.push('- ... ' + (files.length - 50) + ' more files');
+}
+
+function renderReport(changed, fingerprint, generatedAt, patchName) {
   const lines = [];
   lines.push('# Upstream sync review - ' + generatedAt.slice(0, 10));
   lines.push('');
@@ -57,16 +69,16 @@ function renderReport(changed, fingerprint, generatedAt) {
   lines.push('');
   lines.push('This PR is a draft review vehicle. It records detected upstream commits; it does not auto-merge or auto-port code.');
   lines.push('');
-  lines.push('| Upstream | Baseline | Latest | Compare |');
-  lines.push('| --- | --- | --- | --- |');
+  lines.push('| Upstream | Baseline | Latest | Compare | Relevant | Review | Excluded |');
+  lines.push('| --- | --- | --- | --- | --- | --- | --- |');
   for (const item of changed) {
-    lines.push('| ' + item.name + ' | ' + item.baseline.slice(0, 7) + ' | ' + item.head.sha.slice(0, 7) + ' | ' + item.compare.status + ' |');
+    const triage = item.triage;
+    lines.push('| ' + item.name + ' | ' + item.baseline.slice(0, 7) + ' | ' + item.head.sha.slice(0, 7) + ' | ' + item.compare.status + ' | ' + triage.relevant.length + ' | ' + triage.review.length + ' | ' + triage.excluded.length + ' |');
   }
   lines.push('');
   for (const item of changed) {
     const repoUrl = 'https://github.com/' + item.entry.repo;
     const commits = item.compare.commits || [];
-    const files = item.compare.files || [];
     lines.push('## ' + item.name);
     lines.push('');
     lines.push('- Repository: [' + item.entry.repo + '](' + repoUrl + ')');
@@ -77,6 +89,7 @@ function renderReport(changed, fingerprint, generatedAt) {
     lines.push('- License: ' + item.entry.license);
     lines.push('- Local mapping: ' + item.entry.mapping);
     lines.push('- Local areas: ' + (item.entry.areas || []).join(', '));
+    lines.push('- Candidate patch: ' + (patchName ? '[' + patchName + '](./' + patchName + ') (upstream paths; do not apply directly)' : '_none (no textual diff for relevant files)_'));
     lines.push('');
     lines.push('### Commits (' + commits.length + ')');
     if (commits.length === 0) {
@@ -88,25 +101,32 @@ function renderReport(changed, fingerprint, generatedAt) {
       if (commits.length > 50) lines.push('- ... ' + (commits.length - 50) + ' more commits');
     }
     lines.push('');
-    lines.push('### Changed files (' + files.length + ')');
-    if (files.length === 0) {
-      lines.push('_No file list returned by the compare API._');
-    } else {
-      for (const file of files.slice(0, 50)) {
-        lines.push('- ' + file.status + ' ' + file.filename + ' (+' + file.additions + '/-' + file.deletions + ')');
-      }
-      if (files.length > 50) lines.push('- ... ' + (files.length - 50) + ' more files');
-    }
+    const triage = item.triage;
+    lines.push('### Relevant candidates (' + triage.relevant.length + ')');
+    lines.push('');
+    renderFileList(lines, triage.relevant);
+    lines.push('');
+    lines.push('### Needs semantic review (' + triage.review.length + ')');
+    lines.push('');
+    renderFileList(lines, triage.review);
+    lines.push('');
+    lines.push('<details><summary>Excluded by triage mapping (' + triage.excluded.length + ')</summary>');
+    lines.push('');
+    renderFileList(lines, triage.excluded);
+    lines.push('');
+    lines.push('</details>');
     lines.push('');
   }
   lines.push('## How to finish this sync');
   lines.push('');
-  lines.push('1. Review every commit and the changed-file list above. Do not blindly merge upstream code.');
-  lines.push('2. Port the relevant changes into the bridge, preserving the official-protocol and TOS-safe boundaries.');
+  lines.push('Triage uses triage.include/triage.exclude from upstreams.json. Include wins over exclude; unmatched files are marked review.');
+  lines.push('');
+  lines.push('1. Start with Relevant candidates and the candidate patch. The patch uses upstream paths and is not directly applyable.');
+  lines.push('2. Port relevant changes into the bridge; for Needs semantic review, compare the local mapping before editing. Excluded files are intentionally out of scope (TOS/account/OAuth boundaries).');
   lines.push('3. Run node scripts/security-audit.mjs, pnpm typecheck, pnpm test, and pnpm build; commit the rebuilt dist/.');
   lines.push('4. For each reviewed upstream, set commit to checked in upstreams.json and keep checkedAt.');
   lines.push('5. Update THIRD-PARTY-NOTICES.md if any upstream license or copyright changed.');
-  lines.push('6. Mark this draft PR ready for review. This workflow never merges or publishes.');
+  lines.push('6. Have the repository owner review in DSH code review, then mark this draft PR ready only after the human/LLM port and CI pass. This workflow never merges or publishes.');
   lines.push('');
   return lines.join('\n') + '\n';
 }
@@ -142,10 +162,14 @@ async function main() {
     return;
   }
   const fingerprint = createHash('sha256').update(JSON.stringify(changed.map((item) => [item.name, item.head.sha]).sort())).digest('hex').slice(0, 12);
+  const triaged = changed.map((item) => ({ ...item, triage: classifyCompare(item.compare, item.entry.triage) }));
+  const patch = renderCandidatePatch(triaged);
+  const patchName = patch ? fingerprint + '.patch' : '';
   const reportPath = path.join(outputDir, fingerprint + '.md');
-  const report = renderReport(changed, fingerprint, new Date().toISOString());
+  const report = renderReport(triaged, fingerprint, new Date().toISOString(), patchName);
   await mkdir(outputDir, { recursive: true });
   await writeFile(reportPath, report);
+  if (patch) await writeFile(path.join(outputDir, patchName), patch);
   const now = new Date().toISOString();
   for (const item of changed) {
     item.entry.checked = item.head.sha;
@@ -154,13 +178,15 @@ async function main() {
   manifest.updatedAt = now;
   await writeFile(manifestPath, JSON.stringify(manifest, null, 2) + '\n');
   const relativeReport = path.relative(process.cwd(), reportPath).split(path.sep).join('/');
+  const relativePatch = patchName ? path.relative(process.cwd(), path.join(outputDir, patchName)).split(path.sep).join('/') : '';
   await setOutput('changed', 'true');
   await setOutput('fingerprint', fingerprint);
   await setOutput('branch', 'chore/upstream-sync-' + fingerprint);
   await setOutput('report_path', relativeReport);
+  await setOutput('patch_path', relativePatch);
   await setOutput('title', 'chore: upstream sync review ' + fingerprint);
   await setOutput('changed_repos', changed.map((item) => item.name).join(','));
-  console.log('Wrote ' + relativeReport);
+  console.log('Wrote ' + relativeReport + (relativePatch ? ' and ' + relativePatch : ' (no candidate patch)'));
   console.log('Fingerprint: ' + fingerprint);
 }
 

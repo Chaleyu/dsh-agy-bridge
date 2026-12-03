@@ -20,7 +20,20 @@
         "doctor",
         "CLI"
       ],
-      "mapping": "docs/MERGE-PLAN.md"
+      "mapping": "docs/MERGE-PLAN.md",
+      "triage": {
+        "include": [
+          "src/**",
+          "test/**"
+        ],
+        "exclude": [
+          ".github/**",
+          "docs/**",
+          "**/*.md",
+          "pnpm-lock.yaml",
+          "package-lock.json"
+        ]
+      }
     },
     "dsh-llm-agy": {
       "repo": "flg1217/dsh-llm-agy",
@@ -36,7 +49,32 @@
         "dedicated subagent",
         "image understanding"
       ],
-      "mapping": "docs/MERGE-PLAN.md"
+      "mapping": "docs/MERGE-PLAN.md",
+      "triage": {
+        "include": [
+          "src/search.ts",
+          "src/search-tool.ts",
+          "src/search-web-agy.ts",
+          "src/provider-selection.ts",
+          "src/delegate-guide.ts",
+          "src/subagent-tool.ts",
+          "src/read-image.ts",
+          "src/image-paste.ts",
+          "src/types.ts"
+        ],
+        "exclude": [
+          "src/models*.ts",
+          "src/translate.ts",
+          "src/tool-preview.ts",
+          "src/conversations.ts",
+          "src/serialize.ts",
+          "src/agy-executor.ts",
+          "src/agy-run.ts",
+          "src/index.ts",
+          "src/adapter.ts",
+          "src/settings.ts"
+        ]
+      }
     },
     "dsh-agy-link": {
       "repo": "amlyczz/dsh-agy-link",
@@ -51,7 +89,33 @@
         "artifact validation",
         "copy/outPath handling"
       ],
-      "mapping": "docs/MERGE-PLAN.md"
+      "mapping": "docs/MERGE-PLAN.md",
+      "triage": {
+        "include": [
+          "src/features/image/**",
+          "src/host/image.ts",
+          "src/host/image-tool.ts",
+          "src/host/media.ts",
+          "src/host/media-http.ts",
+          "src/host/media-open.ts",
+          "src/host/media-route.ts",
+          "src/host/media-transcode.ts",
+          "src/host/commands/image.ts",
+          "src/transport/http/routes/media.ts",
+          "src/cli/image.ts"
+        ],
+        "exclude": [
+          "src/client/**",
+          "src/provider/**",
+          "src/host/**",
+          "src/transport/**",
+          ".spec/**",
+          "docs/**",
+          "scripts/**",
+          "**/*.md",
+          "package-lock.json"
+        ]
+      }
     }
   }
 }

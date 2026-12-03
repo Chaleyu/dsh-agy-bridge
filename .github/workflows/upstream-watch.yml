@@ -49,7 +49,9 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           BRANCH: ${{ steps.check.outputs.branch }}
           REPORT_PATH: ${{ steps.check.outputs.report_path }}
+          PATCH_PATH: ${{ steps.check.outputs.patch_path }}
           FINGERPRINT: ${{ steps.check.outputs.fingerprint }}
+          REVIEWER: ${{ vars.UPSTREAM_SYNC_REVIEWER || github.repository_owner }}
         run: |
           set -euo pipefail
           branch="$BRANCH"
@@ -62,6 +64,9 @@ jobs:
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git checkout -B "$branch"
             git add upstreams.json "$REPORT_PATH"
+            if [ -n "${PATCH_PATH:-}" ]; then
+              git add "$PATCH_PATH"
+            fi
             git commit -m "chore: record upstream updates ($FINGERPRINT)"
             git push origin "HEAD:$branch"
           fi
@@ -75,6 +80,18 @@ jobs:
               exit 1
             fi
             pr_number="$(gh pr view "$branch" --json number --jq .number)"
+          fi
+          if [ -n "${REVIEWER:-}" ]; then
+            reviewer_type="$(gh api "users/$REVIEWER" --jq .type 2>/dev/null || true)"
+            if [ "$reviewer_type" = "User" ]; then
+              if gh pr edit "$pr_number" --add-reviewer "$REVIEWER"; then
+                echo "Requested review from $REVIEWER"
+              else
+                echo "::warning::Could not request review from $REVIEWER"
+              fi
+            else
+              echo "::notice::Skipping reviewer $REVIEWER (type: ${reviewer_type:-unknown}); set vars.UPSTREAM_SYNC_REVIEWER to a user account."
+            fi
           fi
           pr_url="$(gh pr view "$pr_number" --json url --jq .url)"
           {
