@@ -1,0 +1,203 @@
+# dsh-agy-bridge
+
+统一的 DeepSeek Harness（DSH）Antigravity 插件：把 **本机官方 `agy` 二进制** 接入 DSH，
+提供主对话模型、深度搜索、专职子代理、纯文本模型识图，以及官方 CLI 生图。
+
+> 底层 100% 使用官方 `agy acp --stdio` 协议与官方 `agy` CLI；不抓取 OAuth Token、
+> 不请求 Google 私有 API、不篡改设备指纹、不模拟多账号。登录态完全来自用户本机的 `agy login`。
+
+## 官方安全边界（TOS-safe）
+
+| 边界 | 实现 |
+| --- | --- |
+| 唯一传输通道 | 主对话/搜索/子代理/识图全部走官方 `agy acp --stdio` ACP；生图走官方 `agy` CLI 的 `generate_image` 内置工具 |
+| 认证 | 只复用本机 `agy login` 的官方登录态；插件不读取、不复制、不刷新任何 Token |
+| 私有 API | 0 个。源码中没有任何 Google 私有端点、抓包、OAuth 换取或账号池逻辑 |
+| 设备指纹 / 多账号 | 0 处。只有一个本机 `agy` 安装与一个登录用户 |
+| 账单保护 | 启动 `agy` 前剥离 `GEMINI_API_KEY`、`GOOGLE_API_KEY`、`AGY_ADC_AUTH`、`DSH_AGY_LOCAL_KEY`，强制使用订阅 OAuth，避免静默转按量计费 |
+| 网络监听 | 仅 `127.0.0.1:0` 上的回环 MCP 桥（随机端口 + 每会话随机 Token），供 `agy` 反向调用 DSH 原生工具；不对外监听 |
+| 文件/终端工具 | 不在插件内执行。`agy` 通过 Eager MCP 反向桥调用 DSH 工具，权限审批、沙箱与审计仍留在 DSH |
+| 代理 | `proxy` 默认留空 = 直连；设置后只注入给 `agy` 子进程的官方代理环境变量 |
+| 生图权限 | 使用官方 CLI 的 `--dangerously-skip-permissions`（仅关闭本机 CLI 的交互式确认，不绕过 Google 认证或配额） |
+
+## 架构
+
+```
+DSH agent loop
+  └─ AgyAcpAdapter (src/adapter.ts)
+       └─ AgyWorkerPool (src/worker-pool.ts)  ← 全局 Semaphore(poolSize)
+            ├─ 主对话：ACP 热会话（session/load 恢复、空闲回收）
+            ├─ 深度搜索：agy_web_search → ACP 辅助轮次
+            ├─ 子代理：subagent_agy_ui → DSH subagent → 同一 Adapter
+            ├─ 识图：read_image_agy / 粘贴图中继 → ACP image part
+            └─ 生图：agy_image → 官方 `agy -p ... stream-json` CLI
+
+agy acp --stdio  ←→  LoopbackMcpBridge (127.0.0.1, 随机 Token)
+                         └─ DSH 原生工具（文件/终端/审批）
+```
+
+| 模块 | 职责 |
+| --- | --- |
+| `src/acp-client.ts`、`src/mcp-bridge.ts` | 官方 `agy acp --stdio` JSON-RPC 与回环 MCP 反向桥 |
+| `src/worker-pool.ts`、`src/adapter.ts` | ACP 热会话池、全局并发、空闲回收、会话恢复与适配器 |
+| `src/session-sync.ts`、`src/trajectory-db.ts` | 多轮上下文同步与轨迹恢复 |
+| `src/catalog.ts`、`src/binary.ts` | 模型目录发现、官方二进制定位与账单保护环境 |
+| `src/tools/*` | 深度搜索、子代理/委派指南、识图与官方 CLI 生图 |
+| `src/concurrency.ts`、`src/config.ts`、`src/index.ts` | 全局信号量、统一配置、工具编排与设置热切换 |
+
+## 构建与安装
+
+```bash
+cd dsh-agy-bridge
+pnpm install
+pnpm build
+```
+
+构建产物在 `dist/`，并且**已纳入版本控制范围**（`.gitignore` 不再忽略它）。因此从本地目录或 GitHub 直接安装时，目标机不需要再安装 TypeScript 或执行构建。兼容 DSH `>= 0.2.3-alpha.2`（构建使用 `0.2.3-alpha.3` 类型；peer 范围同时接受运行中的 `0.2.3-alpha.2`）。
+
+**从 GitHub 安装**（仓库已提交 `dist/`，无需允许构建脚本）：
+
+```bash
+dsh plugin --profile desktop add github:Chaleyu/dsh-agy-bridge
+```
+
+生产环境建议固定 commit，避免后续推送改变实际运行的代码：
+
+```bash
+dsh plugin --profile desktop add github:Chaleyu/dsh-agy-bridge#<commit-sha>
+```
+
+本地开发使用链接安装：
+
+```bash
+dsh plugin --profile desktop add link:$(pwd)
+```
+
+`cordis.patch.yml` 会把 `agy-bridge` 行插入 profile。启用后在 DSH 模型选择器中选择
+`Antigravity (...)`，并确保本机已执行过 `agy login`。
+
+### 版本控制与发布
+
+- `dist/` **随仓库提交**，GitHub / `link:` 安装直接使用预构建产物；如果本目录尚未初始化 Git，`git init && git add .` 会一并纳入 `dist/`。
+- 修改 `src/` 后必须执行 `pnpm build`，并将 `dist/` 与源码一起提交，否则仓库中的运行产物会过期。
+- `pnpm test` 会先构建再跑测试；发布到 npm 时 `prepack` 仍会重新构建并打包 `dist/`。
+- `.gitignore` 只忽略 `node_modules/`、`*.tsbuildinfo`、`.DS_Store`，不再忽略 `dist/`。
+
+### 诊断
+
+```bash
+pnpm doctor                 # 或 node dist/cli.js doctor
+node dist/cli.js doctor --json
+```
+
+诊断只做 ACP 握手与 `session/new`，不消耗模型 Token。
+
+## 统一配置 Schema
+
+| 字段 | 默认值 | 说明 |
+| --- | --- | --- |
+| `providerId` | `agy-acp` | DSH provider 路由 ID |
+| `providerName` | `Antigravity (AGY ACP)` | 选择器显示名（有订阅层级时自动附加层级） |
+| `agyPath` | `''` | 官方 `agy` 路径；空 = 自动发现（`~/.local/bin/agy`、PATH 等） |
+| `workingDirectory` | `''` | `agy acp` 工作目录；空 = 隔离临时目录 |
+| `poolSize` | `2` | **全局**并发上限，主对话/搜索/子代理/识图/生图共享 |
+| `defaultModel` | `''` | 辅助调用默认模型族；空 = `agy acp` 发现的第一个模型 |
+| `defaultEffort` | `medium` | 默认思考档：`low` / `medium` / `high` / `xhigh` |
+| `idleMinutes` | `60` | 空闲回收分钟数；`0` = 常驻 |
+| `batchWindowMs` | `25` | MCP 并行工具调用合批窗口 |
+| `startupTimeoutMs` | `30000` | ACP 启动/`session/new` 超时 |
+| `requestTimeoutMs` | `0` | 单轮超时；`0` = 交给 DSH 取消 |
+| `maxToolOutputBytes` | `0` | MCP 工具输出字节上限；`0` = 不限 |
+| `maxContextWindow` | `500000` | 对外声明的上下文窗口，先于 `agy` ~500k 内部检查点触发 DSH 压缩 |
+| `resumeSessions` | `true` | 允许 `session/load` 无损恢复 |
+| `proxy` | `''` | 可选 HTTP(S) 代理；空 = 直连（不继承环境代理） |
+| `searchOverride` | `true` | 注册全局搜索 provider，并把 `tool-web.searchTimeoutMs` 提到 `300000` |
+| `delegationGuide` | `true` | 注入子代理委派指南 |
+| `registerSubagentTools` | `true` | 注册 `subagent_agy_ui` |
+| `readImageAgy` | `true` | 注册 `read_image_agy` 并启用粘贴图中继 |
+| `agyImageTool` | `true` | 注册官方 CLI `agy_image` 生图工具 |
+| `imageModel` | `''` | 生图驱动模型；空 = `defaultModel` / 目录默认 |
+| `imageEffort` | `''` | 生图思考档；空 = `defaultEffort` |
+| `imageTimeoutMs` | `240000` | 单次生图总超时 |
+| `imageMaxBytes` | `20971520` | 接受的最大产物字节数（20 MiB） |
+| `imageOutputDir` | `''` | 生图默认复制目录；空 = 保留 `agy` brain 目录路径 |
+
+所有可编辑字段均为 volatile：设置面板改动即时生效，无需重启。
+
+## 模型与思考档位
+
+`agy acp` 返回的原始模型（如 `gemini-...-low/medium/high/xhigh`）会被合并为模型族：
+选择器只显示族名，思考档位作为 reasoning effort 暴露（`Low` / `Medium` / `High` / `XHigh`）。
+`defaultEffort` 只影响辅助调用与未显式指定 effort 的调用；主对话仍由 DSH 的模型/档位选择决定。
+
+## 工具
+
+| 工具 | 用途 | 并发 |
+| --- | --- | --- |
+| `agy_web_search` | AGY 深度搜索（1-3 个 query，阅读来源后综合回答并给出来源） | 每个 query 占一个全局槽位 |
+| `subagent_agy_ui` | 专职前端/UI 子代理（后台优先、可继续会话） | 子代理轮次占全局槽位 |
+| `read_image_agy` | 任意文本模型通过 AGY 视觉读图/转述（磁盘路径或附件引用） | 占一个全局槽位 |
+| `agy_image` | 官方 CLI `generate_image` 生图/改图，返回校验后的本地路径 | 占一个全局槽位 |
+| 粘贴图中继 | 文本主模型收到图片时自动转述为文本；历史图片同样处理 | 转述时占全局槽位 |
+
+### 深度搜索接管
+
+`searchOverride = true` 时：
+1. 注册 provider id `agy`；
+2. 通过 DSH `configEditor` 把 `web.searchProvider` 指向 `agy`；
+3. 把 `tool-web.searchTimeoutMs` 提升到 `300000`（已有更大值不压低）；
+4. 关闭时按相反顺序还原，并保留用户自己配置的更大超时值。
+
+`agy_web_search` 工具始终可用，即使接管关闭也不会消失。
+
+### 生图说明
+
+`agy_image` 不调用任何 Google 私有接口。它把固定的桥接提示词交给官方 `agy` CLI，
+要求模型调用内置 `generate_image`，然后由插件在本地校验产物：
+magic bytes（PNG/JPEG/WebP/GIF/BMP）、真实尺寸、请求宽高比（3% 容差）、字节上限。
+校验失败会明确报错，不会把任意文件当成图片返回。
+
+## 全局并发与防套娃
+
+- 一个 `Semaphore(poolSize)` 贯穿全部入口；`poolSize` 每次获取时实时读取，面板修改即时生效。
+- 主对话只有在 `agy` 真正处理 prompt 时占槽；一旦产生 tool-call 结束帧，槽位在交给 DSH 执行工具**之前**释放。
+  因此搜索/识图工具回调同一热池时不会自锁，即使 `poolSize = 1`。
+- `poolSize` 统计的是并发的 `agy` 调用，而不是 DSH 会话数；ACP 传输仍由热池复用。
+- **防套娃**：`subagent_agy_ui` 在 `exec.agent.model.current().provider === providerId` 时直接拒绝；
+  同时委派指南带唯一标记，Antigravity 适配器在发送前无条件剥离，避免主模型自我委派。
+- 子代理本身也运行在 Antigravity 路由上，因此其内部再次调用委派工具同样会被拒绝。
+
+## 排障
+
+| 现象 | 处理 |
+| --- | --- |
+| `official agy CLI executable not found` | 安装 Antigravity CLI 并确认 `agy --version` 可用，或设置 `agyPath` |
+| 模型列表为空 | 在终端执行 `agy login`，再运行 `pnpm doctor` |
+| `state directory is not writable` | 修复 `~/.gemini/antigravity-cli` 权限（`agy` 刷新 Token 需要写入） |
+| 搜索仍走旧 provider | 确认 `searchOverride` 开启，并检查 `tool-web.searchTimeoutMs` 是否被更高层 profile patch 覆盖 |
+| 子代理被抑制 | 这是防套娃设计：当前主模型已是 Antigravity，请直接在当前会话继续 |
+| 生图找不到产物 | 确认账号支持 `generate_image`；查看 `agy` CLI 输出或 `~/.gemini/antigravity-cli/brain/<conversationId>/` |
+
+## 开发
+
+```bash
+pnpm typecheck   # tsc --noEmit
+pnpm build       # tsc → dist/
+pnpm test        # 构建后跑 node:test 单元测试
+```
+
+## 许可
+
+本项目以 MIT 许可证发布。第三方开源组件的版权声明与许可证文本见
+[THIRD-PARTY-NOTICES.md](./THIRD-PARTY-NOTICES.md)。
+
+## 致谢
+
+本项目的架构与工具设计受益于以下 MIT 开源项目：
+
+- [dsh-agy-native](https://github.com/weijiafu14/dsh-agy-native)
+- [dsh-llm-agy](https://github.com/flg1217/dsh-llm-agy)
+- [dsh-agy-link](https://github.com/amlyczz/dsh-agy-link)
+
+感谢这些项目的贡献者。完整的版权声明与许可证文本见
+[THIRD-PARTY-NOTICES.md](./THIRD-PARTY-NOTICES.md)。

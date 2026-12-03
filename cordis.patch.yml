@@ -1,0 +1,7 @@
+# dsh-agy-bridge bundle patch: registers the unified Antigravity route and its
+# tool layer in any DSH profile that installs this bundle.
+# All traffic goes through the locally installed, unmodified `agy` binary.
+- insert:
+    - id: agy-bridge
+      name: dsh-agy-bridge
+      config: {}

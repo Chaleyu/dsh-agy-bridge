@@ -1,0 +1,195 @@
+import { defineTool } from '@deepseek-ai/dsh-tools';
+const SECTION_ORDER = 116.5;
+function outputValueText(values) {
+    return values
+        .filter((value) => typeof value === 'object' &&
+        value !== null &&
+        !Array.isArray(value) &&
+        value.type === 'text' &&
+        typeof value.text === 'string')
+        .map((value) => value.text)
+        .join('');
+}
+function stopReasonError(result) {
+    switch (result.stopReason) {
+        case 'completed':
+            return undefined;
+        case 'aborted':
+            return 'subagent run was cancelled';
+        case 'error':
+            return 'subagent run failed';
+        case 'max-tokens':
+            return 'subagent run hit its token limit before finishing';
+        case 'refusal':
+            return 'subagent declined the task';
+        default:
+            return `subagent run ended abnormally (${String(result.stopReason)})`;
+    }
+}
+function withPartialText(error, output) {
+    const text = output
+        .filter((block) => block.type === 'text')
+        .map((block) => block.text)
+        .join('');
+    return text.length === 0 ? error : `${error}\nPartial output before the run ended:\n${text}`;
+}
+async function settleForeground(activation) {
+    try {
+        const result = await activation.result;
+        const error = stopReasonError(result);
+        if (error !== undefined)
+            throw new Error(withPartialText(error, result.output));
+        return {
+            kind: 'foreground',
+            runId: activation.childId,
+            output: result.output,
+        };
+    }
+    finally {
+        await activation.dispose();
+    }
+}
+/**
+ * Register a dedicated Antigravity subagent tool. Delegations run through
+ * `ctx.subagents` with the Antigravity route as the child model, so the child's
+ * turns also acquire the shared `poolSize` semaphore.
+ *
+ * Anti-nesting guard: when the calling session's main model is already the
+ * Antigravity route, the delegation is refused. Otherwise the child would
+ * consume the same small pool and recursively spawn more Antigravity agents.
+ */
+export function registerAgySubagentTool(ctx, options) {
+    const { providerId, toolName } = options;
+    let disposeTool;
+    try {
+        disposeTool = ctx.tools.register(defineTool({
+            name: toolName,
+            description: 'Delegate a frontend/UI implementation task to an Antigravity subagent (a separate agent driven by the ' +
+                'official `agy acp` route) — UI design, styling research, visual implementation, screenshot verification — ' +
+                'so it does not consume this conversation context. The subagent returns its result, not its intermediate ' +
+                'steps. Provide COMPLETE context for every delegation: goals and acceptance criteria, exact file paths, ' +
+                'constraints, and the expected output format. Background runs return a durable subagent id and notify you ' +
+                'when they settle. This tool is suppressed when the current main model is already Antigravity.',
+            parameters: {
+                description: {
+                    type: 'string',
+                    required: true,
+                    description: 'A short (3-5 word) description of the delegated task, for display.',
+                },
+                prompt: {
+                    type: 'string',
+                    required: true,
+                    description: 'The complete, self-contained task for the subagent. It does not share this conversation context, so ' +
+                        'include the goal, acceptance criteria, exact file paths, constraints, and expected output format.',
+                },
+                run_in_background: {
+                    type: 'boolean',
+                    description: 'Whether to run in the background and return a durable subagent id immediately. Defaults to true. ' +
+                        'Set false to wait for the result when your next action depends on it.',
+                },
+                model: {
+                    type: 'string',
+                    description: 'Optional Antigravity model id for the subagent. Omit to use the plugin default model.',
+                },
+            },
+            output: {
+                schema: {
+                    oneOf: [
+                        {
+                            type: 'object',
+                            additionalProperties: false,
+                            properties: {
+                                kind: { type: 'string', required: true, const: 'continuable' },
+                                subagentId: { type: 'string', required: true },
+                            },
+                        },
+                        {
+                            type: 'object',
+                            additionalProperties: false,
+                            properties: {
+                                kind: { type: 'string', required: true, const: 'foreground' },
+                                runId: { type: 'string', required: true },
+                                output: { type: 'array', required: true, items: { type: 'json' } },
+                            },
+                        },
+                    ],
+                },
+                render: (_args, value) => [{
+                        type: 'text',
+                        text: value.kind === 'continuable'
+                            ? `started subagent ${value.subagentId}`
+                            : outputValueText(value.output),
+                    }],
+            },
+            isConcurrencySafe: () => true,
+            async execute(args, exec) {
+                const agent = exec.agent;
+                if (!agent)
+                    throw new Error(`${toolName} requires a calling agent (exec.agent was undefined)`);
+                const current = agent.model?.current();
+                const sessionIsAgy = options.isAgySession?.(String(agent.id)) === true;
+                if (current?.provider === providerId || sessionIsAgy) {
+                    throw new Error(`${toolName} is suppressed: this session's main model is already Antigravity (${providerId}). ` +
+                        'Continue in the current session; delegating to another Antigravity subagent would only compete for the same pool slots.');
+                }
+                const model = args.model?.trim() || options.defaultModel();
+                if (!model) {
+                    throw new Error(`${toolName}: no Antigravity model is available. Run \`agy login\` and retry.`);
+                }
+                const request = {
+                    prompt: [{ type: 'text', text: args.prompt }],
+                    parent: agent,
+                    agentOptions: { provider: providerId, model },
+                };
+                if (args.run_in_background !== false) {
+                    const started = await ctx.subagents.startActivation({
+                        provider: 'spawn',
+                        label: args.description,
+                        ...request,
+                        signal: exec.signal,
+                        delivery: 'parent',
+                    });
+                    return { kind: 'continuable', subagentId: started.childId };
+                }
+                const activation = await ctx.subagents.startActivation({
+                    provider: 'spawn',
+                    label: args.description,
+                    ...request,
+                    signal: exec.signal,
+                    delivery: 'caller',
+                });
+                return await settleForeground(activation);
+            },
+        }));
+    }
+    catch {
+        return undefined;
+    }
+    let disposeSection;
+    try {
+        disposeSection = ctx.systemPrompt.section({
+            name: `tool:${toolName}`,
+            order: SECTION_ORDER,
+            text: (context) => ctx.tools.get(toolName, context.scope) === undefined
+                ? ''
+                : `Use ${toolName} in the background by default. Start independent delegations together in one assistant ` +
+                    'message and continue useful work while they run. Set `run_in_background: false` only when your next ' +
+                    'action depends on that subagent result. The tool is intentionally unavailable when the main model is ' +
+                    'already Antigravity (anti-nesting guard).',
+        });
+    }
+    catch {
+        disposeSection = undefined;
+    }
+    return () => {
+        try {
+            disposeTool?.();
+        }
+        catch { /* already disposed */ }
+        try {
+            disposeSection?.();
+        }
+        catch { /* already disposed */ }
+    };
+}
+//# sourceMappingURL=subagent-tool.js.map

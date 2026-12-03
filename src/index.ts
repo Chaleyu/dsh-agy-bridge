@@ -1,0 +1,291 @@
+import type { Context } from '@deepseek-ai/cordis';
+import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment';
+import type { AdapterRegistrationHandle, LlmConfigurableProvider } from '@deepseek-ai/dsh-llm';
+import { AgyAcpAdapter } from './adapter.js';
+import { Config, DEFAULT_PROVIDER_NAME, resolveBridgeConfig, type RawPluginConfig } from './config.js';
+import { Semaphore } from './concurrency.js';
+import type { ImageBytesLoader } from './session-sync.js';
+import { registerAgyImageTool } from './tools/agy-image.js';
+import { installDelegationGuide, installSessionModelTracker } from './tools/delegation-guide.js';
+import {
+  captureAttachments,
+  installImageRelay,
+  registerReadImageTool,
+} from './tools/image-understanding.js';
+import { applySearchTakeover, providerSelectionEditor } from './tools/provider-selection.js';
+import { AgySearchProvider } from './tools/search-provider.js';
+import { registerAgySearchTool } from './tools/search-tool.js';
+import { registerAgySubagentTool } from './tools/subagent-tool.js';
+
+export const name = 'dsh-agy-bridge';
+
+export const inject = ['llm', 'tools', 'web', 'subagents', 'systemPrompt'] as const;
+
+export { Config, AgyAcpAdapter, resolveBridgeConfig };
+
+/**
+ * Unified, TOS-safe Antigravity plugin:
+ * - main conversation via the official `agy acp --stdio` hot-session pool;
+ * - deep search, subagents, image understanding and CLI image generation;
+ * - one global `poolSize` semaphore for every local `agy` call;
+ * - anti-nesting guard when the main model is already Antigravity.
+ */
+export function apply(ctx: Context, config: RawPluginConfig = {}): void {
+  const settings = () => resolveBridgeConfig(config);
+  const initial = settings();
+
+  const settingsNs =
+    (ctx.fiber as unknown as { entry?: { options?: { id?: string } } })?.entry?.options?.id ??
+    'agy-bridge';
+
+  let lastError: string | undefined;
+  let lastTierName: string | undefined;
+  let adapterHandle: AdapterRegistrationHandle | undefined;
+  let disposed = false;
+
+  const limiter = new Semaphore(initial.poolSize);
+  const attachments = captureAttachments(ctx);
+
+  const makeDirectoryEntry = (error?: string): LlmConfigurableProvider => {
+    const current = settings();
+    const displayName =
+      lastTierName && current.providerName === DEFAULT_PROVIDER_NAME
+        ? `Antigravity (${lastTierName})`
+        : current.providerName;
+    return {
+      provider: initial.providerId,
+      displayName,
+      settingsNs,
+      settingsPath: [],
+      declared: false,
+      nativeAuth: {
+        env: [],
+        oauth: true,
+      },
+      ...(error ? { error } : {}),
+    };
+  };
+
+  const directoryHandle = ctx.llm.registerConfigurableProviders([makeDirectoryEntry()]);
+
+  const loadImage: ImageBytesLoader = async (
+    ref: ImageAttachmentRef,
+    signal?: AbortSignal,
+  ) => {
+    const store = attachments();
+    if (!store?.readImage) return undefined;
+    const stored = await store.readImage(ref, signal);
+    return {
+      base64: Buffer.from(stored.data).toString('base64'),
+      mimeType: stored.ref.mediaType,
+    };
+  };
+
+  const adapter = new AgyAcpAdapter({
+    getConfig: settings,
+    limiter,
+    loadImage,
+    onCatalogError: (error) => {
+      if (disposed) return;
+      if (error !== lastError) {
+        lastError = error;
+        directoryHandle.replace([makeDirectoryEntry(error)]);
+      }
+    },
+    onTierUpdated: (tierName) => {
+      if (disposed) return;
+      lastTierName = tierName;
+      adapterHandle?.replace([initial.providerId]);
+      directoryHandle.replace([makeDirectoryEntry(lastError)]);
+    },
+  });
+
+  lastTierName = adapter.catalog.tier?.name;
+  adapterHandle = ctx.llm.registerAdapter([initial.providerId], adapter);
+  if (lastTierName) directoryHandle.replace([makeDirectoryEntry()]);
+
+  // -------------------------------------------------------------------------
+  // Tool layer: every entry point funnels back into the shared pool.
+  // -------------------------------------------------------------------------
+  const tracker = installSessionModelTracker(ctx, initial.providerId);
+  const disposers: Array<() => void> = [];
+
+  // Deep search: agy_web_search is always available; searchOverride additionally
+  // registers AGY as the global web-search provider and raises tool-web's budget.
+  const searchProvider = new AgySearchProvider(() => adapter);
+  const disposeSearchTool = registerAgySearchTool(ctx, searchProvider);
+  if (disposeSearchTool) disposers.push(disposeSearchTool);
+  let disposeSearchProvider: (() => void) | undefined;
+
+  const mountSearchProvider = (enabled: boolean): void => {
+    if (enabled) {
+      if (disposeSearchProvider !== undefined) return;
+      try {
+        disposeSearchProvider = ctx.web.registerSearchProvider(searchProvider);
+      } catch (error) {
+        ctx.logger?.warn?.(`dsh-agy-bridge: failed to register the global search provider: ${String(error)}`);
+        disposeSearchProvider = undefined;
+      }
+      return;
+    }
+    try { disposeSearchProvider?.(); } catch { /* already disposed */ }
+    disposeSearchProvider = undefined;
+  };
+
+  const selectSearchProvider = async (enabled: boolean): Promise<void> => {
+    try {
+      const changed = await applySearchTakeover(providerSelectionEditor(ctx), enabled);
+      if (changed.length > 0) {
+        ctx.logger?.info?.(
+          `dsh-agy-bridge: ${enabled ? 'took over' : 'restored'} global web search (rows: ${changed.join(', ')})`,
+        );
+      }
+    } catch (error) {
+      ctx.logger?.warn?.(`dsh-agy-bridge: failed to update the global search selection: ${String(error)}`);
+    }
+  };
+
+  const syncSearch = async (): Promise<void> => {
+    const override = settings().searchOverride;
+    // Order matters: register the provider before pointing config at it; when
+    // disabling, restore config before unregistering the provider.
+    if (!override) await selectSearchProvider(false);
+    mountSearchProvider(override);
+    if (override) await selectSearchProvider(true);
+  };
+
+  mountSearchProvider(initial.searchOverride);
+
+  // Delegation guide (suppressed for Antigravity main sessions).
+  let disposeGuide: (() => void) | undefined;
+  const syncGuide = (): void => {
+    const enabled = settings().delegationGuide;
+    if (enabled && disposeGuide === undefined) {
+      disposeGuide = installDelegationGuide(ctx, tracker, initial.providerId);
+    } else if (!enabled && disposeGuide !== undefined) {
+      try { disposeGuide(); } catch { /* already disposed */ }
+      disposeGuide = undefined;
+    }
+  };
+  syncGuide();
+
+  // Dedicated Antigravity subagent (anti-nesting enforced inside execute()).
+  let disposeSubagent: (() => void) | undefined;
+  const syncSubagent = (): void => {
+    const enabled = settings().registerSubagentTools;
+    if (enabled && disposeSubagent === undefined) {
+      disposeSubagent = registerAgySubagentTool(ctx, {
+        providerId: initial.providerId,
+        toolName: 'subagent_agy_ui',
+        defaultModel: () => adapter.defaultModelId(),
+        isAgySession: (sessionId) => tracker.isAgySession(sessionId),
+      });
+    } else if (!enabled && disposeSubagent !== undefined) {
+      try { disposeSubagent(); } catch { /* already disposed */ }
+      disposeSubagent = undefined;
+    }
+  };
+  syncSubagent();
+
+  // Text-model image understanding: relay pasted images + read_image_agy tool.
+  let disposeReadImage: (() => void) | undefined;
+  let disposeImageRelay: (() => void) | undefined;
+  const syncImageUnderstanding = (): void => {
+    const enabled = settings().readImageAgy;
+    if (enabled) {
+      if (disposeImageRelay === undefined) {
+        disposeImageRelay = installImageRelay(
+          ctx,
+          () => adapter,
+          attachments,
+          initial.providerId,
+        );
+      }
+      if (disposeReadImage === undefined) {
+        disposeReadImage = registerReadImageTool(ctx, {
+          adapter: () => adapter,
+          attachments,
+        });
+      }
+      return;
+    }
+    try { disposeReadImage?.(); } catch { /* already disposed */ }
+    try { disposeImageRelay?.(); } catch { /* already disposed */ }
+    disposeReadImage = undefined;
+    disposeImageRelay = undefined;
+  };
+  syncImageUnderstanding();
+
+  // Official CLI image generation, counted against the same semaphore.
+  let disposeAgyImage: (() => void) | undefined;
+  const syncAgyImage = (): void => {
+    const enabled = settings().agyImageTool;
+    if (enabled && disposeAgyImage === undefined) {
+      disposeAgyImage = registerAgyImageTool(ctx, {
+        getConfig: settings,
+        adapter: () => adapter,
+        limiter,
+        log: (message) => ctx.logger?.info?.(message),
+      });
+    } else if (!enabled && disposeAgyImage !== undefined) {
+      try { disposeAgyImage(); } catch { /* already disposed */ }
+      disposeAgyImage = undefined;
+    }
+  };
+  syncAgyImage();
+
+  // -------------------------------------------------------------------------
+  // Live settings: the schema fields are volatile, so every sync reads new values.
+  // -------------------------------------------------------------------------
+  const onSettingsUpdated = (ns: string): void => {
+    if (ns !== settingsNs) return;
+    void syncSearch();
+    syncGuide();
+    syncSubagent();
+    syncImageUnderstanding();
+    syncAgyImage();
+  };
+  const offSettings = (ctx.on as unknown as (
+    event: string,
+    listener: (ns: string) => void,
+  ) => () => void)(
+    'settings/document-updated',
+    onSettingsUpdated,
+  );
+
+  // Defer the config takeover until after the initial loader pass: configEditor
+  // edits trigger a hot reload and would otherwise deadlock the apply phase.
+  const bootTimer = setTimeout(() => {
+    if (disposed) return;
+    void (async () => {
+      const loader = ctx.get('loader') as { await?: () => Promise<void> } | undefined;
+      await loader?.await?.();
+      if (!disposed) await selectSearchProvider(settings().searchOverride);
+    })();
+  }, 0);
+  bootTimer.unref?.();
+
+  ctx.effect(() => () => {
+    disposed = true;
+    clearTimeout(bootTimer);
+    try { offSettings(); } catch { /* context already unwound */ }
+    for (const dispose of disposers) {
+      try { dispose(); } catch { /* already disposed */ }
+    }
+    try { disposeSearchProvider?.(); } catch { /* already disposed */ }
+    try { disposeGuide?.(); } catch { /* already disposed */ }
+    try { disposeSubagent?.(); } catch { /* already disposed */ }
+    try { disposeReadImage?.(); } catch { /* already disposed */ }
+    try { disposeImageRelay?.(); } catch { /* already disposed */ }
+    try { disposeAgyImage?.(); } catch { /* already disposed */ }
+    tracker.dispose();
+    void adapter.dispose().catch(() => { /* context is unwinding */ });
+  });
+}
+
+export default {
+  name,
+  inject,
+  Config,
+  apply,
+};
