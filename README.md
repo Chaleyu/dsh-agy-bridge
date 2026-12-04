@@ -87,12 +87,12 @@ dsh plugin --profile desktop add link:$(pwd)
 
 仓库包含两个 GitHub Actions 工作流：
 
-- `.github/workflows/ci.yml`：在 push `main` 和 pull request 上运行 frozen install、安全静态审计、typecheck、构建/测试、`dist/` 一致性检查与 npm 包内容检查；也作为可复用工作流被同步任务调用。
+- `.github/workflows/ci.yml`：在 push `main` 和 pull request 上运行 frozen install、上游 manifest 校验（`validate-upstreams`）、安全静态审计、typecheck、构建/测试、`dist/` 一致性检查与 npm 包内容检查；也作为可复用工作流被同步任务调用。
 - `.github/workflows/upstream-watch.yml`：每周一 `02:17 UTC`（及手动触发）检测 `upstreams.json` 中三个上游的 HEAD。有变化时：
   1. 在 `.github/upstream-sync/` 生成变更报告和候选补丁；
   2. 按 `upstreams.json` 的 `triage.include` / `triage.exclude` 把文件分为 `relevant`、`needs semantic review`、`excluded`；
   3. 创建/更新 `upstream-sync` Issue 和 **draft** PR（初始分支只含报告/补丁，**不推进** `checked`），并自动请求 reviewer；
-  4. 在 PR 分支运行同一套 CI。
+  4. 在 PR 分支运行同一套 CI，并把结果作为评论追加到该 PR（这是 CI 结果写回 PR 的唯一通道）。
 
   **不会自动合并、不会创建 tag、不会发布 npm。**
 
