@@ -121,7 +121,7 @@ export interface ResolvedAgyAcpConfig {
     resumeSessions: boolean;
     cacheDir?: string;
 }
-/** Unified configuration resolved from the `dsh-agy-bridge` settings schema. */
+/** Unified configuration resolved from the `dsh-acp-bridge` settings schema. */
 export interface ResolvedBridgeConfig extends ResolvedAgyAcpConfig {
     defaultModel?: string;
     defaultEffort: AgyEffortSlug;

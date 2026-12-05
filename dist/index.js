@@ -8,7 +8,7 @@ import { applySearchTakeover, providerSelectionEditor } from './tools/provider-s
 import { AgySearchProvider } from './tools/search-provider.js';
 import { registerAgySearchTool } from './tools/search-tool.js';
 import { registerAgySubagentTool } from './tools/subagent-tool.js';
-export const name = 'dsh-agy-bridge';
+export const name = 'dsh-acp-bridge';
 export const inject = ['llm', 'tools', 'web', 'subagents', 'systemPrompt'];
 export { Config, AgyAcpAdapter, resolveBridgeConfig };
 /**
@@ -21,8 +21,8 @@ export { Config, AgyAcpAdapter, resolveBridgeConfig };
 export function apply(ctx, config = {}) {
     const settings = () => resolveBridgeConfig(config);
     const initial = settings();
-    const settingsNs = ctx.fiber?.entry?.options?.id ??
-        'agy-bridge';
+    // Pinned to the historical namespace so settings survive the package rename.
+    const settingsNs = 'agy-bridge';
     let lastError;
     let lastTierName;
     let adapterHandle;
@@ -102,7 +102,7 @@ export function apply(ctx, config = {}) {
                 disposeSearchProvider = ctx.web.registerSearchProvider(searchProvider);
             }
             catch (error) {
-                ctx.logger?.warn?.(`dsh-agy-bridge: failed to register the global search provider: ${String(error)}`);
+                ctx.logger?.warn?.(`dsh-acp-bridge: failed to register the global search provider: ${String(error)}`);
                 disposeSearchProvider = undefined;
             }
             return;
@@ -117,11 +117,11 @@ export function apply(ctx, config = {}) {
         try {
             const changed = await applySearchTakeover(providerSelectionEditor(ctx), enabled);
             if (changed.length > 0) {
-                ctx.logger?.info?.(`dsh-agy-bridge: ${enabled ? 'took over' : 'restored'} global web search (rows: ${changed.join(', ')})`);
+                ctx.logger?.info?.(`dsh-acp-bridge: ${enabled ? 'took over' : 'restored'} global web search (rows: ${changed.join(', ')})`);
             }
         }
         catch (error) {
-            ctx.logger?.warn?.(`dsh-agy-bridge: failed to update the global search selection: ${String(error)}`);
+            ctx.logger?.warn?.(`dsh-acp-bridge: failed to update the global search selection: ${String(error)}`);
         }
     };
     const syncSearch = async () => {

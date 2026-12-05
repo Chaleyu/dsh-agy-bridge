@@ -2,7 +2,7 @@
 import { readFile } from 'node:fs/promises';
 import process from 'node:process';
 
-const file = process.argv[2] || '/tmp/agy-bridge-pack.json';
+const file = process.argv[2] || '/tmp/acp-bridge-pack.json';
 const parsed = JSON.parse(await readFile(file, 'utf8'));
 const pack = Array.isArray(parsed) ? parsed[0] : parsed;
 if (!pack || !Array.isArray(pack.files)) {

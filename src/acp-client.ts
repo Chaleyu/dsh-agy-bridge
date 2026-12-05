@@ -148,7 +148,7 @@ export class AcpWorkerClient {
     if (opts.cwd) {
       this.#cwd = opts.cwd;
     } else {
-      this.#tempCwd = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-agy-bridge-'));
+      this.#tempCwd = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-acp-bridge-'));
       this.#cwd = this.#tempCwd;
     }
     this.#startupTimeoutMs = opts.startupTimeoutMs;
@@ -170,7 +170,7 @@ export class AcpWorkerClient {
   async start(): Promise<AcpAgentCapabilitiesSummary> {
     if (this.#capabilities && this.alive) return this.#capabilities;
     if (this.#closed) {
-      throw this.#closeError ?? new Error('dsh-agy-bridge: worker client already closed');
+      throw this.#closeError ?? new Error('dsh-acp-bridge: worker client already closed');
     }
 
     return this.#starting ??= this.#initialize();
@@ -214,7 +214,7 @@ export class AcpWorkerClient {
       'initialize',
       {
         protocolVersion: 1,
-        clientInfo: { name: 'dsh-agy-bridge', version: '0.1.0' },
+        clientInfo: { name: 'dsh-acp-bridge', version: '0.1.0' },
         clientCapabilities: {},
       },
       this.#startupTimeoutMs,
@@ -401,7 +401,7 @@ export class AcpWorkerClient {
   }
 
   async dispose(): Promise<void> {
-    this.#handleFatalClose(new Error('dsh-agy-bridge: worker disposed'));
+    this.#handleFatalClose(new Error('dsh-acp-bridge: worker disposed'));
     const proc = this.#proc;
     this.#proc = undefined;
     if (proc && proc.exitCode === null) {
@@ -553,7 +553,7 @@ export class AcpWorkerClient {
 
   #rpc(method: string, params: Record<string, unknown>, timeoutMs?: number): Promise<unknown> {
     if (!this.alive || !this.#proc) {
-      return Promise.reject(this.#closeError ?? new Error('dsh-agy-bridge: worker is not running'));
+      return Promise.reject(this.#closeError ?? new Error('dsh-acp-bridge: worker is not running'));
     }
     const id = ++this.#rpcId;
     const deferred = createDeferred<unknown>();
@@ -583,7 +583,7 @@ export class AcpWorkerClient {
 
   #writeJsonRpc(payload: Record<string, unknown>): void {
     if (!this.#proc || this.#closed) {
-      throw this.#closeError ?? new Error('dsh-agy-bridge: cannot write to closed worker');
+      throw this.#closeError ?? new Error('dsh-acp-bridge: cannot write to closed worker');
     }
     this.#proc.stdin.write(JSON.stringify({ jsonrpc: '2.0', ...payload }) + '\n');
   }

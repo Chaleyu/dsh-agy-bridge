@@ -1,7 +1,7 @@
 import type { Context } from '@deepseek-ai/cordis';
 import { AgyAcpAdapter } from './adapter.js';
 import { Config, resolveBridgeConfig, type RawPluginConfig } from './config.js';
-export declare const name = "dsh-agy-bridge";
+export declare const name = "dsh-acp-bridge";
 export declare const inject: readonly ["llm", "tools", "web", "subagents", "systemPrompt"];
 export { Config, AgyAcpAdapter, resolveBridgeConfig };
 /**

@@ -1,16 +1,16 @@
 {
-  "name": "dsh-agy-bridge",
+  "name": "dsh-acp-bridge",
   "version": "0.1.0",
   "description": "TOS-safe unified DeepSeek Harness plugin for Google Antigravity: official agy ACP hot-session pool, deep search, dedicated subagents, text-model image understanding, and agy CLI image generation under one global concurrency limit.",
   "type": "module",
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/Chaleyu/dsh-agy-bridge.git"
+    "url": "git+https://github.com/Chaleyu/dsh-acp-bridge.git"
   },
-  "homepage": "https://github.com/Chaleyu/dsh-agy-bridge#readme",
+  "homepage": "https://github.com/Chaleyu/dsh-acp-bridge#readme",
   "bugs": {
-    "url": "https://github.com/Chaleyu/dsh-agy-bridge/issues"
+    "url": "https://github.com/Chaleyu/dsh-acp-bridge/issues"
   },
   "engines": {
     "node": ">=22.13.0",
@@ -30,7 +30,7 @@
     "./package.json": "./package.json"
   },
   "bin": {
-    "dsh-agy-bridge": "dist/cli.js"
+    "dsh-acp-bridge": "dist/cli.js"
   },
   "files": [
     "dist",
@@ -38,6 +38,8 @@
     "cordis.patch.yml",
     "README.md",
     "LICENSE",
+    "NOTICE.md",
+    "LICENSES",
     "THIRD-PARTY-NOTICES.md"
   ],
   "dsh": {

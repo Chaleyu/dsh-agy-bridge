@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "updatedAt": "2026-12-02T14:00:00Z",
+  "updatedAt": "2026-12-05T23:40:00Z",
   "upstreams": {
     "dsh-agy-native": {
       "repo": "weijiafu14/dsh-agy-native",
@@ -115,6 +115,79 @@
           "**/*.md",
           "package-lock.json"
         ]
+      }
+    },
+    "dsh-zui": {
+      "repo": "DanMo661/DSH-Zui",
+      "ref": "main",
+      "commit": "3f9df3de4ea5f4b289b9116258e0f198613665d6",
+      "checked": "3f9df3de4ea5f4b289b9116258e0f198613665d6",
+      "checkedAt": "2026-12-05T23:40:00Z",
+      "watch": false,
+      "license": "MIT",
+      "areas": [
+        "status capsule",
+        "todo dock takeover",
+        "subagent cards",
+        "permission palette",
+        "model seat",
+        "quota ring"
+      ],
+      "mapping": "docs/ACP-BRIDGE-PLAN.md",
+      "triage": {
+        "include": [
+          "client.js",
+          "index.js"
+        ],
+        "exclude": []
+      }
+    },
+    "dsh-sessions-manager": {
+      "repo": "TOBYCAI/dsh-sessions-manager",
+      "ref": "refs/tags/v3.8.2",
+      "commit": "494a27d399e1b665c30eab4c55eca8dd00f754b9",
+      "checked": "494a27d399e1b665c30eab4c55eca8dd00f754b9",
+      "checkedAt": "2026-12-05T23:40:00Z",
+      "watch": false,
+      "license": "MIT",
+      "areas": [
+        "archive routes",
+        "settings section",
+        "session index",
+        "client bundle"
+      ],
+      "mapping": "docs/ACP-BRIDGE-PLAN.md",
+      "triage": {
+        "include": [
+          "src/**",
+          "lib/client.js"
+        ],
+        "exclude": [
+          "docs/**"
+        ]
+      }
+    },
+    "dsh-islands-ui": {
+      "repo": "DawnCHL/dsh-islands-ui",
+      "ref": "refs/tags/v1.3.0",
+      "commit": "f1bc5f9f44c5d02cb74b1b3eb6a1650c206f3d11",
+      "checked": "f1bc5f9f44c5d02cb74b1b3eb6a1650c206f3d11",
+      "checkedAt": "2026-12-05T23:40:00Z",
+      "watch": false,
+      "license": "MIT",
+      "areas": [
+        "floating layout skin",
+        "compat gate",
+        "peer adaptation"
+      ],
+      "mapping": "docs/ACP-BRIDGE-PLAN.md",
+      "triage": {
+        "include": [
+          "client.js",
+          "index.js",
+          "cordis.patch.yml"
+        ],
+        "exclude": []
       }
     }
   }

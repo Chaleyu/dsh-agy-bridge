@@ -13,7 +13,7 @@ const apiBase = (process.env.GITHUB_API_URL || 'https://api.github.com').replace
 const headers = {
   Accept: 'application/vnd.github+json',
   'X-GitHub-Api-Version': '2022-11-28',
-  'User-Agent': 'dsh-agy-bridge-upstream-watch',
+  'User-Agent': 'dsh-acp-bridge-upstream-watch',
 };
 if (token) headers.Authorization = 'Bearer ' + token;
 
@@ -146,6 +146,10 @@ async function main() {
   if (entries.length === 0) throw new Error('upstreams.json has no upstreams');
   const changed = [];
   for (const [name, entry] of entries) {
+    if (entry.watch === false) {
+      console.log('pinned ' + name + ' ' + String(entry.checked || entry.commit).slice(0, 7));
+      continue;
+    }
     if (!entry.repo || !entry.ref || !entry.commit) throw new Error('Invalid upstream entry: ' + name);
     const head = await github('/repos/' + entry.repo + '/commits/' + encodeURIComponent(entry.ref));
     const baseline = entry.checked || entry.commit;

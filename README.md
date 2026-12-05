@@ -1,4 +1,4 @@
-# dsh-agy-bridge
+# dsh-acp-bridge
 
 统一的 DeepSeek Harness（DSH）Antigravity 插件：把 **本机官方 `agy` 二进制** 接入 DSH，
 提供主对话模型、深度搜索、专职子代理、纯文本模型识图，以及官方 CLI 生图。
@@ -48,7 +48,7 @@ agy acp --stdio  ←→  LoopbackMcpBridge (127.0.0.1, 随机 Token)
 ## 构建与安装
 
 ```bash
-cd dsh-agy-bridge
+cd dsh-acp-bridge
 pnpm install
 pnpm build
 ```
@@ -58,13 +58,13 @@ pnpm build
 **从 GitHub 安装**（仓库已提交 `dist/`，无需允许构建脚本）：
 
 ```bash
-dsh plugin --profile desktop add github:Chaleyu/dsh-agy-bridge
+dsh plugin --profile desktop add github:Chaleyu/dsh-acp-bridge
 ```
 
 生产环境建议固定 commit，避免后续推送改变实际运行的代码：
 
 ```bash
-dsh plugin --profile desktop add github:Chaleyu/dsh-agy-bridge#<commit-sha>
+dsh plugin --profile desktop add github:Chaleyu/dsh-acp-bridge#<commit-sha>
 ```
 
 本地开发使用链接安装：
@@ -73,7 +73,7 @@ dsh plugin --profile desktop add github:Chaleyu/dsh-agy-bridge#<commit-sha>
 dsh plugin --profile desktop add link:$(pwd)
 ```
 
-`cordis.patch.yml` 会把 `agy-bridge` 行插入 profile。启用后在 DSH 模型选择器中选择
+`cordis.patch.yml` 会把 `acp-bridge` 行插入 profile。启用后在 DSH 模型选择器中选择
 `Antigravity (...)`，并确保本机已执行过 `agy login`。
 
 ### 版本控制与发布

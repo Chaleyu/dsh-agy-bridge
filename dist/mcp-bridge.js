@@ -9,7 +9,7 @@ export function truncateToolOutputUtf8(text, maxBytes) {
     const buf = Buffer.from(text, 'utf8');
     if (buf.byteLength <= maxBytes)
         return text;
-    const footer = `\n\n[Output truncated at ${maxBytes} bytes by dsh-agy-bridge; refine your query or read with offset/limit.]`;
+    const footer = `\n\n[Output truncated at ${maxBytes} bytes by dsh-acp-bridge; refine your query or read with offset/limit.]`;
     const footerBytes = Buffer.byteLength(footer, 'utf8');
     const target = Math.max(64, maxBytes - footerBytes);
     let end = Math.min(buf.byteLength, target);

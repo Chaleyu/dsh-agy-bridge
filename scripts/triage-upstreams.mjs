@@ -80,7 +80,7 @@ function patchHeader(file) {
 
 export function renderCandidatePatch(items) {
   const lines = [
-    '# Candidate patch: upstream paths, NOT directly applyable to dsh-agy-bridge.',
+    '# Candidate patch: upstream paths, NOT directly applyable to dsh-acp-bridge.',
     '# Generated from files classified as relevant by upstreams.json triage.',
     '# Port the hunks manually; excluded upstream code is not included.',
     '',

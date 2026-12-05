@@ -57,7 +57,7 @@ export function resolveAgyBinary(explicitPath?: string, env: NodeJS.ProcessEnv =
     const resolved = path.resolve(expandTilde(configured));
     if (!isExecutableFile(resolved)) {
       throw new Error(
-        `dsh-agy-bridge: configured Antigravity CLI binary was not found or is not executable: ${resolved}`,
+        `dsh-acp-bridge: configured Antigravity CLI binary was not found or is not executable: ${resolved}`,
       );
     }
     return resolved;
@@ -96,7 +96,7 @@ export function resolveAgyBinary(explicitPath?: string, env: NodeJS.ProcessEnv =
   if (fromPath) return fromPath;
 
   throw new Error(
-    'dsh-agy-bridge: official `agy` CLI executable not found. Install Antigravity CLI (`~/.local/bin/agy`) and sign in with `agy login`, or set `agyPath` in plugin settings.',
+    'dsh-acp-bridge: official `agy` CLI executable not found. Install Antigravity CLI (`~/.local/bin/agy`) and sign in with `agy login`, or set `agyPath` in plugin settings.',
   );
 }
 

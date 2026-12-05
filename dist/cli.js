@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 import { runAgyDoctor } from './doctor.js';
 function printHelp() {
-    console.log(`dsh-agy-bridge — TOS-safe Antigravity ACP provider for DeepSeek Harness
+    console.log(`dsh-acp-bridge — TOS-safe Antigravity ACP provider for DeepSeek Harness
 
 Usage:
-  dsh-agy-bridge doctor [--json] [--agy-path <path>]
-  dsh-agy-bridge --help
+  dsh-acp-bridge doctor [--json] [--agy-path <path>]
+  dsh-acp-bridge --help
 
 Commands:
   doctor    Verify local official 'agy' CLI installation, subscription tier,
@@ -35,7 +35,7 @@ async function main() {
             process.exitCode = 1;
         return;
     }
-    console.log('=== dsh-agy-bridge Doctor ===');
+    console.log('=== dsh-acp-bridge Doctor ===');
     console.log(`Status:             ${report.ok ? 'OK' : 'FAILED'}`);
     console.log(`Official agy path:  ${report.agyPath ?? '(not found)'}`);
     if (report.agyVersion) {

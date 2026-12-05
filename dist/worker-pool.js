@@ -967,7 +967,7 @@ export class SessionRuntime {
         const client = await this.#ensureClient(cfg);
         const family = opts.model?.trim() || cfg.defaultModel || this.#catalog.defaultModelId();
         if (!family) {
-            throw new Error('dsh-agy-bridge: no Antigravity model is available. Run `agy login` and make sure `agy acp` advertises models.');
+            throw new Error('dsh-acp-bridge: no Antigravity model is available. Run `agy login` and make sure `agy acp` advertises models.');
         }
         const rawModelId = this.#catalog.resolveRawModelId(family, opts.reasoningEffort ?? cfg.defaultEffort);
         const created = await client.createSession({
@@ -981,7 +981,7 @@ export class SessionRuntime {
             if (created.availableModels.length > 0) {
                 this.#catalog.update(created.availableModels, created.tier);
                 if (!created.availableModels.some((m) => m.modelId === rawModelId)) {
-                    throw new Error(`dsh-agy-bridge: model '${rawModelId}' is not available on this Google subscription (${created.tier?.name ?? 'unknown tier'}).`);
+                    throw new Error(`dsh-acp-bridge: model '${rawModelId}' is not available on this Google subscription (${created.tier?.name ?? 'unknown tier'}).`);
                 }
             }
             if (created.currentModelId !== rawModelId) {
@@ -1008,7 +1008,7 @@ export class SessionRuntime {
             }
             const output = text.join('').trim();
             if (!output) {
-                throw new Error('dsh-agy-bridge: AGY auxiliary turn returned no text output');
+                throw new Error('dsh-acp-bridge: AGY auxiliary turn returned no text output');
             }
             return output;
         }
@@ -1069,7 +1069,7 @@ export class SessionRuntime {
         const modelAvailable = created.availableModels.length === 0 ||
             created.availableModels.some((m) => m.modelId === targetRawModelId);
         if (!modelAvailable) {
-            throw new Error(`dsh-agy-bridge: model '${targetRawModelId}' is not available on this Google subscription (${created.tier?.name ?? 'unknown tier'}). Available: ${created.availableModels.map((m) => m.modelId).join(', ')}`);
+            throw new Error(`dsh-acp-bridge: model '${targetRawModelId}' is not available on this Google subscription (${created.tier?.name ?? 'unknown tier'}). Available: ${created.availableModels.map((m) => m.modelId).join(', ')}`);
         }
         if (created.currentModelId !== targetRawModelId) {
             await client.setModel(created.sessionId, targetRawModelId);
