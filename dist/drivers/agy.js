@@ -8,7 +8,7 @@ import { classifyInBandAgyApiError, isInBandStreamInterruptedNotice, } from '../
  */
 export const agyDriver = {
     id: 'agy',
-    clientInfo: { name: 'dsh-acp-bridge', version: '0.1.0' },
+    clientInfo: { name: 'dsh-acp-bridge', version: '0.2.0' },
     tempDirPrefix: 'dsh-acp-bridge-',
     discoverBinary: resolveAgyBinary,
     sanitizeEnv: createSanitizedAgyEnv,

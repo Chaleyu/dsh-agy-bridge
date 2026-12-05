@@ -1,7 +1,9 @@
 # dsh-acp-bridge 合并计划
 
-> 状态：PR-1 已在分支 `chore/acp-bridge-identity` 落地（基线 `main@8d430bb`，dsh-agy-bridge 0.1.0，DSH >=0.2.3-alpha.2）。
-> 本文是执行清单：PR-1 已勾选，其余 PR 待 operator 确认后继续。
+> 状态（2026-12-06）：PR-1 至 PR-5 已在分支 `chore/acp-bridge-identity` 落地
+> （基线 `main@8d430bb`，0.1.0 → 0.2.0，DSH `>=0.2.3-alpha.2 <0.3.0-0`），PR-6 收尾。
+> 所有 PR 的 unit / pack / 构建确定性验证已通过；live（真浏览器界面）验证待 operator
+> 重启桌面 app 后补做，因为运行中的桌面 app 是单实例，第二 profile 起不了 web/headless。
 > 方向修正（2026-12-05）：四个上游只作参考，代码全部进本包，之后按本包自己的节奏迭代，不再以依赖形式引用上游。
 
 ## 0. 合并后长什么样
@@ -116,14 +118,14 @@ PR-5（收编 Islands）要用 PR-3 建立的 `scripts/build-client.mjs` 与 `cl
 
 ### PR-6 `docs(release)` 文档与迁移
 
-- [ ] 依赖：PR-4、PR-5。
-- [ ] 文件：`README.md`、`docs/ACP-BRIDGE-PLAN.md`（改为已完成状态）、`docs/MERGE-PLAN.md`（加一段指向新计划）、`THIRD-PARTY-NOTICES.md`、`package.json`（`version: 0.2.0`，确认 PR-5 写的 `engines.dsh: >=0.2.3-alpha.2 <0.3.0-0`）、`dist/`。
-- [ ] 唯一变更：文档写清合并后形态、配置项、开关、限制与迁移步骤；版本 0.2.0。
-- [ ] 迁移步骤（写进 README，按顺序执行）：移除四个旧依赖与 bundle 行（`dsh-agy-bridge`、`dsh-zui`、`dsh-sessions-manager`、`dsh-islands-ui`）→ 加 `dsh-acp-bridge` → `dsh plugin --profile desktop install` → 重启 dsh → 检查插件行只有 `acp-bridge` 一条、设置页三节与胶囊正常。终端用户安装用 npm / tarball；`add link:<repo>` 只写进开发调试段落。
-- [ ] 可见结果：README 的安装 / 迁移命令逐条可执行。
-- [ ] 验证 unit：`pnpm test`；`npm pack --dry-run` 清单含 `dist`、`client.js`、`NOTICE.md`、`LICENSES`、`vendor`、`cordis.patch.yml`，不含 islands 的 locale / skin.json / assets。
-- [ ] 验证 live：按 README 在 scratch profile 从零安装、迁移 desktop profile（operator 手动执行）；新旧 profile 各跑一条主对话、一次会话归档、一次皮肤开关；迁移后 `dsh plugin list` 无重复 id。
-- [ ] 验证 perf：N/A，无运行路径变化。
+- [x] 依赖：PR-4、PR-5。
+- [x] 文件：`README.md`（四块能力、架构图含浏览器半边、迁移步骤、配置表补 6 个字段、许可证段补 ZCode）、`docs/ACP-BRIDGE-PLAN.md`（本文件，改为完成状态）、`docs/MERGE-PLAN.md`（顶部加一段指向本计划）、`package.json`（`version: 0.2.0`，`engines.dsh` 已在 PR-5 写上上限）、`src/drivers/agy.ts` 与 `src/mcp-bridge.ts` 的 clientInfo/serverInfo 版本、`dist/`。
+- [x] 唯一变更：文档写清合并后形态、配置项、开关、限制与迁移步骤；版本 0.2.0。
+- [x] 迁移步骤（写进 README「从旧插件迁移」）：`dsh plugin --profile desktop remove` 四个旧包（`dsh-agy-bridge`、`dsh-zui`、`dsh-sessions-manager`、`dsh-islands-ui`）→ 加 `dsh-acp-bridge` → 重启 → 自检插件行只有一条、模型选择器有 `Antigravity (…)`、设置页两节与状态胶囊正常。终端用户走 npm/GitHub/tarball；`add link:` 仍写在开发调试段落。
+- [x] 可见结果：README 的安装 / 迁移命令逐条可执行（命令形态与本机 `dsh plugin --help` 一致）。
+- [x] 验证 unit：`pnpm test`；`npm pack --json --ignore-scripts` 清单含 `dist`、`client.js`、`NOTICE.md`、`LICENSES`、`cordis.patch.yml`，不含 `vendor/`，也不含 islands 的 locale / skin.json / assets。
+- [ ] 验证 live（operator 手动执行）：按 README 在 scratch profile 从零安装、迁移 desktop profile；新旧 profile 各跑一条主对话、一次会话归档、一次皮肤开关；迁移后 `dsh plugin list` 无重复 id。与 PR-3/4/5 的 live 检查合并成一次评审。
+- [x] 验证 perf：本 PR 无运行路径变化。
 
 ## 4. 风险与对策
 

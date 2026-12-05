@@ -1,5 +1,9 @@
 # 合并计划与安全审计记录
 
+> 历史文档：本文记录 0.1.0 阶段把 `dsh-agy-native` / `dsh-llm-agy` / `dsh-agy-link` 合成
+> `dsh-agy-bridge` 的映射与安全审计。0.2.0 起的第二轮合并（收编 `dsh-sessions-manager`、
+> `dsh-zui`、`dsh-islands-ui`）见 [ACP-BRIDGE-PLAN.md](./ACP-BRIDGE-PLAN.md)。
+
 ## 1. 文件映射
 
 | dsh-agy-bridge | 来源 | 合并方式 |

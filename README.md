@@ -1,10 +1,16 @@
 # dsh-acp-bridge
 
-统一的 DeepSeek Harness（DSH）Antigravity 插件：把 **本机官方 `agy` 二进制** 接入 DSH，
-提供主对话模型、深度搜索、专职子代理、纯文本模型识图，以及官方 CLI 生图。
+一个插件，四块能力：**ACP 桥**（本机官方 `agy` 二进制接入 DSH）、**会话管理**
+（归档 / 恢复 / 回收站 / 移动）、**ZCode 界面**（状态胶囊、模型与权限座位、GLM 额度环）、
+**Islands 皮肤**（浮岛布局）。
 
-> 底层 100% 使用官方 `agy acp --stdio` 协议与官方 `agy` CLI；不抓取 OAuth Token、
+> ACP 桥底层 100% 使用官方 `agy acp --stdio` 协议与官方 `agy` CLI；不抓取 OAuth Token、
 > 不请求 Google 私有 API、不篡改设备指纹、不模拟多账号。登录态完全来自用户本机的 `agy login`。
+
+本文档同时是 **0.2.0 合并版** 的手册：`dsh-acp-bridge` 从 0.2.0 起收编了
+`dsh-sessions-manager`、`dsh-zui`、`dsh-islands-ui` 的代码，四个包合成一个安装单元，
+槽位 id、路由前缀、localStorage 键与设置命名空间全部保持不变。迁移步骤见
+[从旧插件迁移](#从旧插件迁移)。
 
 ## 官方安全边界（TOS-safe）
 
@@ -34,6 +40,11 @@ DSH agent loop
 
 agy acp --stdio  ←→  LoopbackMcpBridge (127.0.0.1, 随机 Token)
                          └─ DSH 原生工具（文件/终端/审批）
+
+浏览器半边（单文件 client.js，一次加载三个模块）
+  ├─ dsh-sessions-manager  → 设置页「会话管理」节 + /archived-sessions 路由
+  ├─ dsh-zui               → 状态胶囊 / 模型座位 / 权限座位 / GLM 额度环
+  └─ dsh-islands-ui        → 浮岛皮肤、强调色、皮肤总开关
 ```
 
 | 模块 | 职责 |
@@ -44,6 +55,10 @@ agy acp --stdio  ←→  LoopbackMcpBridge (127.0.0.1, 随机 Token)
 | `src/catalog.ts`、`src/binary.ts` | 模型目录发现、官方二进制定位与账单保护环境 |
 | `src/tools/*` | 深度搜索、子代理/委派指南、识图与官方 CLI 生图 |
 | `src/concurrency.ts`、`src/config.ts`、`src/index.ts` | 全局信号量、统一配置、工具编排与设置热切换 |
+| `src/driver.ts`、`src/drivers/agy.ts` | AgentDriver 边界：二进制发现、环境消毒、错误分类、模型目录、argv |
+| `src/sessions/**`、`src/session-manager.ts` | 会话管理 host 半边（上游 3.8.2 逐字复制）与可选挂载缝 |
+| `src/ui/zui-host.js`、`src/zui.ts` | GLM 额度路由 `GET /api/dsh-zui/quota` 与可选挂载缝 |
+| `scripts/build-client.mjs`、`scripts/build-sessions.mjs`、`scripts/build-ui.mjs` | 生成 `client.js`（sessions → zui → islands）并拷贝非 TS 的 host 半边 |
 
 ## 构建与安装
 
@@ -75,6 +90,39 @@ dsh plugin --profile desktop add link:$(pwd)
 
 `cordis.patch.yml` 会把 `acp-bridge` 行插入 profile。启用后在 DSH 模型选择器中选择
 `Antigravity (...)`，并确保本机已执行过 `agy login`。
+
+浏览器半边由 `dsh.client` 声明，随插件一起加载；`client.js` 已在仓库与 npm 包里预构建，
+安装时不需要 esbuild 或 TypeScript。
+
+### 从旧插件迁移
+
+0.2.0 起不再需要单独安装 `dsh-agy-bridge`、`dsh-zui`、`dsh-sessions-manager`、
+`dsh-islands-ui`。四个包同时存在会让两个 client 各自加载同一份代码，槽位、样式与路由重复注册，
+所以必须先删旧行再加新行：
+
+```bash
+# 1. 移除旧依赖（也是旧的 bundle 行来源）
+dsh plugin --profile desktop remove dsh-agy-bridge
+dsh plugin --profile desktop remove dsh-zui
+dsh plugin --profile desktop remove dsh-sessions-manager
+dsh plugin --profile desktop remove dsh-islands-ui
+
+# 2. 安装合并版
+dsh plugin --profile desktop add github:Chaleyu/dsh-acp-bridge
+# 或 npm / tarball
+# dsh plugin --profile desktop add dsh-acp-bridge@0.2.0
+```
+
+3. 重启 DSH（配置与 client 在 profile 启动时加载）。
+
+4. 自检：
+   - `dsh plugin --profile desktop list` 里 `acp-bridge` 只出现一次，四个旧 id 都不在；
+   - 插件管理器里与 Antigravity / 会话管理 / Islands 相关的条目只剩一个 `dsh-acp-bridge`；
+   - 模型选择器有 `Antigravity (...)`，主对话可发；
+   - 设置页有「会话管理」节与 Islands UI 节，输入框上方的状态胶囊出现；
+   - `GET /api/dsh-zui/quota` 返回 JSON（未配置凭据时 `configured:false`）。
+
+设置命名空间沿用历史的 `agy-bridge`，重装后原有设置不丢；会话存储格式未变，旧归档数据直接可读。
 
 ### 版本控制与发布
 
@@ -160,8 +208,19 @@ node dist/cli.js doctor --json
 | `imageTimeoutMs` | `240000` | 单次生图总超时 |
 | `imageMaxBytes` | `20971520` | 接受的最大产物字节数（20 MiB） |
 | `imageOutputDir` | `''` | 生图默认复制目录；空 = 保留 `agy` brain 目录路径 |
+| `sessionsEnabled` | `true` | 会话管理（「会话管理」设置节 + `/archived-sessions` 路由）；**下次启动生效** |
+| `uiEnabled` | `true` | ZCode 界面 host 半边（`/api/dsh-zui/quota` 额度路由）；**下次启动生效** |
+| `quotaEndpoint` | `''` | 额度上游地址；空 = `https://open.bigmodel.cn` |
+| `quotaApiKeyRef` | `''` | 额度凭据引用名；空 = `ZAI_CODING_CN_API_KEY` |
+| `quotaApiKey` | `''` | 额度 key 明文兜底（不推荐，优先用引用名） |
+| `quotaMinIntervalSec` | `0` | 额度刷新最小间隔；`0` = 上游默认 60 秒（下限 30） |
 
-所有可编辑字段均为 volatile：设置面板改动即时生效，无需重启。
+除这六个浏览器半边字段外，其余 ACP 字段均为 volatile：设置面板改动即时生效。
+`sessionsEnabled` 与 `uiEnabled` 只在 profile 启动时读取一次，改动后需重启；
+这不是疏漏，因为两块挂载需要预先声明的服务依赖。
+
+浏览器半边的配色、Todo dock 遮蔽、皮肤开关由各自设置节直接控制（写入 localStorage），
+不经过上面的 Config。
 
 ## 模型与思考档位
 
@@ -230,6 +289,10 @@ pnpm test        # 构建后跑 node:test 单元测试
 本项目以 MIT 许可证发布。第三方开源组件的版权声明与许可证文本见
 [THIRD-PARTY-NOTICES.md](./THIRD-PARTY-NOTICES.md)。
 
+被收编的 `dsh-zui` 界面派生自 ZCode（Apache-2.0）：改编说明见 [NOTICE.md](./NOTICE.md)，
+许可证全文见 [LICENSES/ZCode-APACHE-2.0.txt](./LICENSES/ZCode-APACHE-2.0.txt)，
+两者都必须随分发保留。
+
 ## 致谢
 
 本项目的架构与工具设计受益于以下 MIT 开源项目：
@@ -237,6 +300,9 @@ pnpm test        # 构建后跑 node:test 单元测试
 - [dsh-agy-native](https://github.com/weijiafu14/dsh-agy-native)
 - [dsh-llm-agy](https://github.com/flg1217/dsh-llm-agy)
 - [dsh-agy-link](https://github.com/amlyczz/dsh-agy-link)
+- [dsh-sessions-manager](https://github.com/TOBYCAI/dsh-sessions-manager)
+- [dsh-zui](https://github.com/DanMo661/DSH-Zui)
+- [dsh-islands-ui](https://github.com/DawnCHL/dsh-islands-ui)
 
 感谢这些项目的贡献者。完整的版权声明与许可证文本见
 [THIRD-PARTY-NOTICES.md](./THIRD-PARTY-NOTICES.md)。
