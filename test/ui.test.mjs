@@ -87,9 +87,9 @@ test('mountZui waits for the same two services as the upstream plugin', async ()
   assert.equal(calls[0].path, '/api/dsh-zui/quota');
 });
 
-test('client.js registers the session manager and the ZCode UI in one file', async () => {
+test('one client.js file registers all three bundled halves in order', async () => {
   const loaded = await loadClient(new URL('client.js', root));
-  assert.deepEqual(loaded, ['dsh-sessions-manager', 'dsh-zui']);
+  assert.deepEqual(loaded, ['dsh-sessions-manager', 'dsh-zui', 'dsh-islands-ui']);
 });
 
 test('uiEnabled defaults on and the quota overrides stay optional', async () => {

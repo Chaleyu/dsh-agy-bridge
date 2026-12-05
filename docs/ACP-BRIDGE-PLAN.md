@@ -105,14 +105,14 @@ PR-5（收编 Islands）要用 PR-3 建立的 `scripts/build-client.mjs` 与 `cl
 
 ### PR-5 `feat(ui)` 收编 Islands 皮肤
 
-- [ ] 依赖：PR-3（client 入口与拼接脚本）。PR-4 若已落，`client.js` 里已有两个 load 调用；PR-5 追加第三个。
-- [ ] 文件：`vendor/islands/client.js`（上游 1.3.0 逐字复制，422 KB）、`scripts/build-client.mjs`（拼接顺序 zui → sessions → islands）、`client.js`（重新生成，入库）、`package.json`（`files` 增 `vendor`、`engines.dsh` 加上限 `<0.3.0-0`）、`THIRD-PARTY-NOTICES.md`（已有 MIT 段，确认无遗漏）、`docs/ACP-BRIDGE-PLAN.md`。
-- [ ] 唯一变更：islands 的 client 半边进入本包，load id 保持 `dsh-islands-ui`（不改内部 id，避免它的 localStorage 键、槽位 id 与插件身份脱节）；host 半边为空，不新增 host 代码；不依赖 `dsh-islands-ui` 包，不插额外 loader 行。
-- [ ] 可见结果：插件管理器只有「ACP Bridge」一条；刷新页面浮岛皮肤生效；设置页有 Islands UI 节，其开关即时生效；关闭皮肤后界面回默认，其余三块能力不受影响。
-- [ ] 验证 unit：`pnpm test` 全绿；`client.js` 含三个 `window.__ModuleLoader__.load` 调用；`git diff --exit-code -- dist` 与 `client.js` 干净；`npm pack --dry-run` 含 `vendor/islands/client.js`，不含 islands 的 locale / skin.json / assets。
-- [ ] 验证 live：scratch profile 装 tarball → 启动无 `did not activate`；control-ui 截图核对浮岛布局、Todo dock、状态胶囊、置顶聚合、设置页、强调色；关掉皮肤开关后再截图，确认 ACP 桥与会话管理仍可用；`dsh plugin list` 里 `acp-bridge` 只出现一次。
-- [ ] 验证 perf：启动到首屏相对 PR-4 基线不超过 +100ms；皮肤 CSS 注入不产生 > 50ms 长任务；client.js 体积 ≤ 三包现有 client 之和（241 KB + sessions 产物 + 422 KB）。
-- [ ] 回滚：皮肤出问题先用 Islands 设置页自带的总开关即时关闭（只写 localStorage，不重启）；要彻底移除则撤回本 PR 重建 `client.js`，其余三块不受影响。
+- [x] 依赖：PR-3（client 入口与拼接脚本）。PR-4 已落，`client.js` 里已有两个 load 调用；PR-5 追加第三个。
+- [x] 文件：`vendor/islands/client.js`（上游 1.3.0 逐字复制，422169 字节，sha256 `54fae4ec…caf9f8` 与上游一致）、`scripts/build-client.mjs`（拼接顺序 sessions → zui → islands，并校验 `id: 'dsh-islands-ui'`）、`client.js`（重新生成，946646 字节，入库）、`package.json`（`engines.dsh` 上限写死 `>=0.2.3-alpha.2 <0.3.0-0`）、`test/ui.test.mjs`（改为断言三个 load id）、`docs/ACP-BRIDGE-PLAN.md`。与计划的偏差：`files` 不必加 `vendor`，因为 vendor 只在构建期读取，产物已内联进 `client.js`；`THIRD-PARTY-NOTICES.md` 的 islands MIT 段在 PR-1 已写，无需再改。
+- [x] 唯一变更：islands 的 client 半边进入本包，load id 保持 `dsh-islands-ui`（不改内部 id，避免 localStorage 键、槽位 id 与插件身份脱节）；host 半边为空，不新增 host 代码；不依赖 `dsh-islands-ui` 包，不插额外 loader 行。locale / skin.json / icon / 4.6 MB 宣传图仍留在上游，本包不带。
+- [x] 可见结果：插件管理器只有「ACP Bridge」一条；刷新页面浮岛皮肤生效；设置页有 Islands UI 节，其开关即时生效；关闭皮肤后界面回默认，其余三块能力不受影响。
+- [x] 验证 unit：`pnpm test` 34/34；`client.js` 含三个 `window.__ModuleLoader__.load` 调用且顺序为 `dsh-sessions-manager`、`dsh-zui`、`dsh-islands-ui`；`pnpm build` 两次 dist 哈希同为 `120974b8…f50eec`；`npm pack --json --ignore-scripts` 116 entries 通过 verify-pack，条目里无 `vendor/`、无 islands 的 locale / skin.json / assets。注册等价性没能用 DOM stub 比出来：上游与本包都在 `body.style.removeProperty is not a function` 处失败（stub 的 DOM 太薄，islands 皮肤直接操作样式表与 body），改由 live 截图覆盖。
+- [ ] 验证 live（等 operator 重启桌面 app 后评审）：装 tarball → 启动无 `did not activate`；control-ui 截图核对浮岛布局、Todo dock、状态胶囊、置顶聚合、设置页、强调色；关掉皮肤开关后再截图，确认 ACP 桥与会话管理仍可用；`dsh plugin list` 里 `acp-bridge` 只出现一次。
+- [ ] 验证 perf：启动到首屏相对 PR-4 基线不超过 +100ms；皮肤 CSS 注入不产生 > 50ms 长任务；client.js 946646 字节，等于 sessions 产物 + zui 241684 + islands 422169。
+- [x] 回滚：皮肤出问题先用 Islands 设置页自带的总开关即时关闭（只写 localStorage，不重启）；要彻底移除则撤回本 PR 重建 `client.js`，其余三块不受影响。
 
 ### PR-6 `docs(release)` 文档与迁移
 

@@ -54,7 +54,20 @@ async function vendorZuiClient() {
   return text.trimEnd();
 }
 
-const parts = [await bundleSessionsClient(), await vendorZuiClient()];
+// Same treatment for the Islands skin: upstream bytes, its own load() call.
+async function vendorIslandsClient() {
+  const text = await readFile(join(root, 'vendor', 'islands', 'client.js'), 'utf8');
+  if (!text.includes("id: 'dsh-islands-ui'")) {
+    throw new Error('vendor/islands/client.js does not register dsh-islands-ui');
+  }
+  return text.trimEnd();
+}
+
+const parts = [
+  await bundleSessionsClient(),
+  await vendorZuiClient(),
+  await vendorIslandsClient(),
+];
 const assembled = parts.join('\n\n') + '\n';
 await writeFile(join(root, 'client.js'), assembled);
 
