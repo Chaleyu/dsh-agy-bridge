@@ -4,6 +4,7 @@ import type { AdapterRegistrationHandle, LlmConfigurableProvider } from '@deepse
 import { AgyAcpAdapter } from './adapter.js';
 import { Config, DEFAULT_PROVIDER_NAME, resolveBridgeConfig, type RawPluginConfig } from './config.js';
 import { Semaphore } from './concurrency.js';
+import { agyDriver } from './drivers/agy.js';
 import type { ImageBytesLoader } from './session-sync.js';
 import { registerAgyImageTool } from './tools/agy-image.js';
 import { installDelegationGuide, installSessionModelTracker } from './tools/delegation-guide.js';
@@ -82,6 +83,7 @@ export function apply(ctx: Context, config: RawPluginConfig = {}): void {
 
   const adapter = new AgyAcpAdapter({
     getConfig: settings,
+    driver: agyDriver,
     limiter,
     loadImage,
     onCatalogError: (error) => {
@@ -223,6 +225,7 @@ export function apply(ctx: Context, config: RawPluginConfig = {}): void {
       disposeAgyImage = registerAgyImageTool(ctx, {
         getConfig: settings,
         adapter: () => adapter,
+        driver: agyDriver,
         limiter,
         log: (message) => ctx.logger?.info?.(message),
       });

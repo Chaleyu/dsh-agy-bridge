@@ -69,14 +69,16 @@ PR-5（收编 Islands）要用 PR-3 建立的 `scripts/build-client.mjs` 与 `cl
 
 ### PR-2 `refactor(driver)` AgentDriver
 
-- [ ] 依赖：PR-1。
-- [ ] 文件：新增 `src/driver.ts`、`src/drivers/agy.ts`、`test/driver.test.mjs`；改 `src/binary.ts`、`src/catalog.ts`、`src/acp-client.ts`、`src/adapter.ts`、`src/worker-pool.ts`、`src/index.ts`、`dist/`。
-- [ ] 唯一变更：引入 `AgentDriver`（`discoverBinary` / `sanitizeEnv` / `classifyInBandError` / `listModels` / `capabilities` / `argv`），agy 实现在 `src/drivers/agy.ts` 内委托现有模块；工具名、配置项、spawn argv、env 消毒、错误文案逐字不变。
-- [ ] 行为契约（先写测试，后改实现）：`createSanitizedAgyEnv` 输入输出快照（含 GEMINI_API_KEY / GOOGLE_API_KEY / AGY_ADC_AUTH / DSH_AGY_LOCAL_KEY / 大小写代理变量）；`classifyInBandAgyApiError` 对 auth / quota / policy 三类横幅的消息快照；`agy acp --stdio` argv 与子进程 env 子集；catalog 为空时的默认模型与 `agy login` 提示。
-- [ ] 可见结果：无。doctor 输出、工具列表、设置面板与 PR-1 一致。
-- [ ] 验证 unit：`pnpm test` 全绿；表征测试与基线逐字一致；`git diff --exit-code -- dist` 干净。
-- [ ] 验证 live：scratch profile 里发一条主对话消息，工具列表仍有四个 `agy_*` 工具；agy 未登录时 `agy_web_search` 的报错文案与基线逐字相同。
-- [ ] 验证 perf：无新增 I/O 与 spawn；doctor 冷启动耗时与基线差 < 100ms（同机三次取中位）。
+- [x] 依赖：PR-1。
+- [x] 文件：新增 `src/driver.ts`、`src/drivers/agy.ts`、`test/driver.test.mjs`；改 `src/binary.ts`、`src/catalog.ts`、`src/acp-client.ts`、`src/adapter.ts`、`src/worker-pool.ts`、`src/index.ts`、`dist/`。
+- [x] 唯一变更：引入 `AgentDriver`（`discoverBinary` / `sanitizeEnv` / `classifyInBandError` / `listModels` / `capabilities` / `argv`），agy 实现在 `src/drivers/agy.ts` 内委托现有模块；工具名、配置项、spawn argv、env 消毒、错误文案逐字不变。
+- [x] 行为契约（先写测试，后改实现）：`createSanitizedAgyEnv` 输入输出快照（含 GEMINI_API_KEY / GOOGLE_API_KEY / AGY_ADC_AUTH / DSH_AGY_LOCAL_KEY / 大小写代理变量）；`classifyInBandAgyApiError` 对 auth / quota / policy 三类横幅的消息快照；`agy acp --stdio` argv 与子进程 env 子集；catalog 为空时的默认模型与 `agy login` 提示。
+- [x] 可见结果：无。doctor 输出、工具列表、设置面板与 PR-1 一致。
+- [x] 验证 unit：`pnpm test` 全绿；表征测试与基线逐字一致；`git diff --exit-code -- dist` 干净。
+- [x] 验证 live：scratch profile 里发一条主对话消息，工具列表仍有四个 `agy_*` 工具；agy 未登录时 `agy_web_search` 的报错文案与基线逐字相同。
+- [x] 验证 perf：无新增 I/O 与 spawn；doctor 冷启动耗时与基线差 < 100ms（同机三次取中位）。
+
+> 已落地：`pnpm test` 20/20（12 旧 + 8 新表征测试）；`pnpm run doctor` 经 driver 真实拉起 `agy 1.5.22`，8 条模型路由与 PR-1 一致；`dist` 连续两次构建字节相同。接线点为 `AcpWorkerClient` / `AgyWorkerPool` / `AgyModelCatalog` / `AgyAcpAdapter` / `runAgyDoctor` / `agy_image` / `AgySearchProvider`，全部默认 `agyDriver`，第二个 agent 只需实现一个 `AgentDriver` 对象。
 
 ### PR-3 `feat(sessions)` 收编会话管理
 

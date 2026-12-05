@@ -8,6 +8,7 @@ export { AGY_STEP_TYPE_MCP_TOOL, AGY_STEP_TYPE_PLANNER_RESPONSE, AGY_STEP_TYPE_U
 export { AgyWorkerPool, AgyWorkerSlot, IMPLICIT_CACHE_TTL_MS, createInFlightTurnUsageState, estimateIntermediateStepUsage, mapAcpUsageToDsh, reconcileFinalStepUsage, } from './worker-pool.js';
 export { Semaphore } from './concurrency.js';
 export { AgyAcpAdapter } from './adapter.js';
+export { agyDriver } from './drivers/agy.js';
 export { Config, DEFAULT_MAX_CONTEXT_WINDOW, DEFAULT_POOL_SIZE, DEFAULT_PROVIDER_ID, DEFAULT_PROVIDER_NAME, MAX_POOL_SIZE, normalizeEffort, resolveBridgeConfig, unwrapVolatileConfig, } from './config.js';
 export { runAgyDoctor } from './doctor.js';
 export { AgySearchProvider, AGY_SEARCH_PROVIDER_ID } from './tools/search-provider.js';

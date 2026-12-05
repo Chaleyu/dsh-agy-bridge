@@ -1,5 +1,6 @@
 import type { Context } from '@deepseek-ai/cordis';
 import type { AgyAcpAdapter } from '../adapter.js';
+import type { AgentDriver } from '../driver.js';
 import type { Semaphore } from '../concurrency.js';
 import type { ResolvedBridgeConfig } from '../types.js';
 export declare const SUPPORTED_ASPECT_RATIOS: readonly ["1:1", "2:3", "3:2", "3:4", "4:3", "4:5", "5:4", "9:16", "16:9", "21:9", "1:8", "8:1", "1:4", "4:1"];
@@ -69,6 +70,7 @@ export interface AgyImageResult {
 export interface AgyImageDeps {
     getConfig: () => ResolvedBridgeConfig;
     adapter: () => AgyAcpAdapter;
+    driver?: AgentDriver;
     limiter: Semaphore;
     log?: (message: string) => void;
 }

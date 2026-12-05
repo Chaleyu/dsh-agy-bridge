@@ -1,5 +1,6 @@
 import { LlmAdapter, } from '@deepseek-ai/dsh-llm';
 import { AgyModelCatalog } from './catalog.js';
+import { agyDriver } from './drivers/agy.js';
 import { DEFAULT_PROVIDER_NAME } from './config.js';
 import { LoopbackMcpBridge } from './mcp-bridge.js';
 import { AgyWorkerPool } from './worker-pool.js';
@@ -13,6 +14,7 @@ import { AgyWorkerPool } from './worker-pool.js';
  */
 export class AgyAcpAdapter extends LlmAdapter {
     #getConfig;
+    #driver;
     #catalog;
     #mcpBridge;
     #pool;
@@ -22,12 +24,14 @@ export class AgyAcpAdapter extends LlmAdapter {
     constructor(opts) {
         super();
         this.#getConfig = opts.getConfig;
+        this.#driver = opts.driver ?? agyDriver;
         const initialCfg = opts.getConfig();
         this.#catalog =
             opts.catalog ??
                 new AgyModelCatalog({
                     cacheDir: initialCfg.cacheDir,
                     getMaxContextWindow: () => this.#getConfig().maxContextWindow,
+                    listModels: this.#driver.listModels.bind(this.#driver),
                 });
         this.#lastTierName = this.#catalog.tier?.name;
         this.#mcpBridge = opts.mcpBridge ?? new LoopbackMcpBridge();
@@ -35,11 +39,15 @@ export class AgyAcpAdapter extends LlmAdapter {
         this.#onTierUpdated = opts.onTierUpdated;
         this.#pool = new AgyWorkerPool({
             getConfig: this.#getConfig,
+            driver: this.#driver,
             mcpBridge: this.#mcpBridge,
             catalog: this.#catalog,
             loadImage: opts.loadImage,
             limiter: opts.limiter,
         });
+    }
+    get driver() {
+        return this.#driver;
     }
     get catalog() {
         return this.#catalog;

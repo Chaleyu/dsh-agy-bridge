@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import { ToolCallId } from '@deepseek-ai/dsh-llm';
 import { AcpWorkerClient } from './acp-client.js';
-import { resolveAgyBinary, supportsProcessPerSession } from './binary.js';
+import { agyDriver } from './drivers/agy.js';
 import { computeToolsFingerprint, } from './mcp-bridge.js';
 import { buildIncrementalPromptParts, buildInitialTurnPromptParts, buildMcpToolResultContent, computeHistoryPrefixDigest, extractReplayMetadata, extractSystemPrompt, formatHarnessGuidelines, planSessionSync, } from './session-sync.js';
 import { convertDshMessagesToAgySteps, hydrateAgyConversationDb, repairAgyConversationDbTail, resolveAgyConversationDbPath, splitMessagesForTrajectorySync, } from './trajectory-db.js';
@@ -310,9 +310,13 @@ export function reconcileFinalStepUsage(rawUsage, turnState) {
 }
 /** Owns one ACP transport, including its initialization and crash replacement. */
 class SharedTransport {
+    #driver;
     #client;
     #opening;
     #closed = false;
+    constructor(driver = agyDriver) {
+        this.#driver = driver;
+    }
     async get(cfg) {
         if (this.#closed)
             throw new Error('ACP transport disposed');
@@ -325,12 +329,13 @@ class SharedTransport {
     }
     async #open(cfg) {
         await this.#client?.dispose();
-        const agyPath = resolveAgyBinary(cfg.agyPath);
+        const agyPath = this.#driver.discoverBinary(cfg.agyPath);
         const client = new AcpWorkerClient({
             agyPath,
+            driver: this.#driver,
             cwd: cfg.workingDirectory,
             startupTimeoutMs: cfg.startupTimeoutMs,
-            extraArgs: await supportsProcessPerSession(agyPath) ? ['--process-per-session'] : [],
+            extraArgs: this.#driver.sessionProcessArgs(await this.#driver.supportsSessionPerProcess(agyPath)),
             ...(cfg.proxy ? { proxy: cfg.proxy } : {}),
         });
         this.#client = client;
@@ -356,6 +361,7 @@ export class SessionRuntime {
     #mcpBridge;
     #catalog;
     #loadImage;
+    #driver;
     #transport;
     #ownsTransport;
     #onIdle;
@@ -374,7 +380,8 @@ export class SessionRuntime {
     #boundKey;
     constructor(opts) {
         this.id = opts.id;
-        this.#transport = opts.transport ?? new SharedTransport();
+        this.#driver = opts.driver ?? agyDriver;
+        this.#transport = opts.transport ?? new SharedTransport(this.#driver);
         this.#ownsTransport = !opts.transport;
         this.#onIdle = opts.onIdle;
         this.#getConfig = opts.getConfig;
@@ -1150,12 +1157,13 @@ export class SessionRuntime {
 /** Multiplex independent DSH conversations over one long-lived ACP connection. */
 export class AgyWorkerPool {
     #sessions = new Map();
-    #transport = new SharedTransport();
+    #transport;
     #locks = new Map();
     #opts;
     #probe;
     constructor(opts) {
         this.#opts = opts;
+        this.#transport = new SharedTransport(opts.driver);
     }
     /** The bridge-wide concurrency semaphore (also used by CLI image generation). */
     get limiter() {
@@ -1304,7 +1312,7 @@ export class AgyWorkerPool {
         this.#sessions.clear();
         await this.#transport.dispose();
         // The host can restart this adapter instance after disposal. Reopen lazily on first use.
-        this.#transport = new SharedTransport();
+        this.#transport = new SharedTransport(this.#opts.driver);
     }
 }
 // Preserve the public constructor exported by ./core.

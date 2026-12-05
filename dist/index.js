@@ -1,6 +1,7 @@
 import { AgyAcpAdapter } from './adapter.js';
 import { Config, DEFAULT_PROVIDER_NAME, resolveBridgeConfig } from './config.js';
 import { Semaphore } from './concurrency.js';
+import { agyDriver } from './drivers/agy.js';
 import { registerAgyImageTool } from './tools/agy-image.js';
 import { installDelegationGuide, installSessionModelTracker } from './tools/delegation-guide.js';
 import { captureAttachments, installImageRelay, registerReadImageTool, } from './tools/image-understanding.js';
@@ -60,6 +61,7 @@ export function apply(ctx, config = {}) {
     };
     const adapter = new AgyAcpAdapter({
         getConfig: settings,
+        driver: agyDriver,
         limiter,
         loadImage,
         onCatalogError: (error) => {
@@ -209,6 +211,7 @@ export function apply(ctx, config = {}) {
             disposeAgyImage = registerAgyImageTool(ctx, {
                 getConfig: settings,
                 adapter: () => adapter,
+                driver: agyDriver,
                 limiter,
                 log: (message) => ctx.logger?.info?.(message),
             });

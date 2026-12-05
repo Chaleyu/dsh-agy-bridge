@@ -1,6 +1,7 @@
 import type { GenerateOptions, StreamChunk, TokenUsage } from '@deepseek-ai/dsh-llm';
 import { AcpWorkerClient, type AcpAgentCapabilitiesSummary } from './acp-client.js';
 import { Semaphore } from './concurrency.js';
+import type { AgentDriver } from './driver.js';
 import type { AgyModelCatalog } from './catalog.js';
 import { type LoopbackMcpBridge } from './mcp-bridge.js';
 import { type ImageBytesLoader } from './session-sync.js';
@@ -54,6 +55,7 @@ export declare function reconcileFinalStepUsage(rawUsage: AcpPromptUsage | undef
 /** Owns one ACP transport, including its initialization and crash replacement. */
 declare class SharedTransport {
     #private;
+    constructor(driver?: AgentDriver);
     get(cfg: ResolvedBridgeConfig): Promise<AcpWorkerClient>;
     dispose(): Promise<void>;
 }
@@ -69,6 +71,7 @@ export declare class SessionRuntime {
         mcpBridge: LoopbackMcpBridge;
         catalog: AgyModelCatalog;
         loadImage?: ImageBytesLoader;
+        driver?: AgentDriver;
     });
     get busy(): boolean;
     get hasPendingToolTurn(): boolean;
@@ -97,6 +100,7 @@ export declare class SessionRuntime {
 }
 interface AgyPoolOptions {
     getConfig: () => ResolvedBridgeConfig;
+    driver?: AgentDriver;
     mcpBridge: LoopbackMcpBridge;
     catalog: AgyModelCatalog;
     loadImage?: ImageBytesLoader;

@@ -1,0 +1,30 @@
+import { buildCatalogEntries } from '../catalog.js';
+import { checkAgyStateDirectory, createSanitizedAgyEnv, probeAgyVersion, resolveAgyBinary, supportsProcessPerSession, } from '../binary.js';
+import { classifyInBandAgyApiError, isInBandStreamInterruptedNotice, } from '../acp-client.js';
+/**
+ * The official Antigravity CLI (`agy`) driver. Every method delegates to the
+ * existing binary/ACP/catalog modules so the driver seam changes no behavior;
+ * those modules stay the single implementation of the agy specifics.
+ */
+export const agyDriver = {
+    id: 'agy',
+    clientInfo: { name: 'dsh-acp-bridge', version: '0.1.0' },
+    tempDirPrefix: 'dsh-acp-bridge-',
+    discoverBinary: resolveAgyBinary,
+    sanitizeEnv: createSanitizedAgyEnv,
+    classifyInBandError: classifyInBandAgyApiError,
+    isInterruptedNotice: isInBandStreamInterruptedNotice,
+    checkStateDirectory: checkAgyStateDirectory,
+    probeVersion: probeAgyVersion,
+    supportsSessionPerProcess: supportsProcessPerSession,
+    acpArgv: (extraArgs = []) => ['acp', '--stdio', ...extraArgs],
+    sessionProcessArgs: (enabled) => (enabled ? ['--process-per-session'] : []),
+    listModels: (rawModels, observedContextWindows, maxContextWindow) => buildCatalogEntries(rawModels, observedContextWindows, maxContextWindow),
+    capabilities: (caps) => ({
+        protocolVersion: caps.protocolVersion,
+        image: caps.image,
+        loadSession: caps.loadSession,
+        systemPromptAppend: caps.systemPromptAppend,
+    }),
+};
+//# sourceMappingURL=agy.js.map

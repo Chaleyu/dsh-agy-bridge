@@ -8,7 +8,7 @@ import { basename, dirname, extname, isAbsolute, join, resolve as resolvePath } 
 import type { Context } from '@deepseek-ai/cordis';
 import { defineTool } from '@deepseek-ai/dsh-tools';
 import type { AgyAcpAdapter } from '../adapter.js';
-import { createSanitizedAgyEnv, resolveAgyBinary } from '../binary.js';
+import type { AgentDriver } from '../driver.js';
 import type { Semaphore } from '../concurrency.js';
 import type { ResolvedBridgeConfig } from '../types.js';
 
@@ -230,6 +230,7 @@ function agyEffortArgs(model: string | undefined, effort: string | undefined): s
 
 function runAgyImageCli(opts: {
   agyPath: string;
+  driver: AgentDriver;
   prompt: string;
   model?: string;
   effort?: string;
@@ -257,7 +258,7 @@ function runAgyImageCli(opts: {
     const proc = spawn(opts.agyPath, args, {
       stdio: ['ignore', 'pipe', 'pipe'],
       windowsHide: true,
-      env: createSanitizedAgyEnv(process.env, opts.proxy),
+      env: opts.driver.sanitizeEnv(process.env, opts.proxy),
     });
     let settled = false;
     let conversationId: string | undefined;
@@ -380,6 +381,7 @@ export interface AgyImageResult {
 export interface AgyImageDeps {
   getConfig: () => ResolvedBridgeConfig;
   adapter: () => AgyAcpAdapter;
+  driver?: AgentDriver;
   limiter: Semaphore;
   log?: (message: string) => void;
 }
@@ -431,6 +433,7 @@ export async function generateAgyImage(
   const prompt = request.prompt.trim();
   const name = normalizeImageName(request.name, startedAt);
   const adapter = deps.adapter();
+  const driver = deps.driver ?? adapter.driver;
   const effort = request.effort?.trim() || cfg.imageEffort || cfg.defaultEffort;
   const base: AgyImageResult = {
     ok: false, path: '', mime: '', width: 0, height: 0,
@@ -470,7 +473,7 @@ export async function generateAgyImage(
   }
 
   let agyPath: string;
-  try { agyPath = resolveAgyBinary(cfg.agyPath); }
+  try { agyPath = driver.discoverBinary(cfg.agyPath); }
   catch (error) {
     return { ...base, code: 'AGY_NOT_INSTALLED', error: error instanceof Error ? error.message : String(error) };
   }
@@ -490,6 +493,7 @@ export async function generateAgyImage(
   try {
     cli = await runAgyImageCli({
       agyPath,
+      driver,
       prompt: bridgePrompt,
       model,
       effort,

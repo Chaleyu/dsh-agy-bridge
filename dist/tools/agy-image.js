@@ -6,7 +6,6 @@ import { homedir } from 'node:os';
 import { pathToFileURL } from 'node:url';
 import { basename, dirname, extname, isAbsolute, join, resolve as resolvePath } from 'node:path';
 import { defineTool } from '@deepseek-ai/dsh-tools';
-import { createSanitizedAgyEnv, resolveAgyBinary } from '../binary.js';
 export const SUPPORTED_ASPECT_RATIOS = [
     '1:1', '2:3', '3:2', '3:4', '4:3', '4:5', '5:4',
     '9:16', '16:9', '21:9', '1:8', '8:1', '1:4', '4:1',
@@ -228,7 +227,7 @@ function runAgyImageCli(opts) {
         const proc = spawn(opts.agyPath, args, {
             stdio: ['ignore', 'pipe', 'pipe'],
             windowsHide: true,
-            env: createSanitizedAgyEnv(process.env, opts.proxy),
+            env: opts.driver.sanitizeEnv(process.env, opts.proxy),
         });
         let settled = false;
         let conversationId;
@@ -389,6 +388,7 @@ export async function generateAgyImage(deps, request, signal) {
     const prompt = request.prompt.trim();
     const name = normalizeImageName(request.name, startedAt);
     const adapter = deps.adapter();
+    const driver = deps.driver ?? adapter.driver;
     const effort = request.effort?.trim() || cfg.imageEffort || cfg.defaultEffort;
     const base = {
         ok: false, path: '', mime: '', width: 0, height: 0,
@@ -430,7 +430,7 @@ export async function generateAgyImage(deps, request, signal) {
     }
     let agyPath;
     try {
-        agyPath = resolveAgyBinary(cfg.agyPath);
+        agyPath = driver.discoverBinary(cfg.agyPath);
     }
     catch (error) {
         return { ...base, code: 'AGY_NOT_INSTALLED', error: error instanceof Error ? error.message : String(error) };
@@ -451,6 +451,7 @@ export async function generateAgyImage(deps, request, signal) {
     try {
         cli = await runAgyImageCli({
             agyPath,
+            driver,
             prompt: bridgePrompt,
             model,
             effort,

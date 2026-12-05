@@ -7,7 +7,8 @@ import {
   INVALID_CREDENTIAL_CODE,
   QUOTA_EXCEEDED_CODE,
 } from '@deepseek-ai/dsh-llm';
-import { createSanitizedAgyEnv } from './binary.js';
+import type { AgentDriver } from './driver.js';
+import { agyDriver } from './drivers/agy.js';
 import { MCP_SERVER_NAME, type McpSessionEndpoint } from './mcp-bridge.js';
 import type {
   AcpAvailableModel,
@@ -113,6 +114,7 @@ interface JsonRpcWireMessage {
  */
 export class AcpWorkerClient {
   readonly #agyPath: string;
+  readonly #driver: AgentDriver;
   readonly #cwd: string;
   readonly #startupTimeoutMs: number;
   readonly #extraArgs: readonly string[];
@@ -138,17 +140,19 @@ export class AcpWorkerClient {
 
   constructor(opts: {
     agyPath: string;
+    driver?: AgentDriver;
     cwd?: string;
     startupTimeoutMs: number;
     extraArgs?: readonly string[];
     proxy?: string;
   }) {
     this.#agyPath = opts.agyPath;
+    this.#driver = opts.driver ?? agyDriver;
     this.#proxy = opts.proxy;
     if (opts.cwd) {
       this.#cwd = opts.cwd;
     } else {
-      this.#tempCwd = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-acp-bridge-'));
+      this.#tempCwd = fs.mkdtempSync(path.join(os.tmpdir(), this.#driver.tempDirPrefix));
       this.#cwd = this.#tempCwd;
     }
     this.#startupTimeoutMs = opts.startupTimeoutMs;
@@ -177,10 +181,10 @@ export class AcpWorkerClient {
   }
 
   async #initialize(): Promise<AcpAgentCapabilitiesSummary> {
-    const args = ['acp', '--stdio', ...this.#extraArgs];
+    const args = this.#driver.acpArgv(this.#extraArgs);
     const proc = spawn(this.#agyPath, args, {
       cwd: this.#cwd,
-      env: createSanitizedAgyEnv(process.env, this.#proxy),
+      env: this.#driver.sanitizeEnv(process.env, this.#proxy),
       stdio: ['pipe', 'pipe', 'pipe'],
     });
     this.#proc = proc;
@@ -214,7 +218,7 @@ export class AcpWorkerClient {
       'initialize',
       {
         protocolVersion: 1,
-        clientInfo: { name: 'dsh-acp-bridge', version: '0.1.0' },
+        clientInfo: { ...this.#driver.clientInfo },
         clientCapabilities: {},
       },
       this.#startupTimeoutMs,
@@ -503,7 +507,7 @@ export class AcpWorkerClient {
         return;
       }
       if (kind === 'agent_message_chunk' && update.content?.type === 'text' && update.content.text) {
-        const upstreamError = classifyInBandAgyApiError(update.content.text);
+        const upstreamError = this.#driver.classifyInBandError(update.content.text);
         if (upstreamError) {
           // Trip circuit breaker immediately on attempt 1 so `agy` never hammers Google 7 more times
           this.cancelPrompt(sessionId);
@@ -512,7 +516,7 @@ export class AcpWorkerClient {
           pending?.reject(upstreamError);
           return;
         }
-        if (isInBandStreamInterruptedNotice(update.content.text)) {
+        if (this.#driver.isInterruptedNotice(update.content.text)) {
           return;
         }
         session.callbacks?.onTextDelta?.(update.content.text);

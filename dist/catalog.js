@@ -150,11 +150,15 @@ export class AgyModelCatalog {
     #contextWindows = new Map();
     #cacheFilePath;
     #getMaxContextWindow;
+    #listModels;
     constructor(opts) {
         const cacheDir = typeof opts === 'string' ? opts : opts?.cacheDir;
         this.#getMaxContextWindow =
             (typeof opts === 'object' && opts?.getMaxContextWindow) ||
                 (() => AGY_PRE_CHECKPOINT_CONTEXT_CAP);
+        this.#listModels =
+            (typeof opts === 'object' && opts?.listModels) ||
+                ((rawModels, observedContextWindows, maxContextWindow) => buildCatalogEntries(rawModels, observedContextWindows, maxContextWindow));
         const baseDir = cacheDir ?? path.join(os.homedir(), '.dsh', 'cache');
         this.#cacheFilePath = path.join(baseDir, 'dsh-agy-bridge-catalog.json');
         this.#loadFromDisk();
@@ -181,12 +185,12 @@ export class AgyModelCatalog {
         if (this.#snapshot) {
             this.#snapshot = {
                 ...this.#snapshot,
-                entries: buildCatalogEntries(this.#snapshot.rawModels, this.#contextWindows, this.#getMaxContextWindow()),
+                entries: [...this.#listModels(this.#snapshot.rawModels, this.#contextWindows, this.#getMaxContextWindow())],
             };
         }
     }
     update(rawModels, tier) {
-        const entries = buildCatalogEntries(rawModels, this.#contextWindows, this.#getMaxContextWindow());
+        const entries = [...this.#listModels(rawModels, this.#contextWindows, this.#getMaxContextWindow())];
         const next = {
             updatedAt: Date.now(),
             tier: tier ?? this.#snapshot?.tier,

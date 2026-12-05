@@ -1,7 +1,7 @@
 import { ReasoningEffortId } from '@deepseek-ai/dsh-llm';
 import { AcpWorkerClient } from './acp-client.js';
-import { checkAgyStateDirectory, probeAgyVersion, resolveAgyBinary } from './binary.js';
-import { buildCatalogEntries } from './catalog.js';
+import type { AgentDriver } from './driver.js';
+import { agyDriver } from './drivers/agy.js';
 import type { AgyDoctorReport } from './types.js';
 
 /**
@@ -12,12 +12,14 @@ import type { AgyDoctorReport } from './types.js';
 export async function runAgyDoctor(opts?: {
   agyPath?: string;
   startupTimeoutMs?: number;
+  driver?: AgentDriver;
 }): Promise<AgyDoctorReport> {
-  const { stateDir, writable: stateDirWritable } = checkAgyStateDirectory();
+  const driver = opts?.driver ?? agyDriver;
+  const { stateDir, writable: stateDirWritable } = driver.checkStateDirectory();
 
   let agyPath: string;
   try {
-    agyPath = resolveAgyBinary(opts?.agyPath);
+    agyPath = driver.discoverBinary(opts?.agyPath);
   } catch (err) {
     return {
       ok: false,
@@ -29,7 +31,7 @@ export async function runAgyDoctor(opts?: {
     };
   }
 
-  const agyVersion = await probeAgyVersion(agyPath);
+  const agyVersion = await driver.probeVersion(agyPath);
 
   if (!stateDirWritable) {
     return {
@@ -46,6 +48,7 @@ export async function runAgyDoctor(opts?: {
 
   const client = new AcpWorkerClient({
     agyPath,
+    driver,
     startupTimeoutMs: opts?.startupTimeoutMs ?? 20_000,
   });
 
@@ -54,7 +57,8 @@ export async function runAgyDoctor(opts?: {
     const session = await client.createSession({});
     await client.closeSession(session.sessionId);
 
-    const entries = buildCatalogEntries(session.availableModels);
+    const reported = driver.capabilities(caps);
+    const entries = driver.listModels(session.availableModels);
     const familyModels = entries.map((e) => ({
       id: e.id,
       name: e.name,
@@ -70,9 +74,9 @@ export async function runAgyDoctor(opts?: {
       stateDirWritable,
       protocolVersion: caps.protocolVersion,
       capabilities: {
-        image: caps.image,
-        loadSession: caps.loadSession,
-        systemPromptAppend: caps.systemPromptAppend,
+        image: reported.image,
+        loadSession: reported.loadSession,
+        systemPromptAppend: reported.systemPromptAppend,
       },
       tier: session.tier,
       rawModelCount: session.availableModels.length,

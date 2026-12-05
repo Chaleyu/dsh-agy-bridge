@@ -104,6 +104,8 @@ export {
 
 export { Semaphore, type SemaphoreStats } from './concurrency.js';
 export { AgyAcpAdapter } from './adapter.js';
+export type { AgentCapabilities, AgentDriver } from './driver.js';
+export { agyDriver } from './drivers/agy.js';
 export {
   Config,
   DEFAULT_MAX_CONTEXT_WINDOW,

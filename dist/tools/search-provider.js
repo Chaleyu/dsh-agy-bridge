@@ -1,4 +1,3 @@
-import { resolveAgyBinary } from '../binary.js';
 /** Registered web-search provider id. */
 export const AGY_SEARCH_PROVIDER_ID = 'agy';
 const URL_RE = /https?:\/\/[^\s\)\]\}<>"']+/g;
@@ -45,7 +44,8 @@ export class AgySearchProvider {
     /** Cheap local check only: the official `agy` binary exists. */
     available() {
         try {
-            resolveAgyBinary(this.getAdapter().config.agyPath);
+            const adapter = this.getAdapter();
+            adapter.driver.discoverBinary(adapter.config.agyPath);
             return true;
         }
         catch {

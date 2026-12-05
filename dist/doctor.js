@@ -1,17 +1,17 @@
 import { ReasoningEffortId } from '@deepseek-ai/dsh-llm';
 import { AcpWorkerClient } from './acp-client.js';
-import { checkAgyStateDirectory, probeAgyVersion, resolveAgyBinary } from './binary.js';
-import { buildCatalogEntries } from './catalog.js';
+import { agyDriver } from './drivers/agy.js';
 /**
  * Perform a non-destructive end-to-end health check against the local official `agy` binary:
  * binary lookup -> state directory writability -> ACP handshake -> `session/new` tier & models.
  * Consumes zero model tokens.
  */
 export async function runAgyDoctor(opts) {
-    const { stateDir, writable: stateDirWritable } = checkAgyStateDirectory();
+    const driver = opts?.driver ?? agyDriver;
+    const { stateDir, writable: stateDirWritable } = driver.checkStateDirectory();
     let agyPath;
     try {
-        agyPath = resolveAgyBinary(opts?.agyPath);
+        agyPath = driver.discoverBinary(opts?.agyPath);
     }
     catch (err) {
         return {
@@ -23,7 +23,7 @@ export async function runAgyDoctor(opts) {
             error: err instanceof Error ? err.message : String(err),
         };
     }
-    const agyVersion = await probeAgyVersion(agyPath);
+    const agyVersion = await driver.probeVersion(agyPath);
     if (!stateDirWritable) {
         return {
             ok: false,
@@ -38,13 +38,15 @@ export async function runAgyDoctor(opts) {
     }
     const client = new AcpWorkerClient({
         agyPath,
+        driver,
         startupTimeoutMs: opts?.startupTimeoutMs ?? 20_000,
     });
     try {
         const caps = await client.start();
         const session = await client.createSession({});
         await client.closeSession(session.sessionId);
-        const entries = buildCatalogEntries(session.availableModels);
+        const reported = driver.capabilities(caps);
+        const entries = driver.listModels(session.availableModels);
         const familyModels = entries.map((e) => ({
             id: e.id,
             name: e.name,
@@ -59,9 +61,9 @@ export async function runAgyDoctor(opts) {
             stateDirWritable,
             protocolVersion: caps.protocolVersion,
             capabilities: {
-                image: caps.image,
-                loadSession: caps.loadSession,
-                systemPromptAppend: caps.systemPromptAppend,
+                image: reported.image,
+                loadSession: reported.loadSession,
+                systemPromptAppend: reported.systemPromptAppend,
             },
             tier: session.tier,
             rawModelCount: session.availableModels.length,

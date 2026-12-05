@@ -181,6 +181,12 @@ function tierBadge(tier?: AcpSubscriptionTier): LlmModelBadge | undefined {
 export interface AgyModelCatalogOptions {
   cacheDir?: string;
   getMaxContextWindow?: () => number;
+  /** Injectable model-list projection (the agent driver's `listModels`). */
+  listModels?: (
+    rawModels: readonly AcpAvailableModel[],
+    observedContextWindows?: ReadonlyMap<string, number>,
+    maxContextWindow?: number,
+  ) => readonly CatalogModelEntry[];
 }
 
 /**
@@ -191,12 +197,17 @@ export class AgyModelCatalog {
   readonly #contextWindows = new Map<string, number>();
   readonly #cacheFilePath?: string;
   readonly #getMaxContextWindow: () => number;
+  readonly #listModels: NonNullable<AgyModelCatalogOptions['listModels']>;
 
   constructor(opts?: string | AgyModelCatalogOptions) {
     const cacheDir = typeof opts === 'string' ? opts : opts?.cacheDir;
     this.#getMaxContextWindow =
       (typeof opts === 'object' && opts?.getMaxContextWindow) ||
       (() => AGY_PRE_CHECKPOINT_CONTEXT_CAP);
+    this.#listModels =
+      (typeof opts === 'object' && opts?.listModels) ||
+      ((rawModels, observedContextWindows, maxContextWindow) =>
+        buildCatalogEntries(rawModels, observedContextWindows, maxContextWindow));
     const baseDir = cacheDir ?? path.join(os.homedir(), '.dsh', 'cache');
     this.#cacheFilePath = path.join(baseDir, 'dsh-agy-bridge-catalog.json');
     this.#loadFromDisk();
@@ -226,21 +237,21 @@ export class AgyModelCatalog {
     if (this.#snapshot) {
       this.#snapshot = {
         ...this.#snapshot,
-        entries: buildCatalogEntries(
+        entries: [...this.#listModels(
           this.#snapshot.rawModels,
           this.#contextWindows,
           this.#getMaxContextWindow(),
-        ),
+        )],
       };
     }
   }
 
   update(rawModels: readonly AcpAvailableModel[], tier?: AcpSubscriptionTier): CatalogSnapshot {
-    const entries = buildCatalogEntries(
+    const entries = [...this.#listModels(
       rawModels,
       this.#contextWindows,
       this.#getMaxContextWindow(),
-    );
+    )];
     const next: CatalogSnapshot = {
       updatedAt: Date.now(),
       tier: tier ?? this.#snapshot?.tier,

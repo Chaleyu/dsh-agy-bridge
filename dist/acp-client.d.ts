@@ -1,4 +1,5 @@
 import { HarnessError } from '@deepseek-ai/dsh-llm';
+import type { AgentDriver } from './driver.js';
 import { type McpSessionEndpoint } from './mcp-bridge.js';
 import type { AcpAvailableModel, AcpPromptPart, AcpPromptResponse, AcpSubscriptionTier } from './types.js';
 export declare function isInBandStreamInterruptedNotice(chunkText: string): boolean;
@@ -27,6 +28,7 @@ export declare class AcpWorkerClient {
     #private;
     constructor(opts: {
         agyPath: string;
+        driver?: AgentDriver;
         cwd?: string;
         startupTimeoutMs: number;
         extraArgs?: readonly string[];

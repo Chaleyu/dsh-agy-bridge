@@ -15,6 +15,8 @@ export declare function buildCatalogEntries(rawModels: readonly AcpAvailableMode
 export interface AgyModelCatalogOptions {
     cacheDir?: string;
     getMaxContextWindow?: () => number;
+    /** Injectable model-list projection (the agent driver's `listModels`). */
+    listModels?: (rawModels: readonly AcpAvailableModel[], observedContextWindows?: ReadonlyMap<string, number>, maxContextWindow?: number) => readonly CatalogModelEntry[];
 }
 /**
  * In-memory and disk-backed catalog of models discovered from official `agy acp`.

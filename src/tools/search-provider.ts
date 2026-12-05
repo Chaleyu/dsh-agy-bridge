@@ -1,6 +1,5 @@
 import type { WebSearchProvider, WebSearchRequest, WebSearchResult, WebSearchSource } from '@deepseek-ai/dsh-web';
 import type { AgyAcpAdapter } from '../adapter.js';
-import { resolveAgyBinary } from '../binary.js';
 
 /** Registered web-search provider id. */
 export const AGY_SEARCH_PROVIDER_ID = 'agy';
@@ -48,7 +47,8 @@ export class AgySearchProvider implements WebSearchProvider {
   /** Cheap local check only: the official `agy` binary exists. */
   available(): boolean {
     try {
-      resolveAgyBinary(this.getAdapter().config.agyPath);
+      const adapter = this.getAdapter();
+      adapter.driver.discoverBinary(adapter.config.agyPath);
       return true;
     } catch {
       return false;
