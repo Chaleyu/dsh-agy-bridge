@@ -4,6 +4,7 @@ import type { AdapterRegistrationHandle, LlmConfigurableProvider } from '@deepse
 import { AgyAcpAdapter } from './adapter.js';
 import { Config, DEFAULT_PROVIDER_NAME, resolveBridgeConfig, type RawPluginConfig } from './config.js';
 import { Semaphore } from './concurrency.js';
+import { mountSessionManager } from './session-manager.js';
 import { agyDriver } from './drivers/agy.js';
 import type { ImageBytesLoader } from './session-sync.js';
 import { registerAgyImageTool } from './tools/agy-image.js';
@@ -110,6 +111,17 @@ export function apply(ctx: Context, config: RawPluginConfig = {}): void {
   // -------------------------------------------------------------------------
   const tracker = installSessionModelTracker(ctx, initial.providerId);
   const disposers: Array<() => void> = [];
+
+  // -------------------------------------------------------------------------
+  // Bundled session manager: the archived-session host routes plus the
+  // "会话管理" settings section. Its host half needs the web-profile session
+  // services, so it mounts through ctx.inject and simply never activates in
+  // profiles that do not provide them (TUI, headless). The flag is read once:
+  // turning it off takes effect on the next profile start.
+  // -------------------------------------------------------------------------
+  if (initial.sessionsEnabled) {
+    mountSessionManager(ctx, () => import(new URL('./sessions/index.js', import.meta.url).href));
+  }
 
   // Deep search: agy_web_search is always available; searchOverride additionally
   // registers AGY as the global web-search provider and raises tool-web's budget.

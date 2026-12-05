@@ -27,6 +27,7 @@
       "types": "./dist/core.d.ts",
       "default": "./dist/core.js"
     },
+    "./client": "./client.js",
     "./package.json": "./package.json"
   },
   "bin": {
@@ -34,6 +35,7 @@
   },
   "files": [
     "dist",
+    "client.js",
     "docs",
     "cordis.patch.yml",
     "README.md",
@@ -45,15 +47,24 @@
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-settings",
+        "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-client-locale"
+      ]
     }
   },
   "packageManager": "pnpm@10.20.0",
   "scripts": {
-    "build": "tsc",
+    "build": "tsc && node scripts/build-sessions.mjs && node scripts/build-client.mjs",
     "typecheck": "tsc --noEmit",
     "test": "pnpm build && node --test --test-concurrency=1 test/*.test.mjs",
     "doctor": "pnpm build && node dist/cli.js doctor",
-    "prepack": "tsc"
+    "prepack": "pnpm build"
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": "^4.2.0-alpha.2",
@@ -82,6 +93,7 @@
     "@deepseek-ai/dsh-web": "0.2.3-alpha.3",
     "@deepseek-ai/schemastery": "3.20.0-alpha.2",
     "@types/node": "^22.13.0",
+    "esbuild": "^0.28.2",
     "typescript": "^5.9.3"
   },
   "keywords": [

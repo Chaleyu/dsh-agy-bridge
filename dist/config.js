@@ -155,6 +155,11 @@ export const Config = z.object({
         .default('')
         .volatile()
         .description('Optional directory that generated images are copied into by default.'),
+    sessionsEnabled: z
+        .boolean()
+        .default(true)
+        .volatile()
+        .description('Bundle the archived-session manager (会话管理 settings section and /archived-sessions routes). It only mounts in profiles that expose the session storage services, and takes effect on the next profile start.'),
 });
 export function unwrapVolatileConfig(raw = {}) {
     return Object.fromEntries(Object.entries(raw).map(([key, value]) => [key, isVolatile(value) ? value.get() : value]));
@@ -218,6 +223,7 @@ export function resolveBridgeConfig(raw = {}) {
         imageTimeoutMs,
         imageMaxBytes,
         imageOutputDir: text(plain.imageOutputDir),
+        sessionsEnabled: plain.sessionsEnabled !== false,
     };
 }
 //# sourceMappingURL=config.js.map

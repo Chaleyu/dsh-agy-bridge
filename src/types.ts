@@ -155,6 +155,8 @@ export interface ResolvedBridgeConfig extends ResolvedAgyAcpConfig {
   imageTimeoutMs: number;
   imageMaxBytes: number;
   imageOutputDir?: string;
+  /** Mount the bundled archived-session manager (host routes + settings section). */
+  sessionsEnabled: boolean;
 }
 
 /** One auxiliary (non-conversation) ACP turn executed inside the shared queue. */

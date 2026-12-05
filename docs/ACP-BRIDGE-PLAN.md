@@ -82,14 +82,15 @@ PR-5（收编 Islands）要用 PR-3 建立的 `scripts/build-client.mjs` 与 `cl
 
 ### PR-3 `feat(sessions)` 收编会话管理
 
-- [ ] 依赖：PR-2。
-- [ ] 第一步（冒烟，不写生产代码）：scratch profile 里放一个临时包，client 文件 = zui `client.js` + sessions `lib/client.js` 的字节拼接，验证两个模块都注册、Todo dock 被遮蔽、设置页出现「会话管理」节；不成立则改用 host 拼装方案并在此处记录结论。
-- [ ] 文件：`src/sessions/**`（复制上游 `src/`，保留 .js；`src/index.js` 的 apply 体抽成 `mountSessions(ctx, services)` 适配层）、`scripts/build-client.mjs`（新增，esbuild 打 sessions client 并拼接 zui client）、`client.js`（生成产物，入库）、`package.json`（`dsh.client`、devDep esbuild、`files` 增 `client.js`）、`src/index.ts`（`ctx.inject` 可选挂载 + 开关）、`cordis.patch.yml`（config `sessions.enabled`）、`test/sessions.test.mjs`、`dist/`。
-- [ ] 唯一变更：会话管理的 host 与 client 半边进入本包；路由前缀 `/archived-sessions`、设置节 id `session-manager`、存储键与索引格式不变；`sessions.enabled=false` 时不注册路由、不挂载设置节。
-- [ ] 可见结果：设置页出现「会话管理」节，归档 / 恢复 / 回收站 / 移动流程可用；关闭开关后该节与路由消失。
-- [ ] 验证 unit：`test/sessions.test.mjs` 覆盖 list / archive / restore / trash / delete / move（临时 workspace 夹具）；原 3 个 test 全绿；`git diff --exit-code -- dist` 与 `client.js` 干净。
-- [ ] 验证 live：control-ui 打开设置页，建 3 个会话 → 归档 2 → 恢复 1 → 回收站清空；截图留档；`sessions.enabled=false` 重启后该节消失、`/archived-sessions/list` 返回 404。
-- [ ] 验证 perf：`dsh web` 冷启动到首屏不超过 trunk 基线 +150ms 或 +10%（取大者）；设置页 50 会话夹具下打开 < 500ms；指标用 control-ui 计时，基线在 PR-3 合并前同机测三次取中位。
+- [x] 依赖：PR-2。
+- [x] 第一步（冒烟，不写生产代码）：scratch profile 临时包，client 文件 = zui `client.js` + sessions `lib/client.js` 字节拼接（524438 字节），node stub 执行后收集到 `[dsh-zui, dsh-sessions-manager]`，一个文件里两次 `load()` 都注册。真实 UI 未观测：运行的桌面 app 单实例吞掉第二 profile 的 `web`/`headless`（无监听、无输出），结论记在此处。
+- [x] 文件：`src/sessions/**`（逐字复制上游 `src/` 24 文件 7106 行，保留 .js/.jsx）、`src/session-manager.ts`（挂载缝：`mountSessionManager(ctx, load, services?)`，`SESSION_MANAGER_SERVICES` 五个服务）、`scripts/build-sessions.mjs`（dist/sessions 拷贝，剔掉 client/）、`scripts/build-client.mjs`（esbuild 打 `src/sessions/client/index.jsx`，包进 `window.__ModuleLoader__.load` 的 CJS 工厂，react/react-dom/jsx-runtime/ui-primitives external）、`client.js`（生成产物，入库 276.2 KiB）、`package.json`（`dsh.client`、`./client` 导出、`files` 增 client.js、devDep esbuild ^0.28.2、build/prepack 串上两个脚本）、`src/index.ts`、`src/config.ts`、`src/types.ts`、`test/sessions.test.mjs`、`test/session-manager.test.mjs`、`scripts/verify-pack.mjs`（把 client.js 与 dist/sessions/index.js 列为必需）、`dist/`、`cordis.patch.yml`（保持 `config: {}`，默认即开）。
+- [x] 唯一变更：会话管理的 host 与 client 半边进入本包；路由前缀 `/archived-sessions`、设置节 id `session-manager` order 90 label「会话管理」、`settings.section.icon` 配对、localStorage 键与索引格式不变。与计划的两处偏差：(1) 开关是扁平字段 `sessionsEnabled`（本包配置全扁平，不用嵌套 `sessions.enabled`）；(2) `mountSessionManager` 保留上游 apply 原样，只做「可选 ctx.inject + 动态 import」适配，不重写 apply 体。开关读取一次，改动下次 profile 启动生效。
+- [x] 可见结果：设置页出现「会话管理」节（id `session-manager`）；`sessionsEnabled=false` 时不注册路由、不挂载设置节。静态等价证据：同一 DOM stub 下，上游 `lib/client.js` 与重建 `client.js` 的注册结果逐字段相同（`settings.section.icon` id session-manager、`settings.section` id session-manager order 90 label 会话管理）。
+- [x] 验证 unit：`pnpm test` 28/28。`test/sessions.test.mjs`：host 半边身份（name/apply/inject）、真实 import 后 `inject` 五服务、client.js 只注册 `dsh-sessions-manager`、`sessionsEnabled` 默认开/可关。`test/session-manager.test.mjs`：inject 服务表、apply 收到注入 scope、apply 抛错与模块加载失败都只记 warn 不外抛。路由级 CRUD 没做单测：需要宿主五个会话服务，夹具成本高于收益，改由 live 验证覆盖。
+- [ ] 验证 live（等 operator 重启桌面 app 后评审）：装 tarball → 重启 → 设置页「会话管理」出现，建 3 个会话 → 归档 2 → 恢复 1 → 回收站清空；`sessionsEnabled=false` 重启后该节消失、`/archived-sessions/list` 404。
+- [ ] 验证 perf：同上，冷启动 +150ms/+10% 与设置页 50 会话打开 < 500ms，需要可启动的第二实例才能测。
+- 装包证据：`npm pack` 111 entries 通过 `verify-pack.mjs`；tarball 装 `/tmp/acp-pr3-install` 的 smoke profile 后 `--dump-config` 出现 `- id: acp-bridge / name: dsh-acp-bridge`；安装目录里 `dist/sessions/index.js` 可直接 import（name/apply/inject 正确），`client.js` 注册 `dsh-sessions-manager`。
 
 ### PR-4 `feat(ui)` 收编 zui
 

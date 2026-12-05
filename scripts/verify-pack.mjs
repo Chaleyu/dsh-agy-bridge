@@ -19,6 +19,9 @@ const required = [
   'dist/index.d.ts',
   'dist/core.js',
   'dist/core.d.ts',
+  'dist/sessions/index.js',
+  'dist/session-manager.js',
+  'client.js',
 ];
 const missing = required.filter((item) => !paths.has(item));
 const forbidden = [...paths].filter((item) =>
