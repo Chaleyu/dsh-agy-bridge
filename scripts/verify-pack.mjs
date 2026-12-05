@@ -21,6 +21,7 @@ const required = [
   'dist/core.d.ts',
   'dist/sessions/index.js',
   'dist/session-manager.js',
+  'dist/ui/zui-host.js',
   'client.js',
 ];
 const missing = required.filter((item) => !paths.has(item));

@@ -34,7 +34,7 @@ test('bundled session-manager host half imports cleanly', async () => {
   ]);
 });
 
-test('client.js registers the session manager module id', async () => {
+test('client.js starts with the session manager module id', async () => {
   const code = await readFile(clientUrl, 'utf8');
   const loaded = [];
   const window = {
@@ -51,7 +51,7 @@ test('client.js registers the session manager module id', async () => {
     },
   };
   new Function('window', code)(window);
-  assert.deepEqual(loaded, ['dsh-sessions-manager']);
+  assert.equal(loaded[0], 'dsh-sessions-manager');
 });
 
 test('sessionsEnabled defaults on and can be switched off', () => {

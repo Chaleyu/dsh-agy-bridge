@@ -43,7 +43,18 @@ async function bundleSessionsClient() {
   return wrap('dsh-sessions-manager', code);
 }
 
-const parts = [await bundleSessionsClient()];
+// The zui client ships as upstream bytes: it is already a hand-written
+// single-file load() call, so vendoring it verbatim keeps its behaviour and
+// makes upstream diffs reviewable.
+async function vendorZuiClient() {
+  const text = await readFile(join(root, 'vendor', 'zui', 'client.js'), 'utf8');
+  if (!text.includes("const PLUGIN_ID = 'dsh-zui';")) {
+    throw new Error('vendor/zui/client.js does not register dsh-zui');
+  }
+  return text.trimEnd();
+}
+
+const parts = [await bundleSessionsClient(), await vendorZuiClient()];
 const assembled = parts.join('\n\n') + '\n';
 await writeFile(join(root, 'client.js'), assembled);
 

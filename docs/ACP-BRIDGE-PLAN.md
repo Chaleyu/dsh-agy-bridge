@@ -94,13 +94,14 @@ PR-5（收编 Islands）要用 PR-3 建立的 `scripts/build-client.mjs` 与 `cl
 
 ### PR-4 `feat(ui)` 收编 zui
 
-- [ ] 依赖：PR-3（client 入口已建立）。
-- [ ] 文件：`vendor/zui/client.js`（逐字复制 241 KB）、`src/ui/zui-host.js`（逐字复制上游 `index.js`，含它自己的 Config 校验）、`src/index.ts`（挂载 zui host + 合并 Config 的 `quota` 段）、`cordis.patch.yml`（config `ui.enabled`）、`scripts/build-client.mjs`（拼接 zui client）、`client.js`、`THIRD-PARTY-NOTICES.md`、`dist/`。
-- [ ] 唯一变更：zui 的两半并入；额度路由仍是 `/api/dsh-zui/quota`（client 逐字不改，只此一条路由；缺 connection 服务时按上游行为 warn 并跳过）；`ui.enabled=false` 时不挂载 zui host。client 半边始终加载，host 关闭时额度环自行隐藏、其余 UI 不受影响。
-- [ ] 可见结果：状态胶囊在有待办 / 子代理时出现、无活动时不画；Todo dock 被遮蔽；模型座位与思考强度滑杆可用；GLM 路由下额度环出现且只在该路由请求。开启 Islands 皮肤时两者互不打架：胶囊、置顶聚合、左侧栏同时可见。
-- [ ] 验证 unit：`pnpm test` 全绿；client 产物含两个 `window.__ModuleLoader__.load` 调用；`git diff --exit-code -- dist` 与 `client.js` 干净。
-- [ ] 验证 live：control-ui 依次验证胶囊三态、子代理卡片实时计时、权限配色、模型座位切换、额度环与面板；`ui.enabled=false` 重启后额度路由 404、环不出现、其余 UI 正常；截图留档。
-- [ ] 验证 perf：client.js 体积 ≤ 两包现有 client 之和（241 KB + sessions 产物）；页面首屏不慢于 trunk 基线 +150ms；胶囊动画不引起长任务（Performance 面板无 > 50ms 任务）。
+- [x] 依赖：PR-3（client 入口已建立）。
+- [x] 文件：`vendor/zui/client.js`（逐字复制，241684 字节，sha256 `35933dbc…b263c3` 与上游一致）、`src/ui/zui-host.js`（逐字复制上游 `index.js`，11910 字节，sha256 `1f6a59be…45a8ce`，含它自己的 Config 校验）、`src/ui/zui-host.d.ts`（给 tsc 的类型声明）、`src/zui.ts`（`mountZui(ctx, quota)` 挂载缝，服务表 `ZUI_SERVICES = ['connection','credentials']`）、`src/index.ts`、`src/config.ts` / `src/types.ts`（配额配置）、`scripts/build-ui.mjs`（把 `src/ui` 拷进 `dist/ui`）、`scripts/build-client.mjs`（末尾拼接 vendor zui，并校验它仍是 `const PLUGIN_ID = 'dsh-zui';`）、`client.js`（524 KB 量级）、`package.json`（build/prepack 串上 build-ui、`dsh.client.inject` 增 ui-conversation）、`scripts/verify-pack.mjs`、`test/ui.test.mjs`、`dist/`。THIRD-PARTY-NOTICES.md 与 NOTICE.md 在 PR-1 已收 zui 段，无需再改。
+- [x] 唯一变更：zui 的两半并入；额度路由仍是 `GET /api/dsh-zui/quota`（client 逐字不改，一条路由；缺 connection 服务时按上游行为 warn 并跳过）；`uiEnabled=false` 时不挂载 host 半边。与计划的两处偏差：(1) 配置走本包扁平字段 `uiEnabled` / `quotaEndpoint` / `quotaApiKeyRef` / `quotaApiKey` / `quotaMinIntervalSec`，不引入嵌套 `quota: {...}` 段（空串在挂载前被丢掉，交给上游默认值）；(2) host 通过 `ctx.inject(['connection','credentials'])` 挂载，与上游 `inject` 完全同源，profile 缺服务时静默不激活而不是报错。开关读一次，改动下次 profile 启动生效。
+- [x] 可见结果：状态胶囊、Todo dock 遮蔽、模型座位、权限座位、额度环全部由 client 半边提供，随 client.js 一起加载；`uiEnabled=false` 时额度环因路由 404 自行隐藏，其余 UI 不受影响。
+- [x] 验证 unit：`pnpm test` 34/34（新增 ui 6 条：host 身份与路由常量、路由注册形状 method/path/buffered、缺 connection 时 warn 且不注册、挂载缝声明两个服务且确实注册、client.js 顺序注册 `dsh-sessions-manager` 与 `dsh-zui`、`uiEnabled` 与配额字段默认值/空串归一）。注册等价性用 DOM stub 对比：上游 `dsh-zui/client.js` 与本包 `client.js` 的 zui 部分各 6 条注册逐字段相同（`conversation.input.dock` id `todo` priority -1、两个 `tool.call.toolview` priority -1、`conversation.chat.node` key `turn-trigger` priority -1、`conversation.input.permission` priority -2、`conversation.input.model` priority -2，locale 均 `dsh-zui` 或 `permission.access`）。
+- [x] 验证 pack：`npm pack --json --ignore-scripts` 116 entries 过 verify-pack；`pnpm build` 两次 dist 哈希同为 `120974b8f136e56381950c6654d8b3acde3055a811884eb4307e1fc638f50eec`；tarball 装 `/tmp/acp-pr4-install` 的 smoke profile 后 `--dump-config` 仍是单条 `- id: acp-bridge / name: dsh-acp-bridge`，安装目录 `exports['./client'] = './client.js'`、`dsh.client.inject` 四个 ui 包。
+- [ ] 验证 live（等 operator 重启桌面 app 后评审）：control-ui 依次验证胶囊三态、子代理卡片实时计时、权限配色、模型座位切换、额度环与面板；`uiEnabled=false` 重启后额度路由 404、环不出现、其余 UI 正常；截图留档。
+- [ ] 验证 perf：client.js 体积 517 KB（sessions 276 + zui 241），页面首屏不慢于 trunk 基线 +150ms；胶囊动画无 > 50ms 长任务。两项都需要可启动的第二实例。
 
 ### PR-5 `feat(ui)` 收编 Islands 皮肤
 

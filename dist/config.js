@@ -160,6 +160,33 @@ export const Config = z.object({
         .default(true)
         .volatile()
         .description('Bundle the archived-session manager (会话管理 settings section and /archived-sessions routes). It only mounts in profiles that expose the session storage services, and takes effect on the next profile start.'),
+    uiEnabled: z
+        .boolean()
+        .default(true)
+        .volatile()
+        .description('Bundle the ZCode-style conversation UI (status capsule over the Todo dock, model and permission seats, quota capsule). Takes effect on the next profile start.'),
+    quotaEndpoint: z
+        .string()
+        .default('')
+        .volatile()
+        .description('GLM Coding Plan endpoint behind GET /api/dsh-zui/quota. Empty uses https://open.bigmodel.cn.'),
+    quotaApiKeyRef: z
+        .string()
+        .default('')
+        .volatile()
+        .description('Credential reference resolved for the quota route. Empty uses ZAI_CODING_CN_API_KEY.'),
+    quotaApiKey: z
+        .string()
+        .default('')
+        .volatile()
+        .description('Inline quota API key. Prefer quotaApiKeyRef so the secret stays out of the profile config.'),
+    quotaMinIntervalSec: z
+        .natural()
+        .min(0)
+        .max(3600)
+        .default(0)
+        .volatile()
+        .description('Minimum seconds between upstream quota refreshes. 0 keeps the upstream default of 60 seconds (30 minimum).'),
 });
 export function unwrapVolatileConfig(raw = {}) {
     return Object.fromEntries(Object.entries(raw).map(([key, value]) => [key, isVolatile(value) ? value.get() : value]));
@@ -224,6 +251,15 @@ export function resolveBridgeConfig(raw = {}) {
         imageMaxBytes,
         imageOutputDir: text(plain.imageOutputDir),
         sessionsEnabled: plain.sessionsEnabled !== false,
+        uiEnabled: plain.uiEnabled !== false,
+        quota: {
+            endpoint: text(plain.quotaEndpoint),
+            apiKeyRef: text(plain.quotaApiKeyRef),
+            apiKey: text(plain.quotaApiKey),
+            minIntervalSec: Number.isFinite(Number(plain.quotaMinIntervalSec)) && Number(plain.quotaMinIntervalSec) > 0
+                ? Number(plain.quotaMinIntervalSec)
+                : undefined,
+        },
     };
 }
 //# sourceMappingURL=config.js.map

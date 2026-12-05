@@ -5,6 +5,7 @@ import { AgyAcpAdapter } from './adapter.js';
 import { Config, DEFAULT_PROVIDER_NAME, resolveBridgeConfig, type RawPluginConfig } from './config.js';
 import { Semaphore } from './concurrency.js';
 import { mountSessionManager } from './session-manager.js';
+import { mountZui } from './zui.js';
 import { agyDriver } from './drivers/agy.js';
 import type { ImageBytesLoader } from './session-sync.js';
 import { registerAgyImageTool } from './tools/agy-image.js';
@@ -121,6 +122,15 @@ export function apply(ctx: Context, config: RawPluginConfig = {}): void {
   // -------------------------------------------------------------------------
   if (initial.sessionsEnabled) {
     mountSessionManager(ctx, () => import(new URL('./sessions/index.js', import.meta.url).href));
+  }
+
+  // -------------------------------------------------------------------------
+  // ZCode UI host half: the GLM Coding Plan quota route the browser half polls
+  // (GET /api/dsh-zui/quota). Same optional-mount pattern: profiles without the
+  // connection and credentials services simply never activate it.
+  // -------------------------------------------------------------------------
+  if (initial.uiEnabled) {
+    mountZui(ctx, initial.quota);
   }
 
   // Deep search: agy_web_search is always available; searchOverride additionally

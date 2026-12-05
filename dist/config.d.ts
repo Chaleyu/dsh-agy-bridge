@@ -39,6 +39,11 @@ export declare const Config: z<Schemastery.ObjectS<NoInfer<{
     imageMaxBytes: z<number, number, "volatile-defined">;
     imageOutputDir: z<string, string, "volatile-defined">;
     sessionsEnabled: z<boolean, boolean, "volatile-defined">;
+    uiEnabled: z<boolean, boolean, "volatile-defined">;
+    quotaEndpoint: z<string, string, "volatile-defined">;
+    quotaApiKeyRef: z<string, string, "volatile-defined">;
+    quotaApiKey: z<string, string, "volatile-defined">;
+    quotaMinIntervalSec: z<number, number, "volatile-defined">;
 }>>, Schemastery.ObjectT<NoInfer<{
     providerId: z<string, string, "defined">;
     providerName: z<string, string, "volatile-defined">;
@@ -66,6 +71,11 @@ export declare const Config: z<Schemastery.ObjectS<NoInfer<{
     imageMaxBytes: z<number, number, "volatile-defined">;
     imageOutputDir: z<string, string, "volatile-defined">;
     sessionsEnabled: z<boolean, boolean, "volatile-defined">;
+    uiEnabled: z<boolean, boolean, "volatile-defined">;
+    quotaEndpoint: z<string, string, "volatile-defined">;
+    quotaApiKeyRef: z<string, string, "volatile-defined">;
+    quotaApiKey: z<string, string, "volatile-defined">;
+    quotaMinIntervalSec: z<number, number, "volatile-defined">;
 }>>, "plain">;
 export type RawPluginConfig = Record<string, unknown>;
 export declare function unwrapVolatileConfig(raw?: RawPluginConfig): Record<string, unknown>;

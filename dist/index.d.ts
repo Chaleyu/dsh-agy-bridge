@@ -42,6 +42,11 @@ declare const _default: {
         imageMaxBytes: import("@deepseek-ai/schemastery").default<number, number, "volatile-defined">;
         imageOutputDir: import("@deepseek-ai/schemastery").default<string, string, "volatile-defined">;
         sessionsEnabled: import("@deepseek-ai/schemastery").default<boolean, boolean, "volatile-defined">;
+        uiEnabled: import("@deepseek-ai/schemastery").default<boolean, boolean, "volatile-defined">;
+        quotaEndpoint: import("@deepseek-ai/schemastery").default<string, string, "volatile-defined">;
+        quotaApiKeyRef: import("@deepseek-ai/schemastery").default<string, string, "volatile-defined">;
+        quotaApiKey: import("@deepseek-ai/schemastery").default<string, string, "volatile-defined">;
+        quotaMinIntervalSec: import("@deepseek-ai/schemastery").default<number, number, "volatile-defined">;
     }>>, Schemastery.ObjectT<NoInfer<{
         providerId: import("@deepseek-ai/schemastery").default<string, string, "defined">;
         providerName: import("@deepseek-ai/schemastery").default<string, string, "volatile-defined">;
@@ -69,6 +74,11 @@ declare const _default: {
         imageMaxBytes: import("@deepseek-ai/schemastery").default<number, number, "volatile-defined">;
         imageOutputDir: import("@deepseek-ai/schemastery").default<string, string, "volatile-defined">;
         sessionsEnabled: import("@deepseek-ai/schemastery").default<boolean, boolean, "volatile-defined">;
+        uiEnabled: import("@deepseek-ai/schemastery").default<boolean, boolean, "volatile-defined">;
+        quotaEndpoint: import("@deepseek-ai/schemastery").default<string, string, "volatile-defined">;
+        quotaApiKeyRef: import("@deepseek-ai/schemastery").default<string, string, "volatile-defined">;
+        quotaApiKey: import("@deepseek-ai/schemastery").default<string, string, "volatile-defined">;
+        quotaMinIntervalSec: import("@deepseek-ai/schemastery").default<number, number, "volatile-defined">;
     }>>, "plain">;
     apply: typeof apply;
 };

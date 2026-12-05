@@ -52,6 +52,7 @@
       "platform": "web",
       "immediately": true,
       "inject": [
+        "@deepseek-ai/dsh-client-ui-conversation",
         "@deepseek-ai/dsh-client-ui-settings",
         "@deepseek-ai/dsh-client-ui-layout",
         "@deepseek-ai/dsh-client-locale"
@@ -60,7 +61,7 @@
   },
   "packageManager": "pnpm@10.20.0",
   "scripts": {
-    "build": "tsc && node scripts/build-sessions.mjs && node scripts/build-client.mjs",
+    "build": "tsc && node scripts/build-sessions.mjs && node scripts/build-ui.mjs && node scripts/build-client.mjs",
     "typecheck": "tsc --noEmit",
     "test": "pnpm build && node --test --test-concurrency=1 test/*.test.mjs",
     "doctor": "pnpm build && node dist/cli.js doctor",
