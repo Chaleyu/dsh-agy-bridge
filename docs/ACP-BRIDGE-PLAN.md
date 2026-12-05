@@ -6,6 +6,15 @@
 > 重启桌面 app 后补做，因为运行中的桌面 app 是单实例，第二 profile 起不了 web/headless。
 > 方向修正（2026-12-05）：四个上游只作参考，代码全部进本包，之后按本包自己的节奏迭代，不再以依赖形式引用上游。
 
+> 运行时契约修正（0.2.1，2026-12-06）：真机首启报
+> `client-modules: could not load "dsh-acp-bridge": ... loaded without registering "dsh-acp-bridge" via __ModuleLoader__.load`。
+> 原因是 DSH 按包名建 boot row，执行该包 `client.js` 后要求它注册与包名相同的 id；
+> PR-3..PR-5 的「一个文件多次 load」只满足静态拼接，不满足这条契约。0.2.1 改为：
+> 构建期用临时 `window.__ModuleLoader__.load` 截获三个子系统的注册，在
+> `id: 'dsh-acp-bridge'` 的单一工厂里回放它们的 factory 与 apply；
+> `inject` 取三者的并集（slots、sessions、uiWorkspace、locale、layout）。
+> 子系统的槽位 id、localStorage 键、路由前缀均未改动。
+
 ## 0. 合并后长什么样
 
 一个包 `dsh-acp-bridge`、一次安装、一个插件行，内含四块能力。四块都是本包代码：

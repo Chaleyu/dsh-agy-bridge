@@ -2,28 +2,10 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 
+import { mountClientBundle } from './helpers/client-harness.mjs';
+
 const root = new URL('..', import.meta.url);
 const read = (name) => readFile(new URL(name, root), 'utf8');
-
-async function loadClient(file) {
-  const code = await readFile(file, 'utf8');
-  const loaded = [];
-  const permissionless = new Proxy(function () {}, {
-    get: () => permissionless,
-    apply: () => permissionless,
-  });
-  const window = {
-    __ModuleLoader__: {
-      load: (module) => {
-        loaded.push(module.id);
-      },
-    },
-  };
-  const sandbox = { window, require: () => permissionless, console, document: undefined };
-  const run = new Function('window', 'require', 'console', 'document', code);
-  run(sandbox.window, sandbox.require, sandbox.console, sandbox.document);
-  return loaded;
-}
 
 test('vendored zui host half keeps its identity', async () => {
   const source = await read('src/ui/zui-host.js');
@@ -87,9 +69,29 @@ test('mountZui waits for the same two services as the upstream plugin', async ()
   assert.equal(calls[0].path, '/api/dsh-zui/quota');
 });
 
-test('one client.js file registers all three bundled halves in order', async () => {
-  const loaded = await loadClient(new URL('client.js', root));
-  assert.deepEqual(loaded, ['dsh-sessions-manager', 'dsh-zui', 'dsh-islands-ui']);
+test('client.js registers the package id, not the bundled upstream ids', async () => {
+  const bundle = await mountClientBundle(new URL('client.js', root));
+  assert.deepEqual(bundle.registrations.map((entry) => entry.id), ['dsh-acp-bridge']);
+  assert.deepEqual([...bundle.module.inject], ['slots', 'sessions', 'uiWorkspace', 'locale', 'layout']);
+  assert.equal(typeof bundle.module.apply, 'function');
+});
+
+test('the outer factory mounts all three bundled halves', async () => {
+  const bundle = await mountClientBundle(new URL('client.js', root));
+  const names = bundle.registered.map((entry) => entry.name);
+  const ids = bundle.registered.map((entry) => entry.id);
+  const keys = bundle.registered.map((entry) => entry.key);
+  // sessions: settings section and its icon, both keyed by session-manager
+  assert.equal(ids.filter((id) => id === 'session-manager').length, 2, 'sessions section and icon');
+  assert.equal(names.filter((name) => name === 'settings.section').length, 2, 'sessions and islands sections');
+  // islands: its own settings section
+  assert.ok(ids.includes('islands-ui'), 'islands settings section is registered');
+  // zui: todo dock takeover, subagent cards, model and permission seats
+  assert.ok(ids.includes('todo'), 'zui todo capsule takes over the dock');
+  assert.equal(keys.filter((key) => key !== null).length, 3, 'subagent, subagent_fork and turn-trigger keys');
+  assert.ok(names.includes('conversation.input.model'), 'model seat is registered');
+  assert.ok(names.includes('conversation.input.permission'), 'permission seat is registered');
+  assert.deepEqual(bundle.failures, []);
 });
 
 test('uiEnabled defaults on and the quota overrides stay optional', async () => {

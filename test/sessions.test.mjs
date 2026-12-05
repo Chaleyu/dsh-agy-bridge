@@ -34,7 +34,7 @@ test('bundled session-manager host half imports cleanly', async () => {
   ]);
 });
 
-test('client.js starts with the session manager module id', async () => {
+test('client.js embeds the session manager client inside the package module', async () => {
   const code = await readFile(clientUrl, 'utf8');
   const loaded = [];
   const window = {
@@ -51,7 +51,11 @@ test('client.js starts with the session manager module id', async () => {
     },
   };
   new Function('window', code)(window);
-  assert.equal(loaded[0], 'dsh-sessions-manager');
+  // The bundle registers one module for the package; the session manager half
+  // rides inside it (see test/ui.test.mjs for the mount assertions).
+  assert.deepEqual(loaded, ['dsh-acp-bridge']);
+  assert.ok(code.includes('archived-sessions'), 'archived session routes are bundled');
+  assert.ok(code.includes('session-manager'), 'settings section id is bundled');
 });
 
 test('sessionsEnabled defaults on and can be switched off', () => {

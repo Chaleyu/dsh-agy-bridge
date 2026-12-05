@@ -41,10 +41,10 @@ DSH agent loop
 agy acp --stdio  ←→  LoopbackMcpBridge (127.0.0.1, 随机 Token)
                          └─ DSH 原生工具（文件/终端/审批）
 
-浏览器半边（单文件 client.js，一次加载三个模块）
-  ├─ dsh-sessions-manager  → 设置页「会话管理」节 + /archived-sessions 路由
-  ├─ dsh-zui               → 状态胶囊 / 模型座位 / 权限座位 / GLM 额度环
-  └─ dsh-islands-ui        → 浮岛皮肤、强调色、皮肤总开关
+浏览器半边（单文件 client.js，一个包模块内挂载三个子系统）
+  ├─ 会话管理      → 设置页「会话管理」节 + /archived-sessions 路由
+  ├─ ZCode 界面    → 状态胶囊 / 模型座位 / 权限座位 / GLM 额度环
+  └─ Islands 皮肤  → 浮岛皮肤、强调色、皮肤总开关
 ```
 
 | 模块 | 职责 |
@@ -93,6 +93,11 @@ dsh plugin --profile desktop add link:$(pwd)
 
 浏览器半边由 `dsh.client` 声明，随插件一起加载；`client.js` 已在仓库与 npm 包里预构建，
 安装时不需要 esbuild 或 TypeScript。
+
+加载契约：DSH 为每个包建一条 boot row，执行该包的 `client.js` 后要求它用
+`window.__ModuleLoader__.load({ id: '<包名>' })` 注册自己。所以合并包只注册
+`dsh-acp-bridge` 一个 id，三个子系统的 `load()` 在构建期被截获，在同一个工厂里回放；
+槽位 id、路由前缀与 localStorage 键仍是各子系统自己的。
 
 ### 从旧插件迁移
 
