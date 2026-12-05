@@ -3064,7 +3064,9 @@ function createYieldGuard(deps) {
     }
 
     let enabled = readStored();
-    let modelOverride = readModelOverride();
+    // ACP Bridge: the Islands model picker is retired. The zui two-column panel
+    // is the only composer model seat now, and it keeps the native team-mode row.
+    let modelOverride = false;
 
     /**
      * Set while the yield guard has stood the skin down: the host sidebar is
@@ -3183,7 +3185,7 @@ function createYieldGuard(deps) {
     }
 
     function setModelOverride(next) {
-      modelOverride = next === true;
+      modelOverride = false;
       try {
         window.localStorage.setItem(MODEL_OVERRIDE_KEY, modelOverride ? '1' : '0');
       } catch {
@@ -6219,29 +6221,6 @@ function createYieldGuard(deps) {
           ),
         ),
         h(
-          'div',
-          { className: 'isl-prefRow' },
-          h(
-            'div',
-            { className: 'isl-prefText' },
-            h('div', { className: 'isl-prefTitle' }, copy.modelOverride),
-            h('div', { className: 'isl-prefDesc' }, copy.modelOverrideDesc),
-          ),
-          h(
-            'button',
-            {
-              type: 'button',
-              role: 'switch',
-              className: 'isl-switch',
-              'aria-checked': modelOverrideOn,
-              'aria-label': copy.modelOverride,
-              title: copy.modelOverride,
-              onClick: () => setModelOverride(!modelOverrideOn),
-            },
-            h('span', { className: 'isl-switchThumb' }),
-          ),
-        ),
-        h(
           'h3',
           { className: 'isl-settingsGroupHead' },
           h('div', { className: 'isl-settingsGroupTitle' }, copy.settingsGroupInput),
@@ -6764,16 +6743,15 @@ function createYieldGuard(deps) {
         };
         skinRegistrar = () => registerSkinChrome(ctx);
 
-        ctx.slots.inject('settings.section', () =>
-          ctx.slots.register(
-            { name: 'settings.section', id: 'islands-ui', order: 30, label: 'Islands UI' },
-            IslandsSettingsPage,
-          ),
-        );
-
-        ctx.slots.inject('settings.section.icon', () =>
-          ctx.slots.register({ name: 'settings.section.icon', id: 'islands-ui' }, IslandsSectionIcon),
-        );
+        // ACP Bridge: the page is a tab inside the merged settings section, not a
+        // section of its own. The outer bundle collects it here.
+        if (typeof window.__DSH_ACP_BRIDGE_UI__ !== 'undefined') {
+          window.__DSH_ACP_BRIDGE_UI__.push({
+            id: 'islands-ui',
+            Component: IslandsSettingsPage,
+            Icon: IslandsSectionIcon,
+          });
+        }
 
         if (isForced()) {
           shellStructure = detectStructure();

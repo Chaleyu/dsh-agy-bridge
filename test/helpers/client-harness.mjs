@@ -186,5 +186,5 @@ export async function mountClientBundle(file) {
     }
   }
 
-  return { registered, failures, registrations: loads, module };
+  return { registered, failures, registrations: loads, module, window };
 }

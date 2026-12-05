@@ -42,9 +42,10 @@ agy acp --stdio  ←→  LoopbackMcpBridge (127.0.0.1, 随机 Token)
                          └─ DSH 原生工具（文件/终端/审批）
 
 浏览器半边（单文件 client.js，一个包模块内挂载三个子系统）
-  ├─ 会话管理      → 设置页「会话管理」节 + /archived-sessions 路由
+  ├─ 合并设置页    → 设置导航「ACP Bridge」一节，内含四个标签
+  ├─ 会话管理      → 设置页「会话管理」标签 + /archived-sessions 路由
   ├─ ZCode 界面    → 状态胶囊 / 模型座位 / 权限座位 / GLM 额度环
-  └─ Islands 皮肤  → 浮岛皮肤、强调色、皮肤总开关
+  └─ Islands 皮肤  → 浮岛皮肤、强调色、皮肤总开关（模型选择器已退役）
 ```
 
 | 模块 | 职责 |
@@ -124,7 +125,8 @@ dsh plugin --profile desktop add github:Chaleyu/dsh-acp-bridge
    - `dsh plugin --profile desktop list` 里 `acp-bridge` 只出现一次，四个旧 id 都不在；
    - 插件管理器里与 Antigravity / 会话管理 / Islands 相关的条目只剩一个 `dsh-acp-bridge`；
    - 模型选择器有 `Antigravity (...)`，主对话可发；
-   - 设置页有「会话管理」节与 Islands UI 节，输入框上方的状态胶囊出现；
+   - 设置页只剩一行「ACP Bridge」，里面是「桥接配置 / 会话管理 / 界面 / 本地 Agent」四个标签；
+   - 输入框上方的状态胶囊出现，模型面板是 zui 的双栏面板，展开后能看到「启用智能体团队协作」；
    - `GET /api/dsh-zui/quota` 返回 JSON（未配置凭据时 `configured:false`）。
 
 设置命名空间沿用历史的 `agy-bridge`，重装后原有设置不丢；会话存储格式未变，旧归档数据直接可读。
@@ -224,8 +226,24 @@ node dist/cli.js doctor --json
 `sessionsEnabled` 与 `uiEnabled` 只在 profile 启动时读取一次，改动后需重启；
 这不是疏漏，因为两块挂载需要预先声明的服务依赖。
 
-浏览器半边的配色、Todo dock 遮蔽、皮肤开关由各自设置节直接控制（写入 localStorage），
+浏览器半边的配色、Todo dock 遮蔽、皮肤开关由合并设置页直接控制（写入 localStorage），
 不经过上面的 Config。
+
+## 设置页
+
+DSH 的设置导航是扁平列表，没有分组 API，所以本包只注册一个 `settings.section`
+（id `acp-bridge`，label `ACP Bridge`），页内自己切标签：
+
+| 标签 | 内容 |
+| --- | --- |
+| 桥接配置 | 本文件的 Schema，用官方 `SettingsForm` 渲染，保存即时生效 |
+| 会话管理 | 上游 sessions-manager 的归档/搜索面板 |
+| 界面 | Islands 皮肤：总开关、强调色、平滑光标、统一工作区图标 |
+| 本地 Agent | 扫描 PATH 与常见安装目录，列出可接入 DSH 的 ACP agent（`GET /api/dsh-acp-bridge/agents`，支持 `?force=1`） |
+
+Islands 自带的模型选择器已退役：`conversation.input.model` 座位只留给 zui 的双栏面板，
+因此「启用智能体团队协作」等原生选项随面板恢复。旧设置的「覆写模型选择器」开关
+不再显示，其 localStorage 键保留但不再生效。
 
 ## 模型与思考档位
 

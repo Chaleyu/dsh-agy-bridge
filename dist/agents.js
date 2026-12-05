@@ -1,0 +1,174 @@
+// Local ACP agent discovery.
+//
+// The bridge itself is an ACP client for the AGY CLI. DSH can host more than one
+// ACP-speaking agent, so the settings surface lists what the machine actually
+// has instead of pretending agy is the only option. Detection stays shallow on
+// purpose: resolve the binary on PATH, ask `--version`, and label whether the
+// binary speaks ACP by itself or needs an adapter. No ACP handshake is attempted
+// here; starting a session belongs to the provider that owns the agent.
+import { execFile } from 'node:child_process';
+import { accessSync, constants } from 'node:fs';
+import { homedir } from 'node:os';
+import { delimiter, join } from 'node:path';
+const CANDIDATES = [
+    {
+        id: 'agy',
+        name: 'Antigravity (agy)',
+        binaries: ['agy'],
+        native: ['agy'],
+        note: 'dsh-acp-bridge 自带的 ACP 底座。',
+    },
+    {
+        id: 'gemini',
+        name: 'Gemini CLI',
+        binaries: ['gemini'],
+        native: [],
+        note: 'Gemini CLI 需要以 --experimental-acp 启动，尚未接入。',
+    },
+    {
+        id: 'claude',
+        name: 'Claude Code',
+        binaries: ['claude-code-acp', 'claude-agent-acp', 'claude'],
+        native: ['claude-code-acp', 'claude-agent-acp'],
+        note: '原版 claude 是交互式 CLI；接入 ACP 需要 claude-code-acp 适配器。',
+    },
+    {
+        id: 'codex',
+        name: 'Codex CLI',
+        binaries: ['codex-acp', 'codex'],
+        native: ['codex-acp'],
+        note: '原版 codex 不是 ACP 服务端；接入 ACP 需要 codex-acp 适配器。',
+    },
+    {
+        id: 'opencode',
+        name: 'opencode',
+        binaries: ['opencode'],
+        native: ['opencode'],
+        note: 'opencode 自带 ACP 服务端。',
+    },
+    {
+        id: 'cursor-agent',
+        name: 'Cursor Agent',
+        binaries: ['cursor-agent'],
+        native: [],
+        note: 'Cursor Agent 目前没有稳定的 ACP 入口。',
+    },
+];
+const EXTRA_DIRS = [
+    '/opt/homebrew/bin',
+    '/usr/local/bin',
+    join(homedir(), '.local', 'bin'),
+    join(homedir(), '.npm-global', 'bin'),
+    join(homedir(), '.bun', 'bin'),
+];
+const VERSION_TIMEOUT_MS = 4000;
+const CACHE_TTL_MS = 30_000;
+const MAX_TEXT = 120;
+function pathDirs() {
+    const fromEnv = String(process.env.PATH ?? '')
+        .split(delimiter)
+        .filter((dir) => dir.length > 0);
+    return [...new Set([...fromEnv, ...EXTRA_DIRS])];
+}
+function resolveBinary(name) {
+    for (const dir of pathDirs()) {
+        const candidate = join(dir, name);
+        try {
+            accessSync(candidate, constants.X_OK);
+            return candidate;
+        }
+        catch {
+            /* keep looking */
+        }
+    }
+    return null;
+}
+function firstLine(text) {
+    const line = String(text ?? '')
+        .split(/\r?\n/)
+        .map((part) => part.trim())
+        .find((part) => part.length > 0);
+    return line ? line.slice(0, MAX_TEXT) : null;
+}
+function probeVersion(binary) {
+    return new Promise((resolve) => {
+        execFile(binary, ['--version'], { timeout: VERSION_TIMEOUT_MS, killSignal: 'SIGKILL' }, (error, stdout, stderr) => {
+            if (error && !stdout && !stderr) {
+                resolve(null);
+                return;
+            }
+            resolve(firstLine(String(stdout || stderr || '')));
+        });
+    });
+}
+let cache = null;
+export async function detectAgents(force = false) {
+    if (!force && cache && Date.now() - cache.at < CACHE_TTL_MS)
+        return cache.agents;
+    const agents = await Promise.all(CANDIDATES.map(async (candidate) => {
+        let binary = null;
+        let path = null;
+        for (const name of candidate.binaries) {
+            const resolved = resolveBinary(name);
+            if (resolved) {
+                binary = name;
+                path = resolved;
+                break;
+            }
+        }
+        if (!binary || !path) {
+            return { id: candidate.id, name: candidate.name, status: 'missing', binary: null, path: null, version: null, note: candidate.note };
+        }
+        const version = await probeVersion(path);
+        const native = candidate.native.includes(binary);
+        return {
+            id: candidate.id,
+            name: candidate.name,
+            status: native ? 'ready' : 'adapter',
+            binary,
+            path,
+            version,
+            note: candidate.note,
+        };
+    }));
+    cache = { at: Date.now(), agents };
+    return agents;
+}
+const ROUTE_PATH = '/api/dsh-acp-bridge/agents';
+function json(res, value, status = 200) {
+    res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+    res.end(JSON.stringify(value));
+}
+/**
+ * Registers the discovery route. webServer is optional: a deployment without it
+ * (a CLI-only host) simply never serves the list.
+ */
+export function mountAgents(ctx) {
+    try {
+        ctx.inject(['webServer'], (scope) => {
+            const webServer = scope?.webServer;
+            if (!webServer || typeof webServer.register !== 'function')
+                return;
+            webServer.register({
+                kind: 'exact',
+                path: ROUTE_PATH,
+                handler: async (req, res) => {
+                    const url = typeof req?.url === 'string' ? req.url : '';
+                    const force = /[?&]force=1(&|$)/.test(url);
+                    try {
+                        const agents = await detectAgents(force);
+                        json(res, { ok: true, agents, scannedAt: Date.now() });
+                    }
+                    catch (error) {
+                        json(res, { ok: false, agents: [], error: String(error?.message ?? error) }, 500);
+                    }
+                },
+            });
+        });
+    }
+    catch (error) {
+        // Never let optional discovery take the bridge down.
+        console.warn('dsh-acp-bridge: agent discovery route unavailable', error);
+    }
+}
+//# sourceMappingURL=agents.js.map

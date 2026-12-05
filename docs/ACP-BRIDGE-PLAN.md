@@ -160,3 +160,28 @@ PR-5（收编 Islands）要用 PR-3 建立的 `scripts/build-client.mjs` 与 `cl
 - 不自动跟随上游：vendor 之后上游新版本只作参考，不建同步流程。
 - 不迁移 sessions-manager 的旧存储数据（格式不变，天然兼容）。
 - 不做 ACP 协议层多后端（driver 抽象只把 agy 收进边界，第二个 driver 另行立项）。
+
+## 7. 0.2.2 追加：设置收编与模型座位修复
+
+目标来自两条现场反馈：设置页把三块能力拆成三行太散；Islands 接管模型选择器后
+「启用智能体团队协作」消失。
+
+- [x] 单一设置标签：只注册 `settings.section` id `acp-bridge`（order 20），页内四个标签
+      「桥接配置 / 会话管理 / 界面 / 本地 Agent」。sessions 与 islands 不再各自注册设置行，
+      改为把页面组件推进 `window.__DSH_ACP_BRIDGE_UI__`，由合并页渲染。
+- [x] 配置标签复用官方表单：`SettingsFormModel` + `settingsTextField`/`settingsNumberField`，
+      inject face 形如 `{ hooks: { acpConfig: store }, save, discard, edit, resetField }`，
+      与 `ui-settings-agent-loop` 的注册方式一致。
+- [x] 本地 ACP agent 探测：`src/agents.ts` 扫 PATH 与 homebrew / local / npm / bun 目录，
+      `--version` 探测，30 秒缓存；路由 `GET /api/dsh-acp-bridge/agents`（`?force=1` 强制刷新）。
+      只做发现与状态标注（ready / adapter / missing），不发起 ACP 会话。
+- [x] 移除 Islands 模型选择器：`vendor/islands/client.js` 里 `modelOverride` 常量化 false，
+      删掉「覆写模型选择器」设置行；`conversation.input.model` 只剩 zui 的双栏面板，
+      团队协作开关随面板恢复。localStorage 旧键保留但不生效。
+- [x] 验证 unit：`pnpm test` 38/38（新增 `test/agents.test.mjs`；UI 断言改为单 settings 行 +
+      两个 registry 面板）。
+- [ ] 验证 live（operator 重启后）：设置导航只有一行 ACP Bridge；四个标签可切换；
+      团队协作开关可见可开；模型面板是 zui 双栏；本地 Agent 列出 agy 与其它已装 CLI。
+
+检测能力不改变第 6 节「不做 ACP 协议层多后端」的边界：现在只是列出候选，
+接入新后端仍需各自的 driver。

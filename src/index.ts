@@ -4,6 +4,7 @@ import type { AdapterRegistrationHandle, LlmConfigurableProvider } from '@deepse
 import { AgyAcpAdapter } from './adapter.js';
 import { Config, DEFAULT_PROVIDER_NAME, resolveBridgeConfig, type RawPluginConfig } from './config.js';
 import { Semaphore } from './concurrency.js';
+import { mountAgents } from './agents.js';
 import { mountSessionManager } from './session-manager.js';
 import { mountZui } from './zui.js';
 import { agyDriver } from './drivers/agy.js';
@@ -132,6 +133,13 @@ export function apply(ctx: Context, config: RawPluginConfig = {}): void {
   if (initial.uiEnabled) {
     mountZui(ctx, initial.quota);
   }
+
+  // -------------------------------------------------------------------------
+  // Local ACP agent discovery (GET /api/dsh-acp-bridge/agents). The merged
+  // settings surface lists what this machine can actually run; the route is
+  // optional in the same way the others are.
+  // -------------------------------------------------------------------------
+  mountAgents(ctx);
 
   // Deep search: agy_web_search is always available; searchOverride additionally
   // registers AGY as the global web-search provider and raises tool-web's budget.

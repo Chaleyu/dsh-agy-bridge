@@ -72,27 +72,33 @@ test('mountZui waits for the same two services as the upstream plugin', async ()
 test('client.js registers the package id, not the bundled upstream ids', async () => {
   const bundle = await mountClientBundle(new URL('client.js', root));
   assert.deepEqual(bundle.registrations.map((entry) => entry.id), ['dsh-acp-bridge']);
-  assert.deepEqual([...bundle.module.inject], ['slots', 'sessions', 'uiWorkspace', 'locale', 'layout']);
+  assert.deepEqual([...bundle.module.inject], ['slots', 'sessions', 'uiWorkspace', 'locale', 'layout', 'configForms']);
   assert.equal(typeof bundle.module.apply, 'function');
 });
 
-test('the outer factory mounts all three bundled halves', async () => {
+test('the outer factory mounts every bundled half behind one settings section', async () => {
   const bundle = await mountClientBundle(new URL('client.js', root));
   const names = bundle.registered.map((entry) => entry.name);
   const ids = bundle.registered.map((entry) => entry.id);
   const keys = bundle.registered.map((entry) => entry.key);
-  // sessions: settings section and its icon, both keyed by session-manager
-  assert.equal(ids.filter((id) => id === 'session-manager').length, 2, 'sessions section and icon');
-  assert.equal(names.filter((name) => name === 'settings.section').length, 2, 'sessions and islands sections');
-  // islands: its own settings section
-  assert.ok(ids.includes('islands-ui'), 'islands settings section is registered');
+  // Only the merged surface claims a settings row; sessions and islands hand
+  // their panels over through the registry instead.
+  assert.equal(names.filter((name) => name === 'settings.section').length, 1, 'one merged settings section');
+  assert.equal(ids.filter((id) => id === 'acp-bridge').length, 2, 'section and its icon');
+  assert.equal(names.filter((name) => name === 'settings.section.icon').length, 1, 'one settings icon');
+  assert.ok(!ids.includes('session-manager'), 'sessions no longer claims a settings row');
+  assert.ok(!ids.includes('islands-ui'), 'islands no longer claims a settings row');
   // zui: todo dock takeover, subagent cards, model and permission seats
   assert.ok(ids.includes('todo'), 'zui todo capsule takes over the dock');
   assert.equal(keys.filter((key) => key !== null).length, 3, 'subagent, subagent_fork and turn-trigger keys');
   assert.ok(names.includes('conversation.input.model'), 'model seat is registered');
   assert.ok(names.includes('conversation.input.permission'), 'permission seat is registered');
   assert.deepEqual(bundle.failures, []);
+  const panels = bundle.window.__DSH_ACP_BRIDGE_UI__;
+  assert.deepEqual(panels.map((entry) => entry.id), ['session-manager', 'islands-ui']);
+  for (const entry of panels) assert.equal(typeof entry.Component, 'function');
 });
+
 
 test('uiEnabled defaults on and the quota overrides stay optional', async () => {
   const { resolveBridgeConfig } = await import('../dist/config.js');

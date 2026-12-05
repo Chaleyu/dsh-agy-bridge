@@ -4856,21 +4856,14 @@ export function apply(ctx) {
   const disposeDragAutoScroll = installSidebarDragAutoScroll()
   if (disposeDragAutoScroll) ctx.effect(() => disposeDragAutoScroll)
   const workspacesSvc = ctx.get('workspaces')
-  // 设置左导航图标：id 必须与下面 `settings.section` 的贡献一致，外壳按 id 配对
-  // （`renderSlot('settings.section.icon', ..., { only: row.id, fallback: navIcon(id) })`）。
-  // 配对成功后 fallback 的齿轮不再渲染，行里只剩我们这一颗。
-  // 0.2.2 之前没有声明该槽：`slots.inject` 会一直等声明、不执行回调，旧壳自动
-  // 落回 NAV_CSS 的遮罩路径，不需要额外分支。
-  ctx.slots.inject('settings.section.icon', () =>
-    ctx.slots.register(
-      { name: 'settings.section.icon', id: 'session-manager' },
-      (props) => <ArchiveBoxIcon {...props} />,
-    ),
-  )
-  ctx.slots.inject('settings.section', () =>
-    ctx.slots.register(
-      { name: 'settings.section', id: 'session-manager', order: 90, label: '会话管理' },
-      (props) => <SessionPanel {...props} workspacesSvc={workspacesSvc} />,
-    ),
-  )
+  // ACP Bridge：本页不再单独占一行设置导航，而是作为合并后的设置标签之一。
+  // 外层 bundle 在本模块执行时已经建好注册表；页面组件连同它需要的服务闭包
+  // 一起交出去，合并页原样渲染，props（id / close）照旧透传。
+  if (typeof window.__DSH_ACP_BRIDGE_UI__ !== 'undefined') {
+    window.__DSH_ACP_BRIDGE_UI__.push({
+      id: 'session-manager',
+      Component: (props) => <SessionPanel {...props} workspacesSvc={workspacesSvc} />,
+      Icon: ArchiveBoxIcon,
+    })
+  }
 }
