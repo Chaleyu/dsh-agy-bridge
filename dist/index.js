@@ -25,8 +25,9 @@ export { Config, AgyAcpAdapter, resolveBridgeConfig };
 export function apply(ctx, config = {}) {
     const settings = () => resolveBridgeConfig(config);
     const initial = settings();
-    // Pinned to the historical namespace so settings survive the package rename.
-    const settingsNs = 'agy-bridge';
+    // The bundle patch's loader entry id is the settings namespace the client
+    // pages bind to; the provider directory links into that same page.
+    const settingsNs = 'acp-bridge';
     let lastError;
     let lastTierName;
     let adapterHandle;

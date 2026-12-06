@@ -15,8 +15,10 @@ import * as P from '@deepseek-ai/dsh-client-ui-primitives'
 export const inject = ['slots', 'configForms']
 
 const SECTION_ID = 'acp-bridge'
-const CONFIG_NS = 'agy-bridge'
-const FALLBACK_CONFIG_NS = 'acp-bridge'
+// Settings namespaces are the Host loader entry ids, not the historical
+// `settingsNs` the provider directory still pins. The bundle patch inserts
+// `- id: acp-bridge`, so that is the only namespace this page can bind to.
+const CONFIG_NS = 'acp-bridge'
 const AGENTS_ROUTE = '/api/dsh-acp-bridge/agents'
 
 const h = React.createElement
@@ -116,13 +118,6 @@ function createConfigController(ctx) {
     scope = ctx.configForms.get(CONFIG_NS)
   } catch {
     scope = null
-  }
-  if (!scope) {
-    try {
-      scope = ctx.configForms.get(FALLBACK_CONFIG_NS)
-    } catch {
-      scope = null
-    }
   }
   if (!scope || typeof P.SettingsFormModel !== 'function') return null
   const fields = []

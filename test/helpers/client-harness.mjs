@@ -132,7 +132,19 @@ export async function mountClientBundle(file) {
 
   const React = reactStub();
   const ReactDOM = { createRoot: () => ({ render() {}, unmount() {} }), createPortal: (node) => node, flushSync: (fn) => fn() };
-  const primitives = new Proxy({}, { get: () => () => null });
+  // The settings page builds a SettingsFormModel over ctx.configForms; give it a
+  // constructible stub so apply() can mount without the real renderer.
+  class SettingsFormModelStub {
+    constructor(scope, fields) { this.scope = scope; this.fields = fields; }
+    bind() { return { getSnapshot: () => null, subscribe: () => () => {} }; }
+    shell() { return { status: 'ready', writable: true, dirty: false, saving: false }; }
+    field() { return {}; }
+    actions() { return { save: noop, discard: noop, edit: noop, resetField: noop }; }
+    dispose() {}
+  }
+  const primitives = new Proxy({}, {
+    get: (_target, key) => (key === 'SettingsFormModel' ? SettingsFormModelStub : () => null),
+  });
   const require = (name) => {
     if (name === 'react') return React;
     if (name === 'react-dom') return ReactDOM;
@@ -146,6 +158,7 @@ export async function mountClientBundle(file) {
 
   const registered = [];
   const failures = [];
+  const configNamespaces = [];
   const services = new Proxy(
     {},
     { get: () => () => undefined },
@@ -169,6 +182,12 @@ export async function mountClientBundle(file) {
     },
     on: () => () => {}, emit() {}, get: () => undefined,
     inject: (_services, callback) => callback(ctx),
+    configForms: {
+      get: (ns) => {
+        configNamespaces.push(ns);
+        return { ns };
+      },
+    },
     sessions: services, uiWorkspace: services, layout: services, connection: services,
   };
 
@@ -186,5 +205,5 @@ export async function mountClientBundle(file) {
     }
   }
 
-  return { registered, failures, registrations: loads, module, window };
+  return { registered, failures, configNamespaces, registrations: loads, module, window };
 }

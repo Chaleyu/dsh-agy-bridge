@@ -94,6 +94,9 @@ test('the outer factory mounts every bundled half behind one settings section', 
   assert.ok(names.includes('conversation.input.model'), 'model seat is registered');
   assert.ok(names.includes('conversation.input.permission'), 'permission seat is registered');
   assert.deepEqual(bundle.failures, []);
+  // The bridge tab binds to the loader entry id the bundle patch inserts, not
+  // to the historical `agy-bridge` settings namespace.
+  assert.deepEqual(bundle.configNamespaces, ['acp-bridge']);
   const panels = bundle.window.__DSH_ACP_BRIDGE_UI__;
   assert.deepEqual(panels.map((entry) => entry.id), ['session-manager', 'islands-ui']);
   for (const entry of panels) assert.equal(typeof entry.Component, 'function');

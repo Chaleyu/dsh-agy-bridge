@@ -16018,8 +16018,7 @@ var import_react = __toESM(require("react"), 1);
 var P = __toESM(require("@deepseek-ai/dsh-client-ui-primitives"), 1);
 var inject = ["slots", "configForms"];
 var SECTION_ID = "acp-bridge";
-var CONFIG_NS = "agy-bridge";
-var FALLBACK_CONFIG_NS = "acp-bridge";
+var CONFIG_NS = "acp-bridge";
 var AGENTS_ROUTE = "/api/dsh-acp-bridge/agents";
 var h = import_react.default.createElement;
 var TEXT_FIELDS = [
@@ -16111,13 +16110,6 @@ function createConfigController(ctx) {
     scope = ctx.configForms.get(CONFIG_NS);
   } catch {
     scope = null;
-  }
-  if (!scope) {
-    try {
-      scope = ctx.configForms.get(FALLBACK_CONFIG_NS);
-    } catch {
-      scope = null;
-    }
   }
   if (!scope || typeof P.SettingsFormModel !== "function") return null;
   const fields = [];
