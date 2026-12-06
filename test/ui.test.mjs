@@ -97,6 +97,11 @@ test('the outer factory mounts every bundled half behind one settings section', 
   // The bridge tab binds to the loader entry id the bundle patch inserts, not
   // to the historical `agy-bridge` settings namespace.
   assert.deepEqual(bundle.configNamespaces, ['acp-bridge']);
+  // The zui team row no longer receives onTeamToggle from the seat; the bundle
+  // installs a remote-backed fallback that the row calls with the session id.
+  assert.equal(typeof bundle.window.__DSH_ACP_BRIDGE_TEAM_TOGGLE__, 'function');
+  assert.equal(await bundle.window.__DSH_ACP_BRIDGE_TEAM_TOGGLE__('session-1', true), null);
+  assert.deepEqual(bundle.teamCalls, [['session-1', true]]);
   const panels = bundle.window.__DSH_ACP_BRIDGE_UI__;
   assert.deepEqual(panels.map((entry) => entry.id), ['session-manager', 'islands-ui']);
   for (const entry of panels) assert.equal(typeof entry.Component, 'function');

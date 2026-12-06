@@ -159,6 +159,7 @@ export async function mountClientBundle(file) {
   const registered = [];
   const failures = [];
   const configNamespaces = [];
+  const teamCalls = [];
   const services = new Proxy(
     {},
     { get: () => () => undefined },
@@ -189,6 +190,14 @@ export async function mountClientBundle(file) {
       },
     },
     sessions: services, uiWorkspace: services, layout: services, connection: services,
+    remote: {
+      agentTeams: {
+        setEnabled: async (sessionId, enabled) => {
+          teamCalls.push([sessionId, enabled]);
+          return { ok: true };
+        },
+      },
+    },
   };
 
   // The inner halves touch document at factory time and again inside apply, so
@@ -205,5 +214,5 @@ export async function mountClientBundle(file) {
     }
   }
 
-  return { registered, failures, configNamespaces, registrations: loads, module, window };
+  return { registered, failures, configNamespaces, teamCalls, registrations: loads, module, window };
 }

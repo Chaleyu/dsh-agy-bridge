@@ -2986,8 +2986,17 @@
                       'data-pending': teamPending ? 'true' : undefined,
                       onClick: () => {
                         if (busy || teamPending) return;
+                        // DSH 0.2.3 no longer hands the seat an onTeamToggle prop; the
+                        // merged bundle installs a remote-backed fallback instead.
+                        const toggle = typeof onTeamToggle === 'function'
+                          ? onTeamToggle
+                          : (typeof window !== 'undefined' ? window.__DSH_ACP_BRIDGE_TEAM_TOGGLE__ : undefined);
+                        if (typeof toggle !== 'function') {
+                          showError('agentTeams service unavailable');
+                          return;
+                        }
                         setTeamPending(true);
-                        Promise.resolve(onTeamToggle(!(teamEnabled === true))).then((failure) => {
+                        Promise.resolve(toggle(props.sessionId, !(teamEnabled === true))).then((failure) => {
                           if (failure) showError(String(failure));
                         }).finally(() => setTeamPending(false));
                       },

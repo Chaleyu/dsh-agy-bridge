@@ -8011,8 +8011,17 @@ return module.exports; } });
                       'data-pending': teamPending ? 'true' : undefined,
                       onClick: () => {
                         if (busy || teamPending) return;
+                        // DSH 0.2.3 no longer hands the seat an onTeamToggle prop; the
+                        // merged bundle installs a remote-backed fallback instead.
+                        const toggle = typeof onTeamToggle === 'function'
+                          ? onTeamToggle
+                          : (typeof window !== 'undefined' ? window.__DSH_ACP_BRIDGE_TEAM_TOGGLE__ : undefined);
+                        if (typeof toggle !== 'function') {
+                          showError('agentTeams service unavailable');
+                          return;
+                        }
                         setTeamPending(true);
-                        Promise.resolve(onTeamToggle(!(teamEnabled === true))).then((failure) => {
+                        Promise.resolve(toggle(props.sessionId, !(teamEnabled === true))).then((failure) => {
                           if (failure) showError(String(failure));
                         }).finally(() => setTeamPending(false));
                       },
@@ -16365,6 +16374,20 @@ window.__ModuleLoader__.load({
         for (const module of modules) {
           if (module && typeof module.apply === 'function') module.apply(ctx);
         }
+        // zui team row: DSH no longer passes onTeamToggle, so back it with the
+        // same agentTeams remote the official team plugin calls.
+        ctx.inject(['remote'], (scope) => {
+          const teams = scope.remote === undefined ? undefined : scope.remote.agentTeams;
+          window.__DSH_ACP_BRIDGE_TEAM_TOGGLE__ = async (sessionId, enabled) => {
+            if (!teams || typeof teams.setEnabled !== 'function') return 'agentTeams service unavailable';
+            const result = await teams.setEnabled(sessionId, enabled);
+            if (!result || result.ok !== false) return null;
+            return result.error === undefined ? 'agentTeams.setEnabled failed' : result.error.message;
+          };
+          return () => {
+            window.__DSH_ACP_BRIDGE_TEAM_TOGGLE__ = undefined;
+          };
+        });
       },
     };
   },
