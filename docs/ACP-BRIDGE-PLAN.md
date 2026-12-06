@@ -185,3 +185,31 @@ PR-5（收编 Islands）要用 PR-3 建立的 `scripts/build-client.mjs` 与 `cl
 
 检测能力不改变第 6 节「不做 ACP 协议层多后端」的边界：现在只是列出候选，
 接入新后端仍需各自的 driver。
+
+## 8. 0.2.6：原生设置面、投影式模型菜单、多 ACP 后端
+
+目标来自四条现场反馈：美化面板与原生选择器不兼容（团队协作关不掉、pstack 工作流
+不出现）；设置页四个标签不够科学，且沿用 Islands 观感；输入框的 GLM 额度环要去掉，
+改到工作区栏顶端；agy 不应该是唯一能接入的 ACP 后端。
+
+- [x] 设置面按功能分三栏：ACP 桥接 / 会话管理 / 界面美化，改用官方 `SegmentedTabs`、
+      `Switch`、`Button`、`SettingsForm`、`SettingsValueField` 与 `--dsw-alias-*` 令牌。
+- [x] 模型菜单投影原生子槽位：`conversation.input.model.options` 与 `.pane` 的其它插件注册
+      以原生 owner 控件（`locked`/`dismiss`/`reportFailure`/`openPane`）渲染，agent-team 的
+      开关与二次确认、pstack 的 Poteto 行因此回到美化面板；子槽位不能重复声明，走投影而非接管。
+- [x] 厂商栏改图标：`VendorLogo` 用品牌色 + 几何标记，DeepSeek 复用 primitives 的 fish 路径。
+- [x] 额度卡迁移：输入框圆环删除，`shell.overlay` + portal 到 `[data-sidebar-workspace-header]`
+      父节点首个子元素；`acp-bridge:sidebar-quota` = `off` 关闭。
+- [x] 多后端：`src/agents.ts` 增加 `detectAcpCapableAgents()`，`src/drivers/generic.ts` 用候选的
+      argv 造 driver；Host 为每个探测到的后端注册 `<id>-acp` provider，共用 adapter 与信号量。
+      `additionalAcpAgents` 空 = 全部自动挂载，填 id 列表 = 只挂这些。
+- [x] 验证 unit：`pnpm test` 43/43（新增 generic driver 3 条；UI 断言改为投影后没有
+      `TEAM_TOGGLE` 全局、`shell.overlay` 注册 id 为 `acp-bridge-sidebar-quota`）。
+- [x] 验证 ACP 握手（实测）：`codex-acp` 2.13.0 对 `initialize` 返回 protocolVersion 1、
+      loadSession、image、mcp acp/http，argv 为空即 stdio 服务；`detectAcpCapableAgents()`
+      在本机返回 agy（`acp --stdio`）与 codex（`codex-acp`，空 argv）。
+- [ ] 验证 live（operator 重启 Host + Cmd+R）：三栏设置、图标栏与原生选项行、侧栏额度卡、
+      以及模型选择器里出现 `Codex (ACP)` provider。
+
+本节推翻第 6 节「不做 ACP 协议层多后端」的边界：接入新后端不再需要写 driver，只要它
+按 ACP 说话并出现在 PATH 上。
