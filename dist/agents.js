@@ -38,7 +38,7 @@ export const CANDIDATES = [
         name: 'Codex CLI',
         binaries: ['codex-acp', 'codex'],
         native: ['codex-acp'],
-        note: '原版 codex 不是 ACP 服务端；接入 ACP 需要 codex-acp 适配器。',
+        note: '原版 codex 不是 ACP 服务端；本插件挂载的是 @agentclientprotocol/codex-acp 适配器。',
     },
     {
         id: 'opencode',
