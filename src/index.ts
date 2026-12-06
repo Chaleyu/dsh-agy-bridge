@@ -190,18 +190,21 @@ export function apply(ctx: Context, config: RawPluginConfig = {}): void {
     extraHandles.push(ctx.llm.registerAdapter([providerId], extra));
   };
 
+  const mountedBackends: string[] = [agyDriver.id + '-acp'];
   for (const detected of detectAcpCapableAgents()) {
     if (detected.id === agyDriver.id) continue;
     if (disabledBackends) continue;
     if (!autoMount && !wantedAgents.has(detected.id)) continue;
     try {
       registerExtraBackend(detected);
+      mountedBackends.push(detected.id + '-acp');
     } catch (error) {
       ctx.logger?.warn?.(
         'dsh-acp-bridge: skipped ACP backend ' + detected.id + ': ' + String(error),
       );
     }
   }
+  ctx.logger?.info?.('dsh-acp-bridge: ACP provider routes: ' + mountedBackends.join(', '));
   // -------------------------------------------------------------------------
   // Tool layer: every entry point funnels back into the shared pool.
   // -------------------------------------------------------------------------
