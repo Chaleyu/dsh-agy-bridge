@@ -62,8 +62,8 @@ const EXTRA_DIRS = [
     join(homedir(), '.npm-global', 'bin'),
     join(homedir(), '.bun', 'bin'),
 ];
-const VERSION_TIMEOUT_MS = 4000;
-const CACHE_TTL_MS = 30_000;
+const VERSION_TIMEOUT_MS = 1500;
+const CACHE_TTL_MS = 300_000;
 const MAX_TEXT = 120;
 function pathDirs() {
     const fromEnv = String(process.env.PATH ?? '')

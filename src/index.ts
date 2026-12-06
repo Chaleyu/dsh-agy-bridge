@@ -122,9 +122,12 @@ export function apply(ctx: Context, config: RawPluginConfig = {}): void {
   const extraHandles: AdapterRegistrationHandle[] = [];
   const extraDirectories: Array<{ replace(entries: LlmConfigurableProvider[]): void }> = [];
   const wantedAgents = new Set(initial.additionalAcpAgents);
-  for (const detected of detectAcpCapableAgents()) {
-    if (detected.id === agyDriver.id) continue;
-    if (wantedAgents.size > 0 && !wantedAgents.has(detected.id)) continue;
+  type DetectedAgent = ReturnType<typeof detectAcpCapableAgents>[number];
+
+  // One backend per explicitly requested id. Mounting is guarded: a backend
+  // that cannot start must fail on its own provider route, never during boot
+  // or inside the model directory.
+  const registerExtraBackend = (detected: DetectedAgent): void => {
     const providerId = detected.id + '-acp';
     const providerName = detected.name + ' (ACP)';
     const driver = createGenericAcpDriver({
@@ -132,7 +135,7 @@ export function apply(ctx: Context, config: RawPluginConfig = {}): void {
       displayName: detected.name,
       binaryPath: detected.path,
       argv: detected.acpArgv,
-      pluginVersion: '0.2.6',
+      pluginVersion: '0.2.7',
     });
     const extraConfig = (): ResolvedBridgeConfig => ({
       ...settings(),
@@ -164,8 +167,19 @@ export function apply(ctx: Context, config: RawPluginConfig = {}): void {
     extraDirectories.push(directory);
     extraAdapters.push(extra);
     extraHandles.push(ctx.llm.registerAdapter([providerId], extra));
-  }
+  };
 
+  for (const detected of detectAcpCapableAgents()) {
+    if (detected.id === agyDriver.id) continue;
+    if (!wantedAgents.has(detected.id)) continue;
+    try {
+      registerExtraBackend(detected);
+    } catch (error) {
+      ctx.logger?.warn?.(
+        'dsh-acp-bridge: skipped ACP backend ' + detected.id + ': ' + String(error),
+      );
+    }
+  }
   // -------------------------------------------------------------------------
   // Tool layer: every entry point funnels back into the shared pool.
   // -------------------------------------------------------------------------

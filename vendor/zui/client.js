@@ -2911,7 +2911,9 @@
             return undefined;
           }
           let anchor = null;
-          const attach = () => {
+          let timer = 0;
+          let observer = null;
+          const evaluate = () => {
             const header = document.querySelector('[data-sidebar-workspace-header]');
             const target = header ? header.parentElement : null;
             if (!anchor) {
@@ -2926,17 +2928,29 @@
             if (target.firstElementChild !== anchor) target.insertBefore(anchor, target.firstElementChild);
             setHost(anchor);
           };
-          attach();
-          const timer = window.setInterval(attach, 800);
+          // Re-attach on layout changes only. A permanent poll kept the renderer
+          // busy while the workspace list streamed in.
+          const schedule = () => {
+            if (timer) return;
+            timer = window.setTimeout(() => {
+              timer = 0;
+              evaluate();
+            }, 300);
+          };
+          evaluate();
+          if (typeof window.MutationObserver === 'function') {
+            observer = new window.MutationObserver(schedule);
+            observer.observe(document.body, { childList: true, subtree: true });
+          }
           return () => {
-            window.clearInterval(timer);
+            if (timer) window.clearTimeout(timer);
+            if (observer) observer.disconnect();
             if (anchor) anchor.remove();
             setHost(null);
           };
         }, [enabled]);
         return host;
       }
-
       function SidebarQuota({ t, lang }) {
         const [on, setOn] = useState(quotaPrefOn);
         useEffect(() => {

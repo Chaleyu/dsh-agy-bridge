@@ -15,9 +15,10 @@ export declare const BRIDGE_EFFORT_SLUGS: readonly ["low", "medium", "high", "xh
 export declare const Config: z<Schemastery.ObjectS<NoInfer<{
     providerId: z<string, string, "defined">;
     /**
-     * Extra ACP backends to mount next to agy. Empty means every ACP-capable
-     * binary detected on PATH (`agy`, `codex-acp`, `opencode`, `claude-code-acp`, …).
-     * Each mounted backend registers its own provider route `<id>-acp`.
+     * Extra ACP backends to mount next to agy, by discovery id (codex,
+     * opencode, claude, …). Each mounted backend registers its own provider
+     * route <id>-acp. Empty keeps agy as the only mounted backend: mounting a
+     * second ACP agent spawns another CLI and pulls another catalog during boot.
      */
     additionalAcpAgents: z<string[], string[], "defined">;
     providerName: z<string, string, "volatile-defined">;
@@ -53,9 +54,10 @@ export declare const Config: z<Schemastery.ObjectS<NoInfer<{
 }>>, Schemastery.ObjectT<NoInfer<{
     providerId: z<string, string, "defined">;
     /**
-     * Extra ACP backends to mount next to agy. Empty means every ACP-capable
-     * binary detected on PATH (`agy`, `codex-acp`, `opencode`, `claude-code-acp`, …).
-     * Each mounted backend registers its own provider route `<id>-acp`.
+     * Extra ACP backends to mount next to agy, by discovery id (codex,
+     * opencode, claude, …). Each mounted backend registers its own provider
+     * route <id>-acp. Empty keeps agy as the only mounted backend: mounting a
+     * second ACP agent spawns another CLI and pulls another catalog during boot.
      */
     additionalAcpAgents: z<string[], string[], "defined">;
     providerName: z<string, string, "volatile-defined">;

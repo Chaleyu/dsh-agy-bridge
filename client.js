@@ -7936,7 +7936,9 @@ return module.exports; } });
             return undefined;
           }
           let anchor = null;
-          const attach = () => {
+          let timer = 0;
+          let observer = null;
+          const evaluate = () => {
             const header = document.querySelector('[data-sidebar-workspace-header]');
             const target = header ? header.parentElement : null;
             if (!anchor) {
@@ -7951,17 +7953,29 @@ return module.exports; } });
             if (target.firstElementChild !== anchor) target.insertBefore(anchor, target.firstElementChild);
             setHost(anchor);
           };
-          attach();
-          const timer = window.setInterval(attach, 800);
+          // Re-attach on layout changes only. A permanent poll kept the renderer
+          // busy while the workspace list streamed in.
+          const schedule = () => {
+            if (timer) return;
+            timer = window.setTimeout(() => {
+              timer = 0;
+              evaluate();
+            }, 300);
+          };
+          evaluate();
+          if (typeof window.MutationObserver === 'function') {
+            observer = new window.MutationObserver(schedule);
+            observer.observe(document.body, { childList: true, subtree: true });
+          }
           return () => {
-            window.clearInterval(timer);
+            if (timer) window.clearTimeout(timer);
+            if (observer) observer.disconnect();
             if (anchor) anchor.remove();
             setHost(null);
           };
         }, [enabled]);
         return host;
       }
-
       function SidebarQuota({ t, lang }) {
         const [on, setOn] = useState(quotaPrefOn);
         useEffect(() => {
@@ -16409,7 +16423,7 @@ var COPY = {
     overridden: "\u5DF2\u8986\u76D6",
     invalidNumber: "\u8BF7\u8F93\u5165\u6570\u5B57\uFF0C\u7559\u7A7A\u8868\u793A\u4F7F\u7528\u9ED8\u8BA4\u503C\u3002",
     agentsTitle: "\u672C\u5730 ACP Agent",
-    agentsHint: "\u626B\u63CF PATH \u4E0E\u5E38\u89C1\u5B89\u88C5\u76EE\u5F55\uFF0C\u5217\u51FA\u53EF\u63A5\u5165 DSH \u7684 ACP agent\u3002\u53EA\u505A\u7248\u672C\u63A2\u6D4B\uFF0C\u4E0D\u53D1\u8D77 ACP \u4F1A\u8BDD\u3002",
+    agentsHint: "\u626B\u63CF PATH \u4E0E\u5E38\u89C1\u5B89\u88C5\u76EE\u5F55\uFF0C\u5217\u51FA\u53EF\u63A5\u5165 DSH \u7684 ACP agent\u3002\u53EA\u505A\u7248\u672C\u63A2\u6D4B\uFF0C\u4E0D\u53D1\u8D77 ACP \u4F1A\u8BDD\u3002\u9ED8\u8BA4\u53EA\u6302\u8F7D agy\uFF1B\u5176\u4F59\u540E\u7AEF\u9700\u5728 additionalAcpAgents \u91CC\u586B id \u5E76\u91CD\u542F\uFF0C\u907F\u514D\u5F00\u673A\u65F6\u591A\u62C9\u4E00\u4E2A CLI\u3002",
     agentsRefresh: "\u91CD\u65B0\u626B\u63CF",
     agentsEmpty: "\u6CA1\u6709\u53D1\u73B0\u53EF\u7528\u7684 agent\u3002",
     agentsError: "\u626B\u63CF\u5931\u8D25",

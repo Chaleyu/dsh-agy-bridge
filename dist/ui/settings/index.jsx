@@ -72,7 +72,7 @@ const COPY = {
     overridden: '已覆盖',
     invalidNumber: '请输入数字，留空表示使用默认值。',
     agentsTitle: '本地 ACP Agent',
-    agentsHint: '扫描 PATH 与常见安装目录，列出可接入 DSH 的 ACP agent。只做版本探测，不发起 ACP 会话。',
+    agentsHint: '扫描 PATH 与常见安装目录，列出可接入 DSH 的 ACP agent。只做版本探测，不发起 ACP 会话。默认只挂载 agy；其余后端需在 additionalAcpAgents 里填 id 并重启，避免开机时多拉一个 CLI。',
     agentsRefresh: '重新扫描',
     agentsEmpty: '没有发现可用的 agent。',
     agentsError: '扫描失败',
