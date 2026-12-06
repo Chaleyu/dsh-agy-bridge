@@ -63,7 +63,7 @@ function reactStub() {
   };
 }
 
-export async function mountClientBundle(file) {
+export async function mountClientBundle(file, options = {}) {
   const code = await (await import('node:fs/promises')).readFile(file, 'utf8');
 
   const document = {
@@ -79,7 +79,8 @@ export async function mountClientBundle(file) {
   };
   document.activeElement = document.body;
 
-  const store = new Map();
+  const store = new Map(Object.entries(options.storage ?? {}));
+  const listeners = new Map();
   const window = {
     document,
     localStorage: {
@@ -98,7 +99,20 @@ export async function mountClientBundle(file) {
     location: { href: 'http://localhost/', origin: 'http://localhost', pathname: '/', search: '', hash: '' },
     performance: { now: () => Date.now() },
     devicePixelRatio: 1, innerWidth: 1440, innerHeight: 900,
-    addEventListener() {}, removeEventListener() {}, dispatchEvent: () => true,
+    addEventListener: (type, fn) => {
+      const bucket = listeners.get(type) ?? [];
+      bucket.push(fn);
+      listeners.set(type, bucket);
+    },
+    removeEventListener: (type, fn) => {
+      const bucket = listeners.get(type) ?? [];
+      const at = bucket.indexOf(fn);
+      if (at >= 0) bucket.splice(at, 1);
+    },
+    dispatchEvent: (event) => {
+      for (const fn of (listeners.get(event.type) ?? []).slice()) fn(event);
+      return true;
+    },
   };
 
   const loads = [];
@@ -157,6 +171,7 @@ export async function mountClientBundle(file) {
   };
 
   const registered = [];
+  let activeOwned = null;
   const failures = [];
   const configNamespaces = [];
   const teamCalls = [];
@@ -167,14 +182,32 @@ export async function mountClientBundle(file) {
   const ctx = {
     slots: {
       inject: (slot, setup) => {
+        const owned = [];
+        const register = (entry) => {
+          const record = { slot, name: entry?.name ?? null, id: entry?.id ?? null, key: entry?.key ?? null, live: true, disposed: false };
+          registered.push(record);
+          owned.push(record);
+          return () => { record.disposed = true; record.live = false; };
+        };
+        activeOwned = owned;
         try {
-          setup((entry) => registered.push({ slot, name: entry?.name ?? null, id: entry?.id ?? null, key: entry?.key ?? null }));
+          setup(register);
         } catch (error) {
           failures.push(slot + ': ' + error.message);
+        } finally {
+          activeOwned = null;
         }
+        // Mirrors the loader: the inject callback's disposer withdraws every
+        // registration it made.
+        return () => { for (const record of owned) { record.disposed = true; record.live = false; } };
       },
       register: (entry) => {
-        registered.push({ slot: 'direct', name: entry?.name ?? null, id: entry?.id ?? null, key: entry?.key ?? null });
+        const record = { slot: 'direct', name: entry?.name ?? null, id: entry?.id ?? null, key: entry?.key ?? null, live: true, disposed: false };
+        registered.push(record);
+        // A register made while an inject callback runs belongs to that
+        // callback's disposer, exactly like the real loader.
+        if (activeOwned) activeOwned.push(record);
+        return () => { record.disposed = true; record.live = false; };
       },
     },
     locale: { register: () => () => {}, bind: () => (key) => key, current: 'zh', get: () => 'zh', subscribe: () => () => {} },

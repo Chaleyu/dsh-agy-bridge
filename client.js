@@ -9122,8 +9122,21 @@ return module.exports; } });
           // （同一份会话目录状态）；缺席的宿主上只是没有这一项，插件其余部分照常。
           ctx.inject(['modelDirectories'], (scope) => {
             const models = scope.modelDirectories;
-            try {
-              return ctx.slots.inject('conversation.input.model', () =>
+            // Model-picker preference: the merged settings page flips this key and
+            // fires the event; the seat yields to the host picker while it is 'native'.
+            const PICKER_PREF = 'acp-bridge:model-picker';
+            const nativePicker = () => {
+              try {
+                return window.localStorage.getItem(PICKER_PREF) === 'native';
+              } catch {
+                return false;
+              }
+            };
+            let dispose = null;
+            const install = () => {
+              if (dispose !== null) return;
+              try {
+              dispose = ctx.slots.inject('conversation.input.model', () =>
                 ctx.slots.register(
                   {
                     name: 'conversation.input.model',
@@ -9161,10 +9174,29 @@ return module.exports; } });
                   (props) => h(ModelSeat, { ...props, lang: currentLang() }),
                 ),
               );
-            } catch (error) {
-              console.error('[' + PLUGIN_ID + '] model seat registration failed', error);
-              return undefined;
-            }
+              } catch (error) {
+                console.error('[' + PLUGIN_ID + '] model seat registration failed', error);
+              }
+            };
+            const uninstall = () => {
+              if (dispose === null) return;
+              try {
+                dispose();
+              } catch (error) {
+                console.error('[' + PLUGIN_ID + '] model seat teardown failed', error);
+              }
+              dispose = null;
+            };
+            const sync = () => {
+              if (nativePicker()) uninstall();
+              else install();
+            };
+            window.addEventListener('acp-bridge:model-picker', sync);
+            sync();
+            return () => {
+              window.removeEventListener('acp-bridge:model-picker', sync);
+              uninstall();
+            };
           });
         },
       };
@@ -15930,6 +15962,23 @@ function createYieldGuard(deps) {
         };
         skinRegistrar = () => registerSkinChrome(ctx);
 
+        // ACP Bridge: the merged settings page drives the skin through this
+        // facade, so the panel never reaches into the skin's storage keys.
+        if (typeof window !== 'undefined') {
+          window.__DSH_ACP_BRIDGE_SKIN__ = {
+            getEnabled: readStored,
+            setEnabled,
+            subscribe,
+            getSmoothCaret: readSmoothCaretSetting,
+            setSmoothCaret,
+            getAccent: readAccent,
+            setAccent: (color) => {
+              storeAccent(color);
+              applyAccent(color);
+            },
+          };
+        }
+
         // ACP Bridge: the page is a tab inside the merged settings section, not a
         // section of its own. The outer bundle collects it here.
         if (typeof window.__DSH_ACP_BRIDGE_UI__ !== 'undefined') {
@@ -16029,6 +16078,8 @@ var inject = ["slots", "configForms"];
 var SECTION_ID = "acp-bridge";
 var CONFIG_NS = "acp-bridge";
 var AGENTS_ROUTE = "/api/dsh-acp-bridge/agents";
+var PICKER_PREF = "acp-bridge:model-picker";
+var PICKER_EVENT = "acp-bridge:model-picker";
 var h = import_react.default.createElement;
 var TEXT_FIELDS = [
   ["providerId", "Provider \u8DEF\u7531 ID", "\u6CE8\u518C\u5230 DSH \u7684 provider \u8DEF\u7531 ID\uFF0C\u9ED8\u8BA4 agy-acp\u3002"],
@@ -16048,14 +16099,13 @@ var NUMBER_FIELDS = [
   ["maxContextWindow", "\u4E0A\u4E0B\u6587\u7A97\u53E3\u4E0A\u9650", "\u5BF9\u5916\u58F0\u660E\u7684\u4E0A\u4E0B\u6587\u957F\u5EA6\uFF0C\u907F\u514D agy \u9759\u9ED8\u622A\u65AD\u3002"]
 ];
 var ALL_FIELDS = [...TEXT_FIELDS.map(([key]) => key), ...NUMBER_FIELDS.map(([key]) => key)];
+var ACCENT_SWATCHES = ["", "#4176e6", "#7c5cff", "#2bb673", "#f59e0b", "#e2557f", "#ef4444"];
 var COPY = {
   zh: {
     label: "ACP Bridge",
-    title: "ACP Bridge",
-    description: "ACP \u6865\u3001\u4F1A\u8BDD\u7BA1\u7406\u4E0E Islands \u754C\u9762\u7684\u7EDF\u4E00\u8BBE\u7F6E\u5165\u53E3\u3002",
     tabConfig: "\u6865\u63A5\u914D\u7F6E",
     tabSessions: "\u4F1A\u8BDD\u7BA1\u7406",
-    tabIslands: "\u754C\u9762",
+    tabAppearance: "\u754C\u9762",
     tabAgents: "\u672C\u5730 Agent",
     unavailable: "\u5F53\u524D\u90E8\u7F72\u6CA1\u6709\u63D0\u4F9B\u8BE5\u914D\u7F6E\u547D\u540D\u7A7A\u95F4\u3002",
     readOnly: "\u8BE5\u90E8\u7F72\u7684\u8BBE\u7F6E\u4E3A\u53EA\u8BFB\u3002",
@@ -16066,6 +16116,18 @@ var COPY = {
     reset: "\u6062\u590D\u9ED8\u8BA4",
     overridden: "\u5DF2\u8986\u76D6",
     invalidNumber: "\u8BF7\u8F93\u5165\u6570\u5B57\uFF0C\u7559\u7A7A\u8868\u793A\u4F7F\u7528\u9ED8\u8BA4\u503C\u3002",
+    appearanceTitle: "\u5916\u89C2",
+    skinToggle: "\u542F\u7528\u754C\u9762\u7F8E\u5316",
+    skinHint: "\u5173\u95ED\u540E\u7ACB\u5373\u6062\u590D DSH \u9ED8\u8BA4\u5916\u89C2\uFF0C\u8BBE\u7F6E\u4F1A\u4FDD\u7559\u3002",
+    accentTitle: "\u5F3A\u8C03\u8272",
+    accentHint: "\u7528\u4E8E\u9009\u4E2D\u72B6\u6001\u3001\u6ED1\u5757\u4E0E\u53D1\u9001\u6309\u94AE\u3002",
+    accentDefault: "\u8DDF\u968F\u4E3B\u9898",
+    pickerTitle: "\u6A21\u578B\u9009\u62E9\u5668",
+    pickerToggle: "\u4F7F\u7528\u7F8E\u5316\u9762\u677F",
+    pickerHint: "\u5173\u95ED\u540E\u6539\u7528 DSH \u539F\u751F\u7684\u6A21\u578B\u9009\u62E9\u5668\u3002",
+    caretTitle: "\u5E73\u6ED1\u8F93\u5165\u5149\u6807",
+    caretHint: "\u5149\u6807\u968F\u6587\u5B57\u5E73\u6ED1\u6ED1\u52A8\uFF0C\u989C\u8272\u8DDF\u968F\u5F3A\u8C03\u8272\u3002",
+    skinUnavailable: "\u754C\u9762\u6A21\u5757\u6CA1\u6709\u52A0\u8F7D\uFF0C\u5916\u89C2\u8BBE\u7F6E\u6682\u65F6\u4E0D\u53EF\u7528\u3002",
     agentsTitle: "\u672C\u5730 ACP Agent",
     agentsHint: "\u626B\u63CF PATH \u4E0E\u5E38\u89C1\u5B89\u88C5\u76EE\u5F55\uFF0C\u5217\u51FA\u53EF\u63A5\u5165 DSH \u7684 ACP agent\u3002\u53EA\u505A\u7248\u672C\u63A2\u6D4B\uFF0C\u4E0D\u53D1\u8D77 ACP \u4F1A\u8BDD\u3002",
     agentsRefresh: "\u91CD\u65B0\u626B\u63CF",
@@ -16078,11 +16140,9 @@ var COPY = {
   },
   en: {
     label: "ACP Bridge",
-    title: "ACP Bridge",
-    description: "One place for the ACP bridge, session management and the Islands skin.",
     tabConfig: "Bridge",
     tabSessions: "Sessions",
-    tabIslands: "Interface",
+    tabAppearance: "Interface",
     tabAgents: "Local agents",
     unavailable: "This deployment does not serve that configuration namespace.",
     readOnly: "Settings are read-only on this deployment.",
@@ -16093,6 +16153,18 @@ var COPY = {
     reset: "Reset to default",
     overridden: "Overridden",
     invalidNumber: "Enter a number, or leave it empty for the default.",
+    appearanceTitle: "Appearance",
+    skinToggle: "Enable the skin",
+    skinHint: "Turning it off restores the stock DSH look immediately and keeps these settings.",
+    accentTitle: "Accent",
+    accentHint: "Used by selection states, sliders and the send button.",
+    accentDefault: "Follow theme",
+    pickerTitle: "Model picker",
+    pickerToggle: "Use the enhanced panel",
+    pickerHint: "Turn it off to use the stock DSH model picker.",
+    caretTitle: "Smooth caret",
+    caretHint: "The caret glides with the text and follows the accent colour.",
+    skinUnavailable: "The appearance module is not loaded, so these settings are unavailable.",
     agentsTitle: "Local ACP agents",
     agentsHint: "Scans PATH and common install directories for agents that can join DSH over ACP. Version probe only; no ACP session is started.",
     agentsRefresh: "Rescan",
@@ -16192,26 +16264,136 @@ function ConfigPanel(props) {
     readOnly: t.readOnly,
     unavailable: t.unavailable
   };
+  return h(P.SettingsForm, { labels, state, onSave: props.save, onDiscard: props.discard }, children);
+}
+function readPickerPreference() {
+  try {
+    return window.localStorage.getItem(PICKER_PREF) === "native" ? "native" : "panel";
+  } catch {
+    return "panel";
+  }
+}
+function writePickerPreference(value) {
+  try {
+    window.localStorage.setItem(PICKER_PREF, value);
+  } catch {
+  }
+  try {
+    window.dispatchEvent(new CustomEvent(PICKER_EVENT));
+  } catch {
+  }
+}
+function skinFacade() {
+  return typeof window === "undefined" ? void 0 : window.__DSH_ACP_BRIDGE_SKIN__;
+}
+function readSkin(skin) {
+  if (!skin) return null;
+  try {
+    return {
+      enabled: skin.getEnabled() === true,
+      smoothCaret: skin.getSmoothCaret() === true,
+      accent: skin.getAccent() || ""
+    };
+  } catch {
+    return null;
+  }
+}
+function SwitchRow(props) {
+  const { title, hint, checked, disabled, onChange } = props;
+  const control = typeof P.Switch === "function" ? h(P.Switch, { checked, disabled, label: title, onChange }) : h("button", {
+    type: "button",
+    role: "switch",
+    "aria-checked": checked,
+    "aria-label": title,
+    disabled,
+    className: "acpb-toggle" + (checked ? " is-on" : ""),
+    onClick: () => onChange(!checked)
+  });
   return h(
-    P.SettingsForm,
-    {
-      labels,
-      state,
-      onSave: props.save,
-      onDiscard: props.discard
-    },
-    children
+    "div",
+    { className: "acpb-pref" },
+    h(
+      "div",
+      { className: "acpb-prefText" },
+      h("div", { className: "acpb-prefTitle" }, title),
+      h("div", { className: "acpb-prefHint" }, hint)
+    ),
+    control
   );
 }
-function AgentsPanel(props) {
-  const { t } = props;
+function AppearancePanel() {
+  const t = pickCopy();
+  const skin = (0, import_react.useMemo)(skinFacade, []);
+  const [state, setState] = (0, import_react.useState)(() => readSkin(skin));
+  const [picker, setPicker] = (0, import_react.useState)(readPickerPreference);
+  (0, import_react.useEffect)(() => {
+    if (!skin || typeof skin.subscribe !== "function") return void 0;
+    return skin.subscribe(() => setState(readSkin(skin)));
+  }, [skin]);
+  if (!skin || !state) {
+    return h("p", { className: "acpb-note" }, t.skinUnavailable);
+  }
+  return h(
+    "div",
+    { className: "acpb-panel" },
+    h(SwitchRow, {
+      title: t.skinToggle,
+      hint: t.skinHint,
+      checked: state.enabled,
+      onChange: (next) => skin.setEnabled(next)
+    }),
+    h(
+      "div",
+      { className: "acpb-pref" },
+      h(
+        "div",
+        { className: "acpb-prefText" },
+        h("div", { className: "acpb-prefTitle" }, t.accentTitle),
+        h("div", { className: "acpb-prefHint" }, t.accentHint)
+      ),
+      h(
+        "div",
+        { className: "acpb-swatches" },
+        ACCENT_SWATCHES.map(
+          (color) => h("button", {
+            key: color || "default",
+            type: "button",
+            className: "acpb-swatch" + (color === "" ? " is-default" : "") + ((state.accent || "") === color ? " is-selected" : ""),
+            style: color === "" ? void 0 : { background: color },
+            "aria-label": color === "" ? t.accentDefault : color,
+            title: color === "" ? t.accentDefault : color,
+            onClick: () => skin.setAccent(color === "" ? null : color)
+          })
+        )
+      )
+    ),
+    h(SwitchRow, {
+      title: t.pickerToggle,
+      hint: t.pickerHint,
+      checked: picker !== "native",
+      onChange: (next) => {
+        const value = next ? "panel" : "native";
+        setPicker(value);
+        writePickerPreference(value);
+      }
+    }),
+    h(SwitchRow, {
+      title: t.caretTitle,
+      hint: t.caretHint,
+      checked: state.smoothCaret,
+      onChange: (next) => skin.setSmoothCaret(next)
+    })
+  );
+}
+function AgentsPanel() {
+  const t = pickCopy();
   const [state, setState] = (0, import_react.useState)({ loading: true, agents: [], error: null });
   const load = (0, import_react.useCallback)(() => {
     setState((prev) => ({ ...prev, loading: true, error: null }));
     fetch(AGENTS_ROUTE, { headers: { accept: "application/json" } }).then((res) => res.json()).then((data) => {
-      const agents = Array.isArray(data?.agents) ? data.agents : [];
+      const agents = Array.isArray(data && data.agents) ? data.agents : [];
       setState({ loading: false, agents, error: null });
-    }).catch((error) => setState({ loading: false, agents: [], error: String(error?.message || error) }));
+    }).catch((error) => setState({ loading: false, agents: [], error: String(error && error.message || error) }));
   }, []);
   (0, import_react.useEffect)(() => {
     load();
@@ -16237,7 +16419,12 @@ function AgentsPanel(props) {
     h(
       "div",
       { className: "acpb-agentsHead" },
-      h("div", null, h("div", { className: "acpb-cardTitle" }, t.agentsTitle), h("p", { className: "acpb-note" }, t.agentsHint)),
+      h(
+        "div",
+        null,
+        h("div", { className: "acpb-cardTitle" }, t.agentsTitle),
+        h("p", { className: "acpb-note" }, t.agentsHint)
+      ),
       h("button", { type: "button", className: "acpb-btn", onClick: load, disabled: state.loading }, t.agentsRefresh)
     ),
     state.loading ? h("p", { className: "acpb-note" }, t.loading) : null,
@@ -16249,29 +16436,25 @@ function AgentsPanel(props) {
 function AcpSettingsPage(props) {
   const t = pickCopy();
   const [tab, setTab] = (0, import_react.useState)("config");
-  const entries = (0, import_react.useMemo)(() => typeof window !== "undefined" && Array.isArray(window.__DSH_ACP_BRIDGE_UI__) ? window.__DSH_ACP_BRIDGE_UI__.slice() : [], []);
+  const entries = (0, import_react.useMemo)(
+    () => typeof window !== "undefined" && Array.isArray(window.__DSH_ACP_BRIDGE_UI__) ? window.__DSH_ACP_BRIDGE_UI__.slice() : [],
+    []
+  );
   const sessionEntry = entries.find((entry) => entry.id === "session-manager");
-  const islandsEntry = entries.find((entry) => entry.id === "islands-ui");
   const tabs = [
     { id: "config", label: t.tabConfig },
     sessionEntry ? { id: "sessions", label: t.tabSessions } : null,
-    islandsEntry ? { id: "islands", label: t.tabIslands } : null,
+    { id: "appearance", label: t.tabAppearance },
     { id: "agents", label: t.tabAgents }
   ].filter(Boolean);
   let body = null;
   if (tab === "config") body = h(ConfigPanel, { ...props, t });
-  else if (tab === "agents") body = h(AgentsPanel, { t });
+  else if (tab === "agents") body = h(AgentsPanel, null);
+  else if (tab === "appearance") body = h(AppearancePanel, null);
   else if (tab === "sessions" && sessionEntry) body = h(sessionEntry.Component, { id: "session-manager", close: props.close });
-  else if (tab === "islands" && islandsEntry) body = h(islandsEntry.Component, { id: "islands-ui", close: props.close });
   return h(
     "div",
     { className: "acpb-root" },
-    h(
-      "header",
-      { className: "acpb-head" },
-      h("h2", { className: "acpb-title" }, t.title),
-      h("p", { className: "acpb-sub" }, t.description)
-    ),
     h(
       "div",
       { className: "acpb-tabs", role: "tablist" },
@@ -16293,34 +16476,50 @@ function AcpSettingsPage(props) {
     h("section", { className: "acpb-body", role: "tabpanel" }, body)
   );
 }
-var CSS = `
-.acpb-root{display:flex;flex-direction:column;gap:14px;max-width:860px;padding:4px 2px 28px;color:var(--dsw-alias-label-primary)}
-.acpb-head{display:flex;flex-direction:column;gap:4px}
-.acpb-title{margin:0;font-size:17px;font-weight:650;letter-spacing:-0.01em}
-.acpb-sub{margin:0;font-size:12px;line-height:1.55;color:var(--dsw-alias-label-tertiary)}
-.acpb-tabs{display:flex;gap:4px;flex-wrap:wrap;border-bottom:1px solid var(--dsw-alias-border-l2);padding-bottom:6px}
-.acpb-tab{appearance:none;border:0;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:13px;padding:5px 10px;border-radius:8px;cursor:pointer}
-.acpb-tab:hover{color:var(--dsw-alias-label-primary);background:var(--dsw-alias-interactive-bg-hover)}
-.acpb-tab.is-active{color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-layer-2);font-weight:600}
-.acpb-body{min-width:0}
-.acpb-note{margin:0;font-size:12px;line-height:1.55;color:var(--dsw-alias-label-tertiary)}
-.acpb-error{margin:0;font-size:12px;color:var(--dsw-alias-state-error-primary)}
-.acpb-agents{display:flex;flex-direction:column;gap:12px}
-.acpb-agentsHead{display:flex;align-items:flex-start;justify-content:space-between;gap:16px}
-.acpb-cardTitle{font-size:14px;font-weight:600;margin:0 0 4px}
-.acpb-btn{appearance:none;border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);border-radius:8px;padding:5px 12px;font:inherit;font-size:12px;cursor:pointer;flex:none}
-.acpb-btn:disabled{opacity:.55;cursor:default}
-.acpb-agentList{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
-.acpb-agent{border:1px solid var(--dsw-alias-border-l2);border-radius:10px;padding:10px 12px;background:var(--dsw-alias-bg-layer-1)}
-.acpb-agentHead{display:flex;align-items:center;justify-content:space-between;gap:10px}
-.acpb-agentName{font-size:13px;font-weight:620}
-.acpb-agentStatus{font-size:11px;padding:1px 8px;border-radius:999px;border:1px solid var(--dsw-alias-border-l2);color:var(--dsw-alias-label-secondary)}
-.acpb-agentStatus[data-status="ready"]{color:var(--dsw-alias-state-business-primary);border-color:color-mix(in srgb,var(--dsw-alias-state-business-primary) 45%,transparent)}
-.acpb-agentStatus[data-status="adapter"]{color:var(--dsw-alias-state-warn-primary);border-color:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 45%,transparent)}
-.acpb-agentMeta{margin-top:4px;font-size:12px;color:var(--dsw-alias-label-secondary)}
-.acpb-agentPath{margin-top:2px;font-size:11px;color:var(--dsw-alias-label-tertiary);word-break:break-all}
-.acpb-agentHint{margin-top:4px;font-size:11px;color:var(--dsw-alias-label-tertiary)}
-`;
+var CSS = [
+  ".acpb-root{display:flex;flex-direction:column;gap:2px;max-width:760px;padding:2px 2px 28px;color:var(--dsw-alias-label-primary)}",
+  ".acpb-tabs{display:flex;gap:20px;border-bottom:0.5px solid var(--dsw-alias-border-l2)}",
+  ".acpb-tab{appearance:none;border:0;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:13px;line-height:20px;padding:6px 0 8px;margin-bottom:-0.5px;border-bottom:1.5px solid transparent;cursor:pointer}",
+  ".acpb-tab:hover{color:var(--dsw-alias-label-primary)}",
+  ".acpb-tab.is-active{color:var(--dsw-alias-label-primary);font-weight:600;border-bottom-color:var(--dsw-alias-state-business-primary)}",
+  ".acpb-body{min-width:0;padding-top:4px}",
+  ".acpb-panel{display:flex;flex-direction:column}",
+  ".acpb-pref{display:flex;align-items:center;justify-content:space-between;gap:24px;padding:14px 0;border-bottom:0.5px solid var(--dsw-alias-border-l2)}",
+  ".acpb-pref:last-child{border-bottom:0}",
+  ".acpb-prefText{display:flex;flex-direction:column;gap:3px;min-width:0}",
+  ".acpb-prefTitle{font-size:14px;line-height:20px}",
+  ".acpb-prefHint{font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary)}",
+  ".acpb-swatches{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:8px}",
+  ".acpb-swatch{box-sizing:border-box;width:22px;height:22px;padding:0;border:1px solid var(--dsw-alias-border-l2);border-radius:50%;background-clip:padding-box;cursor:pointer}",
+  ".acpb-swatch.is-default{background:linear-gradient(135deg,#ffffff 0 47%,#c4c8ce 47% 53%,#1b1c1f 53% 100%)}",
+  ".acpb-swatch.is-selected{box-shadow:0 0 0 2px var(--dsw-alias-bg-base),0 0 0 3.5px var(--dsw-alias-label-primary)}",
+  ".acpb-toggle{position:relative;flex:none;width:36px;height:20px;padding:0;border:1px solid var(--dsw-alias-border-l2);border-radius:999px;background:var(--dsw-alias-bg-layer-3);cursor:pointer}",
+  ".acpb-toggle.is-on{background:var(--dsw-alias-state-business-primary);border-color:transparent}",
+  ".acpb-note{margin:0;font-size:12px;line-height:1.55;color:var(--dsw-alias-label-tertiary)}",
+  ".acpb-error{margin:0;font-size:12px;color:var(--dsw-alias-state-error-primary)}",
+  ".acpb-agents{display:flex;flex-direction:column;gap:12px;padding-top:8px}",
+  ".acpb-agentsHead{display:flex;align-items:flex-start;justify-content:space-between;gap:16px}",
+  ".acpb-cardTitle{font-size:14px;font-weight:600;margin:0 0 4px}",
+  ".acpb-btn{appearance:none;border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);border-radius:8px;padding:5px 12px;font:inherit;font-size:12px;cursor:pointer;flex:none}",
+  ".acpb-btn:disabled{opacity:.55;cursor:default}",
+  ".acpb-agentList{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}",
+  ".acpb-agent{border:0.5px solid var(--dsw-alias-border-l2);border-radius:10px;padding:10px 12px;background:var(--dsw-alias-bg-layer-1)}",
+  ".acpb-agentHead{display:flex;align-items:center;justify-content:space-between;gap:10px}",
+  ".acpb-agentName{font-size:13px;font-weight:620}",
+  ".acpb-agentStatus{font-size:11px;padding:1px 8px;border-radius:999px;border:1px solid var(--dsw-alias-border-l2);color:var(--dsw-alias-label-secondary)}",
+  '.acpb-agentStatus[data-status="ready"]{color:var(--dsw-alias-state-business-primary);border-color:color-mix(in srgb,var(--dsw-alias-state-business-primary) 45%,transparent)}',
+  '.acpb-agentStatus[data-status="adapter"]{color:var(--dsw-alias-state-warn-primary);border-color:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 45%,transparent)}',
+  ".acpb-agentMeta{margin-top:4px;font-size:12px;color:var(--dsw-alias-label-secondary)}",
+  ".acpb-agentPath{margin-top:2px;font-size:11px;color:var(--dsw-alias-label-tertiary);word-break:break-all}",
+  ".acpb-agentHint{margin-top:4px;font-size:11px;color:var(--dsw-alias-label-tertiary)}"
+].join("\n");
+function BridgeIcon({ size = 16 }) {
+  return h(
+    "svg",
+    { width: size, height: size, viewBox: "0 0 16 16", fill: "none", "aria-hidden": "true" },
+    h("path", { d: "M3 4.5h10M3 8h6.5M3 11.5h9", stroke: "currentColor", strokeWidth: 1.3, strokeLinecap: "round" })
+  );
+}
 function apply(ctx) {
   const t = pickCopy();
   const style = document.createElement("style");
@@ -16344,13 +16543,6 @@ function apply(ctx) {
     () => ctx.slots.register({ name: "settings.section.icon", id: SECTION_ID }, (props) => h(BridgeIcon, props))
   );
   return { controller };
-}
-function BridgeIcon({ size = 16 }) {
-  return h(
-    "svg",
-    { width: size, height: size, viewBox: "0 0 16 16", fill: "none", "aria-hidden": "true" },
-    h("path", { d: "M3 4.5h10M3 8h6.5M3 11.5h9", stroke: "currentColor", strokeWidth: 1.3, strokeLinecap: "round" })
-  );
 }
 
 return module.exports; } });
@@ -16376,7 +16568,10 @@ window.__ModuleLoader__.load({
         }
         // zui team row: DSH no longer passes onTeamToggle, so back it with the
         // same agentTeams remote the official team plugin calls.
-        ctx.inject(['remote'], (scope) => {
+        // remote.agentTeams is a nested service: injecting only 'remote' yields a
+        // scope whose .remote has no agentTeams property. Mirror the official team
+        // plugin's inject path so the seat can call the shipped setEnabled.
+        ctx.inject(['remote', 'remote.agentTeams'], (scope) => {
           const teams = scope.remote === undefined ? undefined : scope.remote.agentTeams;
           window.__DSH_ACP_BRIDGE_TEAM_TOGGLE__ = async (sessionId, enabled) => {
             if (!teams || typeof teams.setEnabled !== 'function') return 'agentTeams service unavailable';

@@ -129,7 +129,8 @@ dsh plugin --profile desktop add github:Chaleyu/dsh-acp-bridge
    - 输入框上方的状态胶囊出现，模型面板是 zui 的双栏面板，展开后能看到「启用智能体团队协作」；
    - `GET /api/dsh-zui/quota` 返回 JSON（未配置凭据时 `configured:false`）。
 
-设置命名空间沿用历史的 `agy-bridge`，重装后原有设置不丢；会话存储格式未变，旧归档数据直接可读。
+设置命名空间是 bundle patch 里的 loader entry id `acp-bridge`（profile 的配置本来就存在
+这个键下，所以重装不丢）；会话存储格式未变，旧归档数据直接可读。
 
 ### 版本控制与发布
 
@@ -238,12 +239,24 @@ DSH 的设置导航是扁平列表，没有分组 API，所以本包只注册一
 | --- | --- |
 | 桥接配置 | 本文件的 Schema，用官方 `SettingsForm` 渲染，保存即时生效 |
 | 会话管理 | 上游 sessions-manager 的归档/搜索面板 |
-| 界面 | Islands 皮肤：总开关、强调色、平滑光标、统一工作区图标 |
+| 界面 | 界面美化总开关、强调色、模型选择器是否用美化面板、平滑输入光标 |
 | 本地 Agent | 扫描 PATH 与常见安装目录，列出可接入 DSH 的 ACP agent（`GET /api/dsh-acp-bridge/agents`，支持 `?force=1`） |
 
-Islands 自带的模型选择器已退役：`conversation.input.model` 座位只留给 zui 的双栏面板，
+界面 tab 用官方 `Switch` 与主题令牌排版，和 DSH 原生设置节一致；vendor 里的两个上游
+皮肤只通过 `window.__DSH_ACP_BRIDGE_SKIN__` 暴露读写口，品牌词不再出现在界面文案里，
+只在源码注释和本文件保留。
+
+Islands 自带的模型选择器已退役：`conversation.input.model` 座位只留给双栏面板，
 因此「启用智能体团队协作」等原生选项随面板恢复。旧设置的「覆写模型选择器」开关
 不再显示，其 localStorage 键保留但不再生效。
+
+模型选择器偏好存于 `acp-bridge:model-picker`（`panel` | `native`）。切到 `native` 时
+座位卸载，composer 回到 DSH 原生选择器，并触发 `acp-bridge:model-picker` 事件让改动
+即时生效，不需要重载。
+
+面板里的「启用智能体团队协作」走 `remote.agentTeams.setEnabled`（官方 agent-team
+同一注入路径）；vendor 副本在该服务缺席时退回 `window.__DSH_ACP_BRIDGE_TEAM_TOGGLE__`，
+两者都没有才提示不可用。
 
 ## 模型与思考档位
 

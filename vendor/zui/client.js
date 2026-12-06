@@ -4097,8 +4097,21 @@
           // （同一份会话目录状态）；缺席的宿主上只是没有这一项，插件其余部分照常。
           ctx.inject(['modelDirectories'], (scope) => {
             const models = scope.modelDirectories;
-            try {
-              return ctx.slots.inject('conversation.input.model', () =>
+            // Model-picker preference: the merged settings page flips this key and
+            // fires the event; the seat yields to the host picker while it is 'native'.
+            const PICKER_PREF = 'acp-bridge:model-picker';
+            const nativePicker = () => {
+              try {
+                return window.localStorage.getItem(PICKER_PREF) === 'native';
+              } catch {
+                return false;
+              }
+            };
+            let dispose = null;
+            const install = () => {
+              if (dispose !== null) return;
+              try {
+              dispose = ctx.slots.inject('conversation.input.model', () =>
                 ctx.slots.register(
                   {
                     name: 'conversation.input.model',
@@ -4136,10 +4149,29 @@
                   (props) => h(ModelSeat, { ...props, lang: currentLang() }),
                 ),
               );
-            } catch (error) {
-              console.error('[' + PLUGIN_ID + '] model seat registration failed', error);
-              return undefined;
-            }
+              } catch (error) {
+                console.error('[' + PLUGIN_ID + '] model seat registration failed', error);
+              }
+            };
+            const uninstall = () => {
+              if (dispose === null) return;
+              try {
+                dispose();
+              } catch (error) {
+                console.error('[' + PLUGIN_ID + '] model seat teardown failed', error);
+              }
+              dispose = null;
+            };
+            const sync = () => {
+              if (nativePicker()) uninstall();
+              else install();
+            };
+            window.addEventListener('acp-bridge:model-picker', sync);
+            sync();
+            return () => {
+              window.removeEventListener('acp-bridge:model-picker', sync);
+              uninstall();
+            };
           });
         },
       };

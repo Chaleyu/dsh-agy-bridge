@@ -126,3 +126,25 @@ test('uiEnabled defaults on and the quota overrides stay optional', async () => 
   assert.equal(resolveBridgeConfig({ quotaMinIntervalSec: 90 }).quota.minIntervalSec, 90);
   assert.equal(resolveBridgeConfig({ quotaMinIntervalSec: 0 }).quota.minIntervalSec, undefined);
 });
+
+test('the native picker preference leaves the host model picker alone', async () => {
+  const bundle = await mountClientBundle(new URL('client.js', root), {
+    storage: { 'acp-bridge:model-picker': 'native' },
+  });
+  const live = bundle.registered.filter((entry) => entry.live);
+  assert.ok(!live.some((entry) => entry.name === 'conversation.input.model'), 'seat yields to the host picker');
+  assert.ok(live.some((entry) => entry.name === 'conversation.input.permission'), 'other seats stay mounted');
+  assert.equal(bundle.window.__DSH_ACP_BRIDGE_SKIN__?.getEnabled?.(), true);
+});
+
+test('flipping the picker preference withdraws and re-registers the seat', async () => {
+  const bundle = await mountClientBundle(new URL('client.js', root));
+  const liveSeats = () => bundle.registered.filter((entry) => entry.name === 'conversation.input.model' && entry.live);
+  assert.equal(liveSeats().length, 1);
+  bundle.window.localStorage.setItem('acp-bridge:model-picker', 'native');
+  bundle.window.dispatchEvent({ type: 'acp-bridge:model-picker' });
+  assert.equal(liveSeats().length, 0);
+  bundle.window.localStorage.setItem('acp-bridge:model-picker', 'panel');
+  bundle.window.dispatchEvent({ type: 'acp-bridge:model-picker' });
+  assert.equal(liveSeats().length, 1);
+});

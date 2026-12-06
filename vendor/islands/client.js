@@ -6743,6 +6743,23 @@ function createYieldGuard(deps) {
         };
         skinRegistrar = () => registerSkinChrome(ctx);
 
+        // ACP Bridge: the merged settings page drives the skin through this
+        // facade, so the panel never reaches into the skin's storage keys.
+        if (typeof window !== 'undefined') {
+          window.__DSH_ACP_BRIDGE_SKIN__ = {
+            getEnabled: readStored,
+            setEnabled,
+            subscribe,
+            getSmoothCaret: readSmoothCaretSetting,
+            setSmoothCaret,
+            getAccent: readAccent,
+            setAccent: (color) => {
+              storeAccent(color);
+              applyAccent(color);
+            },
+          };
+        }
+
         // ACP Bridge: the page is a tab inside the merged settings section, not a
         // section of its own. The outer bundle collects it here.
         if (typeof window.__DSH_ACP_BRIDGE_UI__ !== 'undefined') {
