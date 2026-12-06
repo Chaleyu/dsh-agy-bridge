@@ -23,22 +23,25 @@ export interface DetectedAgent {
   note: string | null;
 }
 
-interface Candidate {
+export interface Candidate {
   id: string;
   name: string;
   /** Binary names tried in order; the first one found wins. */
   binaries: string[];
   /** Binary names that speak ACP on their own. */
   native: string[];
+  /** argv that puts the native binary into ACP stdio mode (default none). */
+  acpArgv?: string[];
   note: string;
 }
 
-const CANDIDATES: Candidate[] = [
+export const CANDIDATES: Candidate[] = [
   {
     id: 'agy',
     name: 'Antigravity (agy)',
     binaries: ['agy'],
     native: ['agy'],
+    acpArgv: ['acp', '--stdio'],
     note: 'dsh-acp-bridge 自带的 ACP 底座。',
   },
   {
@@ -178,6 +181,40 @@ export interface AgentsMountContext {
   // Cordis injects the activation scope as a Context; the callback only reads
   // one optional service, so the parameter stays loose on purpose.
   inject(services: string[], callback: (scope: any) => unknown): unknown;
+}
+
+/**
+ * Resolve every candidate that can speak ACP right now, without spawning it.
+ * Used by the Host half to mount one provider route per detected backend, so a
+ * newly installed ACP agent only needs a restart, not a code change.
+ */
+export interface AcpCapableAgent {
+  id: string;
+  name: string;
+  binary: string;
+  path: string;
+  acpArgv: string[];
+}
+
+export function detectAcpCapableAgents(): AcpCapableAgent[] {
+  const found: AcpCapableAgent[] = [];
+  for (const candidate of CANDIDATES) {
+    if (candidate.native.length === 0) continue;
+    const name = candidate.binaries.find(
+      (binary) => candidate.native.includes(binary) && resolveBinary(binary) !== null,
+    );
+    if (!name) continue;
+    const path = resolveBinary(name);
+    if (!path) continue;
+    found.push({
+      id: candidate.id,
+      name: candidate.name,
+      binary: name,
+      path,
+      acpArgv: candidate.acpArgv ?? [],
+    });
+  }
+  return found;
 }
 
 const ROUTE_PATH = '/api/dsh-acp-bridge/agents';

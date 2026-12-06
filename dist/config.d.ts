@@ -14,6 +14,12 @@ export declare const MAX_POOL_SIZE = 8;
 export declare const BRIDGE_EFFORT_SLUGS: readonly ["low", "medium", "high", "xhigh"];
 export declare const Config: z<Schemastery.ObjectS<NoInfer<{
     providerId: z<string, string, "defined">;
+    /**
+     * Extra ACP backends to mount next to agy. Empty means every ACP-capable
+     * binary detected on PATH (`agy`, `codex-acp`, `opencode`, `claude-code-acp`, …).
+     * Each mounted backend registers its own provider route `<id>-acp`.
+     */
+    additionalAcpAgents: z<string[], string[], "defined">;
     providerName: z<string, string, "volatile-defined">;
     agyPath: z<string, string, "volatile-defined">;
     workingDirectory: z<string, string, "volatile-defined">;
@@ -46,6 +52,12 @@ export declare const Config: z<Schemastery.ObjectS<NoInfer<{
     quotaMinIntervalSec: z<number, number, "volatile-defined">;
 }>>, Schemastery.ObjectT<NoInfer<{
     providerId: z<string, string, "defined">;
+    /**
+     * Extra ACP backends to mount next to agy. Empty means every ACP-capable
+     * binary detected on PATH (`agy`, `codex-acp`, `opencode`, `claude-code-acp`, …).
+     * Each mounted backend registers its own provider route `<id>-acp`.
+     */
+    additionalAcpAgents: z<string[], string[], "defined">;
     providerName: z<string, string, "volatile-defined">;
     agyPath: z<string, string, "volatile-defined">;
     workingDirectory: z<string, string, "volatile-defined">;

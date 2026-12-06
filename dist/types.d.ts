@@ -123,6 +123,8 @@ export interface ResolvedAgyAcpConfig {
 }
 /** Unified configuration resolved from the `dsh-acp-bridge` settings schema. */
 export interface ResolvedBridgeConfig extends ResolvedAgyAcpConfig {
+    /** Extra ACP backends to mount next to agy; empty auto-detects. */
+    additionalAcpAgents: string[];
     defaultModel?: string;
     defaultEffort: AgyEffortSlug;
     /** Optional HTTP(S) proxy exported to every `agy` child process. Empty = direct. */

@@ -5176,6 +5176,7 @@ return module.exports; } });
       'model.count': '{count} 个模型',
       'model.providers': '模型服务',
       'model.models': '模型',
+      'model.back': '返回',
       'team.toggle': '启用智能体团队协作',
       'trigger.request': '收到执行请求',
       'trigger.continue': '收到继续请求',
@@ -5277,6 +5278,7 @@ return module.exports; } });
       'model.count': '{count} models',
       'model.providers': 'Providers',
       'model.models': 'Models',
+      'model.back': 'Back',
       'team.toggle': 'Enable agent team collaboration',
       'trigger.request': 'Received a run request',
       'trigger.continue': 'Received a continue request',
@@ -5449,7 +5451,22 @@ return module.exports; } });
     '.dsc-popover--wide{min-width:min(300px,100vw - 24px);max-width:min(460px,100vw - 24px)}',
     '.dsc-modelpop{display:flex;flex-direction:column;gap:1px;box-sizing:border-box;padding:3px}',
     '.dsc-modelpop-cols{display:flex;gap:6px;align-items:stretch;min-height:0}',
-    '.dsc-modelpop-side{flex:none;width:128px;max-height:min(280px,38dvh);overflow:hidden auto;display:flex;flex-direction:column;gap:1px}',
+    '.dsc-modelpop-side{flex:none;width:36px;max-height:min(280px,38dvh);overflow:hidden auto;display:flex;flex-direction:column;align-items:center;gap:2px;padding-right:5px;border-right:0.5px solid var(--dsw-alias-border-l1)}',
+    '.dsc-modelpop-side .dsc-mrow{justify-content:center;width:32px;min-height:32px;height:32px;padding:0}',
+    '.dsc-vlogo{flex:none;display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:7px;background:color-mix(in srgb,var(--dsc-vc,var(--dsw-alias-label-secondary)) 14%,transparent);color:var(--dsc-vc,var(--dsw-alias-label-primary))}',
+    '.dsc-vlogo svg{display:block;width:16px;height:16px}',
+    '.dsc-vlogo-letter{font-size:12px;line-height:1;font-weight:600}',
+    '.dsc-modelpop[data-pane]>:not(.dsc-modelpop-detail){display:none}',
+    '.dsc-modelpop-detail{display:flex;flex-direction:column;min-width:260px}',
+    '.dsc-modelpop-detailhead{display:flex;align-items:center;gap:4px;min-height:30px;margin-bottom:3px;padding:0 2px 3px;border-bottom:0.5px solid var(--dsw-alias-border-l1)}',
+    '.dsc-modelpop-detailtitle{font-size:13px;line-height:20px;font-weight:500;color:var(--dsw-alias-label-primary)}',
+    '.dsc-modelpop-options{display:flex;flex-direction:column;gap:1px;margin-top:3px;padding-top:3px;border-top:0.5px solid var(--dsw-alias-border-l1)}',
+    '.acpb-quotaHost{flex:none;padding:2px 0 10px}',
+    '.dsc-quota-side{box-sizing:border-box;padding:8px 10px 6px;border:0.5px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-lg,10px);background:color-mix(in srgb,var(--dsw-alias-interactive-bg-hover) 60%,transparent);font-size:13px}',
+    '.dsc-quota-side .dsc-quota-pop{width:auto;padding:0}',
+    '.dsc-quota-side .dsc-quota-row{margin-top:6px}',
+    '.dsc-quota-side .dsc-quota-value{font-size:13px;line-height:18px}',
+    '.dsc-quota-side .dsc-quota-foot{margin-top:6px;padding-top:4px}',
     // 模型列按最宽行收紧（width:max-content）；行自身放开 100% 宽，
     // 由列的 flex stretch 对齐——短名字后面不再拖一长段空白。
     '.dsc-modelpop-main{flex:0 1 auto;width:max-content;max-width:100%;min-width:0;max-height:min(280px,38dvh);overflow:hidden auto;display:flex;flex-direction:column;gap:1px}',
@@ -7679,16 +7696,306 @@ return module.exports; } });
         );
       }
 
-      function ModelSeat({ locked, available, seatFailed, directory, load, select, resolveText, t, lang, renderSlot, useProjection, onTeamToggle }) {
+      // ------------------------------------------------------------------
+      // Native model-menu children (ACP Bridge)
+      // The stock ModelSelect entry declares conversation.input.model.label /
+      // .options / .pane. SlotCore rejects a second declaration of the same child
+      // slot, so this seat cannot declare them; instead it projects whatever other
+      // plugins registered there (official agent-team row + pane, pstack workflow
+      // switch, …) with the same props the renderer would hand them: the session
+      // standard hooks, the entry's own inject face (hooks bound to useXxx), its
+      // locale-bound t, and the owner controls (locked/dismiss/reportFailure/openPane).
+      // ------------------------------------------------------------------
+
+      const EMPTY_LIST = [];
+      const NOOP = () => {};
+
+      function createForeignSlots(ctx) {
+        const injectCache = typeof WeakMap === 'function' ? new WeakMap() : null;
+        const tCache = new Map();
+        const bindT = (ns) => {
+          if (typeof ns !== 'string' || ns === '') return undefined;
+          if (!tCache.has(ns)) {
+            let bound;
+            try {
+              bound = ctx.locale.bind(ns);
+            } catch (error) {
+              bound = undefined;
+            }
+            tCache.set(ns, bound);
+          }
+          return tCache.get(ns);
+        };
+        const injected = (entry, sessionId) => {
+          const inject = typeof entry.inject === 'function' ? entry.inject : entry.options && entry.options.inject;
+          if (typeof inject !== 'function') return {};
+          let bySession = injectCache ? injectCache.get(entry) : undefined;
+          if (!bySession) {
+            bySession = new Map();
+            if (injectCache) injectCache.set(entry, bySession);
+          }
+          let out = bySession.get(sessionId);
+          if (!out) {
+            const face = inject(sessionId) || {};
+            const { hooks, keyedHooks, ...rest } = face;
+            out = rest;
+            if (hooks && typeof hooks === 'object') {
+              for (const name of Object.keys(hooks)) {
+                out['use' + name.charAt(0).toUpperCase() + name.slice(1)] = observableHookOf(hooks[name]);
+              }
+            }
+            bySession.set(sessionId, out);
+          }
+          return out;
+        };
+        return {
+          entries(key) {
+            try {
+              const list = ctx.slots.entriesOfSlot(key);
+              return Array.isArray(list) ? list : EMPTY_LIST;
+            } catch (error) {
+              return EMPTY_LIST;
+            }
+          },
+          subscribe(key, fn) {
+            try {
+              return ctx.slots.subscribe(key, fn);
+            } catch (error) {
+              return NOOP;
+            }
+          },
+          version(key) {
+            try {
+              return ctx.slots.getVersion(key);
+            } catch (error) {
+              return 0;
+            }
+          },
+          props(entry, sessionId) {
+            const t = bindT(entry.locale ?? (entry.options && entry.options.locale));
+            return t === undefined ? injected(entry, sessionId) : { ...injected(entry, sessionId), t };
+          },
+        };
+      }
+
+      /** Re-render when registrations of a projected child slot change. */
+      function useForeignSlotVersion(foreign, key) {
+        return useSyncExternalStore(
+          foreign ? (listener) => foreign.subscribe(key, listener) : () => NOOP,
+          foreign ? () => foreign.version(key) : () => 0,
+        );
+      }
+
+      /** One contribution's failure stays inside its row, like the renderer's entry boundary. */
+      class ForeignBoundary extends React.Component {
+        constructor(props) {
+          super(props);
+          this.state = { failed: false };
+        }
+        static getDerivedStateFromError() {
+          return { failed: true };
+        }
+        componentDidCatch(error) {
+          console.error('[' + PLUGIN_ID + '] model menu contribution crashed', error);
+        }
+        render() {
+          return this.state.failed ? this.props.fallback ?? null : this.props.children;
+        }
+      }
+
+      function standardPropsOf(base) {
+        const out = {};
+        for (const key of Object.keys(base)) {
+          if (key === 'sessionId' || (key.startsWith('use') && typeof base[key] === 'function')) out[key] = base[key];
+        }
+        return out;
+      }
+
+      function renderForeign(foreign, entry, base, owner, fallback, index) {
+        const Component = entry && entry.component;
+        if (typeof Component !== 'function' && !(Component && typeof Component === 'object')) return fallback ?? null;
+        const options = entry.options || {};
+        const key = options.id ?? options.key ?? 'entry-' + (index ?? 0);
+        return h(
+          ForeignBoundary,
+          { key, fallback: fallback ?? null },
+          h(Component, { ...standardPropsOf(base), ...foreign.props(entry, base.sessionId), ...owner }),
+        );
+      }
+
+      // ------------------------------------------------------------------
+      // Vendor marks for the provider rail. Simple geometric marks drawn here
+      // (no third-party logo assets are bundled); unknown providers get a monogram.
+      // ------------------------------------------------------------------
+
+      const VENDORS = [
+        { test: /deepseek/, kind: 'deepseek', color: '#4D6BFE' },
+        { test: /antigravity|\bagy\b|agy-|gemini|google|vertex/, kind: 'gemini', color: '#4796E3' },
+        { test: /anthropic|claude/, kind: 'claude', color: '#D97757' },
+        { test: /openai|codex|gpt|azure/, kind: 'openai' },
+        { test: /moonshot|kimi/, kind: 'moon' },
+        { test: /zhipu|glm|z\.?ai|bigmodel/, kind: 'zai', color: '#3859FF' },
+        { test: /qwen|tongyi|dashscope|aliyun|alibaba|bailian/, kind: 'qwen', color: '#615CED' },
+        { test: /xiaomi|mimo/, kind: 'mi', color: '#FF6900' },
+        { test: /minimax/, kind: 'minimax', color: '#E2167E' },
+        { test: /\bxai\b|x-ai|grok/, kind: 'xai' },
+        { test: /openrouter/, kind: 'openrouter', color: '#6566F1' },
+        { test: /ollama|lm-?studio|llama|local/, kind: 'local' },
+      ];
+
+      let fishLogo = null;
+      try {
+        const primitives = require('@deepseek-ai/dsh-client-ui-primitives');
+        if (primitives && typeof primitives.FISH_LOGO_PATH === 'string') {
+          fishLogo = { path: primitives.FISH_LOGO_PATH, viewBox: primitives.FISH_LOGO_VIEWBOX || '0 0 24 24' };
+        }
+      } catch (error) {
+        fishLogo = null;
+      }
+
+      function vendorOf(id, name) {
+        const text = (String(id || '') + ' ' + String(name || '')).toLowerCase();
+        return VENDORS.find((vendor) => vendor.test.test(text)) || null;
+      }
+
+      function vendorGlyph(kind) {
+        const S = { fill: 'none', stroke: 'currentColor', strokeLinecap: 'round', strokeLinejoin: 'round' };
+        const box = (children, viewBox) => h('svg', { viewBox: viewBox || '0 0 24 24', width: 16, height: 16, 'aria-hidden': true, focusable: false }, children);
+        switch (kind) {
+          case 'deepseek':
+            if (fishLogo) return box([h('path', { key: 'p', d: fishLogo.path, fill: 'currentColor' })], fishLogo.viewBox);
+            return null;
+          case 'gemini':
+            return box([h('path', { key: 'p', fill: 'currentColor', d: 'M12 2c.55 5.3 4.7 9.45 10 10-5.3.55-9.45 4.7-10 10-.55-5.3-4.7-9.45-10-10 5.3-.55 9.45-4.7 10-10z' })]);
+          case 'claude': {
+            const rays = [];
+            for (let index = 0; index < 12; index += 1) {
+              const angle = (Math.PI * 2 * index) / 12;
+              const outer = index % 2 === 0 ? 10 : 7.5;
+              rays.push(h('path', { key: index, ...S, strokeWidth: 2.2, d: 'M' + (12 + 2.6 * Math.cos(angle)).toFixed(2) + ' ' + (12 + 2.6 * Math.sin(angle)).toFixed(2) + 'L' + (12 + outer * Math.cos(angle)).toFixed(2) + ' ' + (12 + outer * Math.sin(angle)).toFixed(2) }));
+            }
+            return box(rays);
+          }
+          case 'openai':
+            return box([0, 60, 120].map((deg) => h('ellipse', { key: deg, ...S, strokeWidth: 1.7, cx: 12, cy: 12, rx: 4.2, ry: 9, transform: 'rotate(' + deg + ' 12 12)' })));
+          case 'moon':
+            return box([h('path', { key: 'p', fill: 'currentColor', d: 'M14.5 3a9 9 0 1 0 6.6 14.9A7.4 7.4 0 0 1 14.5 3z' })]);
+          case 'zai':
+            return box([h('path', { key: 'p', ...S, strokeWidth: 2.4, d: 'M6 6.5h12L6 17.5h12' })]);
+          case 'qwen':
+            return box([h('path', { key: 'p', ...S, strokeWidth: 2, d: 'M12 3l7.8 4.5v9L12 21l-7.8-4.5v-9z' }), h('path', { key: 'q', ...S, strokeWidth: 2, d: 'M12 8.5v7M8.8 10.2l6.4 3.6M15.2 10.2l-6.4 3.6' })]);
+          case 'mi':
+            return box([h('path', { key: 'p', ...S, strokeWidth: 2.2, d: 'M5.5 17V8.5h7.2a2.3 2.3 0 0 1 2.3 2.3V17M10.2 17v-5M18.5 8.5V17' })]);
+          case 'minimax':
+            return box([h('path', { key: 'p', ...S, strokeWidth: 2.2, d: 'M4 13v-2M8 17V7M12 20V4M16 16V8M20 13v-2' })]);
+          case 'xai':
+            return box([h('path', { key: 'p', ...S, strokeWidth: 2.2, d: 'M5 5l14 14M19 5l-5.5 5.5M10.5 13.5L5 19' })]);
+          case 'openrouter':
+            return box([h('path', { key: 'p', ...S, strokeWidth: 2, d: 'M3 12h6l5-5h6M9 12l5 5h6M17 4.5L20 7l-3 2.5M17 14.5l3 2.5-3 2.5' })]);
+          case 'local':
+            return box([h('rect', { key: 'r', ...S, strokeWidth: 2, x: 3.5, y: 4.5, width: 17, height: 12, rx: 2 }), h('path', { key: 'p', ...S, strokeWidth: 2, d: 'M9 20h6M12 16.5V20' })]);
+          default:
+            return null;
+        }
+      }
+
+      function VendorLogo({ id, name }) {
+        const vendor = vendorOf(id, name);
+        const glyph = vendor ? vendorGlyph(vendor.kind) : null;
+        const label = String(name || id || '?').trim();
+        return h(
+          'span',
+          { className: 'dsc-vlogo', 'data-vendor': vendor ? vendor.kind : 'other', style: vendor && vendor.color ? { '--dsc-vc': vendor.color } : undefined, 'aria-hidden': true },
+          glyph || h('span', { className: 'dsc-vlogo-letter' }, label.charAt(0).toUpperCase()),
+        );
+      }
+
+      // ------------------------------------------------------------------
+      // GLM quota card at the top of the workspace sidebar (ACP Bridge).
+      // Replaces the composer ring: same data, same Host route, same panel body.
+      // The workspace browser owns no slot above its section header, so the card
+      // mounts through shell.overlay and portals into an anchor placed as the
+      // first child of the browser root ([data-sidebar-workspace-header] parent).
+      // ------------------------------------------------------------------
+
+      const QUOTA_PREF = 'acp-bridge:sidebar-quota';
+
+      function quotaPrefOn() {
+        try {
+          return window.localStorage.getItem(QUOTA_PREF) !== 'off';
+        } catch (error) {
+          return true;
+        }
+      }
+
+      function useSidebarAnchor(enabled) {
+        const [host, setHost] = useState(null);
+        useEffect(() => {
+          if (!enabled) {
+            setHost(null);
+            return undefined;
+          }
+          let anchor = null;
+          const attach = () => {
+            const header = document.querySelector('[data-sidebar-workspace-header]');
+            const target = header ? header.parentElement : null;
+            if (!anchor) {
+              anchor = document.createElement('div');
+              anchor.className = 'acpb-quotaHost';
+            }
+            if (!target || target.getBoundingClientRect().width < 160) {
+              if (anchor.isConnected) anchor.remove();
+              setHost(null);
+              return;
+            }
+            if (target.firstElementChild !== anchor) target.insertBefore(anchor, target.firstElementChild);
+            setHost(anchor);
+          };
+          attach();
+          const timer = window.setInterval(attach, 800);
+          return () => {
+            window.clearInterval(timer);
+            if (anchor) anchor.remove();
+            setHost(null);
+          };
+        }, [enabled]);
+        return host;
+      }
+
+      function SidebarQuota({ t, lang }) {
+        const [on, setOn] = useState(quotaPrefOn);
+        useEffect(() => {
+          const sync = () => setOn(quotaPrefOn());
+          window.addEventListener(QUOTA_PREF, sync);
+          return () => window.removeEventListener(QUOTA_PREF, sync);
+        }, []);
+        const quota = useQuota(on);
+        const snap = quota.snap;
+        const empty = snap !== null && !snap.fiveHour && !snap.weekly && !snap.tool;
+        const visible = on && quota.absent === null && !empty && (snap !== null || quota.error !== null);
+        const host = useSidebarAnchor(visible);
+        if (!visible || !host) return null;
+        return ReactDOM.createPortal(
+          h('div', { className: 'dsc-quota-side', role: 'region', 'aria-label': t('quota.title') },
+            h(QuotaPanel, { quota, t, lang, onRefresh: () => void quota.refresh(true), onClose: NOOP, onEnter: NOOP, onLeave: NOOP })),
+          host,
+        );
+      }
+
+      function ModelSeat(props) {
+        const { locked, available, seatFailed, directory, load, select, resolveText, t, lang, foreign } = props;
         // 目录解析失败时显式抛错 → 条目弃用 → 内置选择器接管（渲染 null 会把座位顶没）。
         if (seatFailed) throw new Error('model directory unavailable - yielding seat to the built-in picker');
         const state = useSyncExternalStore(
           directory ? (listener) => directory.subscribe(listener) : () => () => {},
           directory ? () => directory.getSnapshot() : () => EMPTY_DIRECTORY,
         );
-        const teamMode = typeof useProjection === 'function' ? useProjection('agentTeam') : undefined;
-        const teamEnabled = teamMode && typeof teamMode === 'object' ? teamMode.enabled === true : undefined;
-        const [teamPending, setTeamPending] = useState(false);
+        // Plugin rows of the native model menu (agent team, pstack workflow…) and
+        // their drill-down panes. pane = { key, title } while a pane is open.
+        const [pane, setPane] = useState(null);
+        useForeignSlotVersion(foreign, 'conversation.input.model.options');
+        useForeignSlotVersion(foreign, 'conversation.input.model.pane');
+        useForeignSlotVersion(foreign, 'conversation.input.model.label');
         const [open, setOpen] = useState(false);
         const [providerId, setProviderId] = useState(null);
         const [errorText, setErrorText] = useState(null);
@@ -7706,13 +8013,10 @@ return module.exports; } });
         };
         const close = () => {
           setOpen(false);
+          setPane(null);
         };
 
         const current = state.current;
-        // 额度圆环：只在当前模型走 GLM Coding Plan 路由（provider id 含 coding，如 zai-coding-cn）时请求数据，
-        // 其余 provider 零请求、不渲染。hook 必须排在下面「座位不可用就返回 null」之前。
-        const codingPlan = current !== null && typeof current.provider === 'string' && current.provider.toLowerCase().includes('coding');
-        const quota = useQuota(codingPlan);
         let currentModel;
         for (const group of state.groups) {
           const hit = current !== null ? group.models.find((model) => group.id === current.provider && model.id === current.model) : undefined;
@@ -7811,13 +8115,11 @@ return module.exports; } });
             h('span', null, model.name),
             placement === 'trigger' ? null : badge,
           );
-          // 座位运行时只在条目声明了 children 时才提供 renderSlot；未声明时直接用兜底。
-          if (typeof renderSlot !== 'function') return fallback;
-          return renderSlot(
-            'conversation.input.model.label',
-            { provider: { id: group.id, name: providerName(group) }, model, placement, selected },
-            { fallback },
-          );
+          // conversation.input.model.label is declared by the native seat; project
+          // its (single) contribution ourselves, falling back to the catalog name.
+          const labelEntry = foreign ? foreign.entries('conversation.input.model.label')[0] : undefined;
+          if (!labelEntry) return fallback;
+          return renderForeign(foreign, labelEntry, props, { provider: { id: group.id, name: providerName(group) }, model, placement, selected }, fallback);
         };
 
         const submit = (selection, options) => {
@@ -7855,11 +8157,30 @@ return module.exports; } });
           if (load) load();
         };
 
+        const menuControls = { locked: Boolean(locked) || busy, dismiss: close, reportFailure: showError };
+        const openPane = (next) => {
+          if (next && typeof next.key === 'string') setPane({ key: next.key, title: String(next.title || '') });
+        };
+        function renderOptionRows() {
+          if (!foreign) return null;
+          const entries = foreign.entries('conversation.input.model.options');
+          if (entries.length === 0) return null;
+          const owner = { ...menuControls, openPane };
+          return h('div', { className: 'dsc-modelpop-options', role: 'group' },
+            entries.map((entry, index) => renderForeign(foreign, entry, props, owner, null, index)));
+        }
+        function renderPaneView() {
+          const entry = foreign ? foreign.entries('conversation.input.model.pane').find((item) => item.options && item.options.key === pane.key) : undefined;
+          return h('div', { className: 'dsc-modelpop-detail', key: 'detail' },
+            h('div', { className: 'dsc-modelpop-detailhead' },
+              h('button', { type: 'button', className: 'dsc-back', 'aria-label': t('model.back'), title: t('model.back'), onClick: () => setPane(null) }, ICON.chevronLeft()),
+              h('span', { className: 'dsc-modelpop-detailtitle' }, pane.title)),
+            entry ? renderForeign(foreign, entry, props, menuControls, null) : h('div', { className: 'dsc-modelpop-note' }, t('model.empty')));
+        }
+
         return h(
           'div',
           { className: 'dsc-modelseat' },
-          // 横排顺序：[额度圆环] [触发器]（两个浮层都 portal 到 body，不占位）。
-          h(QuotaRing, { key: 'quota', quota, t, lang }),
           switchToast ? h(SwitchToast, { key: switchToast.key, text: switchToast.text, onDone: () => setSwitchToast(null) }) : null,
           h(
             'button',
@@ -7894,7 +8215,8 @@ return module.exports; } });
             { open, anchorRef, onClose: close, label: aria, wide: true, align: 'right' },
             h(
               'div',
-              { className: 'dsc-modelpop' },
+              { className: 'dsc-modelpop', 'data-pane': pane ? pane.key : undefined },
+              pane ? renderPaneView() : null,
               // 双列区：provider 列 + 模型列（必须包在 -cols 行里，底部区才能纵向堆叠占满）
               h(
                 'div',
@@ -7917,9 +8239,9 @@ return module.exports; } });
                           setProviderId(group.id);
                         },
                         title: providerName(group) + ' · ' + t('model.count', { count: group.models.length }),
+                        'aria-label': providerName(group),
                       },
-                      h('span', { className: 'dsc-mrow-copy' },
-                        h('span', { className: 'dsc-mrow-name' }, providerName(group))),
+                      h(VendorLogo, { id: group.id, name: group.name }),
                     ),
                   ),
                 ),
@@ -7966,14 +8288,6 @@ return module.exports; } });
                         }),
                 ),
               ),
-              // 宿主扩展选项（有的话）：紧跟双列区。
-              typeof renderSlot === 'function'
-                ? renderSlot('conversation.input.model.options', {
-                    locked: locked || busy,
-                    dismiss: close,
-                    reportFailure: showError,
-                  })
-                : null,
               // 推理等级：标题行（左标签 | 右当前值）+ ZCode 滑杆；仅一档时只显示标题。
               reasoning === undefined && currentModel ? null : effortPills.length > 0
                 ? h(
@@ -7996,38 +8310,9 @@ return module.exports; } });
                       : null,
                   )
                 : null,
-              teamEnabled !== undefined
-                ? h(
-                    'div',
-                    { className: 'dsc-teamrow' },
-                    h('span', { className: 'dsc-teamrow-label' }, t('team.toggle')),
-                    h('button', {
-                      type: 'button',
-                      className: 'dsc-switch',
-                      role: 'switch',
-                      'aria-checked': teamEnabled === true,
-                      'aria-label': t('team.toggle'),
-                      'aria-disabled': busy || teamPending ? 'true' : undefined,
-                      'data-pending': teamPending ? 'true' : undefined,
-                      onClick: () => {
-                        if (busy || teamPending) return;
-                        // DSH 0.2.3 no longer hands the seat an onTeamToggle prop; the
-                        // merged bundle installs a remote-backed fallback instead.
-                        const toggle = typeof onTeamToggle === 'function'
-                          ? onTeamToggle
-                          : (typeof window !== 'undefined' ? window.__DSH_ACP_BRIDGE_TEAM_TOGGLE__ : undefined);
-                        if (typeof toggle !== 'function') {
-                          showError('agentTeams service unavailable');
-                          return;
-                        }
-                        setTeamPending(true);
-                        Promise.resolve(toggle(props.sessionId, !(teamEnabled === true))).then((failure) => {
-                          if (failure) showError(String(failure));
-                        }).finally(() => setTeamPending(false));
-                      },
-                    }, h('span', { className: 'dsc-switch-knob' })),
-                  )
-                : null,
+              // Native model-menu options (agent team summary, pstack workflow switch…),
+              // after model and reasoning controls exactly like the stock menu.
+              renderOptionRows(),
               errorText ? h('div', { className: 'dsc-modelpop-error', role: 'alert' }, errorText) : null,
             ),
           ),
@@ -9118,10 +9403,15 @@ return module.exports; } });
               return undefined;
             }
           });
+          // GLM quota card at the top of the workspace sidebar.
+          ctx.slots.inject('shell.overlay', () =>
+            ctx.slots.register({ name: 'shell.overlay', id: 'acp-bridge-sidebar-quota', locale: NS }, (props) => h(SidebarQuota, { ...props, lang: currentLang() })),
+          );
           // 模型座位：modelDirectories 是可选服务。到位后接管 composer 自带的模型选择器
           // （同一份会话目录状态）；缺席的宿主上只是没有这一项，插件其余部分照常。
           ctx.inject(['modelDirectories'], (scope) => {
             const models = scope.modelDirectories;
+            const foreign = createForeignSlots(ctx);
             // Model-picker preference: the merged settings page flips this key and
             // fires the event; the seat yields to the host picker while it is 'native'.
             const PICKER_PREF = 'acp-bridge:model-picker';
@@ -9171,7 +9461,7 @@ return module.exports; } });
                   },
                   // 宿主的标准 props 里没有界面语言：按当前语言现取（语言可在运行中切换），
                   // 面板里的日期才会跟着界面语言走。
-                  (props) => h(ModelSeat, { ...props, lang: currentLang() }),
+                  (props) => h(ModelSeat, { ...props, lang: currentLang(), foreign }),
                 ),
               );
               } catch (error) {
@@ -16079,7 +16369,7 @@ var SECTION_ID = "acp-bridge";
 var CONFIG_NS = "acp-bridge";
 var AGENTS_ROUTE = "/api/dsh-acp-bridge/agents";
 var PICKER_PREF = "acp-bridge:model-picker";
-var PICKER_EVENT = "acp-bridge:model-picker";
+var QUOTA_PREF = "acp-bridge:sidebar-quota";
 var h = import_react.default.createElement;
 var TEXT_FIELDS = [
   ["providerId", "Provider \u8DEF\u7531 ID", "\u6CE8\u518C\u5230 DSH \u7684 provider \u8DEF\u7531 ID\uFF0C\u9ED8\u8BA4 agy-acp\u3002"],
@@ -16103,10 +16393,12 @@ var ACCENT_SWATCHES = ["", "#4176e6", "#7c5cff", "#2bb673", "#f59e0b", "#e2557f"
 var COPY = {
   zh: {
     label: "ACP Bridge",
-    tabConfig: "\u6865\u63A5\u914D\u7F6E",
+    tabsLabel: "ACP Bridge \u8BBE\u7F6E",
+    tabBridge: "ACP \u6865\u63A5",
     tabSessions: "\u4F1A\u8BDD\u7BA1\u7406",
-    tabAppearance: "\u754C\u9762",
-    tabAgents: "\u672C\u5730 Agent",
+    tabBeautify: "\u754C\u9762\u7F8E\u5316",
+    bridgeConfigTitle: "\u6865\u63A5\u914D\u7F6E",
+    bridgeConfigIntro: "\u901A\u8FC7\u5B98\u65B9 agy acp \u63A5\u5165 Antigravity\u3002\u4FEE\u6539\u540E\u4FDD\u5B58\uFF0C\u4E0B\u6B21\u5EFA\u7ACB ACP \u4F1A\u8BDD\u65F6\u751F\u6548\u3002",
     unavailable: "\u5F53\u524D\u90E8\u7F72\u6CA1\u6709\u63D0\u4F9B\u8BE5\u914D\u7F6E\u547D\u540D\u7A7A\u95F4\u3002",
     readOnly: "\u8BE5\u90E8\u7F72\u7684\u8BBE\u7F6E\u4E3A\u53EA\u8BFB\u3002",
     save: "\u4FDD\u5B58",
@@ -16116,34 +16408,40 @@ var COPY = {
     reset: "\u6062\u590D\u9ED8\u8BA4",
     overridden: "\u5DF2\u8986\u76D6",
     invalidNumber: "\u8BF7\u8F93\u5165\u6570\u5B57\uFF0C\u7559\u7A7A\u8868\u793A\u4F7F\u7528\u9ED8\u8BA4\u503C\u3002",
-    appearanceTitle: "\u5916\u89C2",
-    skinToggle: "\u542F\u7528\u754C\u9762\u7F8E\u5316",
-    skinHint: "\u5173\u95ED\u540E\u7ACB\u5373\u6062\u590D DSH \u9ED8\u8BA4\u5916\u89C2\uFF0C\u8BBE\u7F6E\u4F1A\u4FDD\u7559\u3002",
-    accentTitle: "\u5F3A\u8C03\u8272",
-    accentHint: "\u7528\u4E8E\u9009\u4E2D\u72B6\u6001\u3001\u6ED1\u5757\u4E0E\u53D1\u9001\u6309\u94AE\u3002",
-    accentDefault: "\u8DDF\u968F\u4E3B\u9898",
-    pickerTitle: "\u6A21\u578B\u9009\u62E9\u5668",
-    pickerToggle: "\u4F7F\u7528\u7F8E\u5316\u9762\u677F",
-    pickerHint: "\u5173\u95ED\u540E\u6539\u7528 DSH \u539F\u751F\u7684\u6A21\u578B\u9009\u62E9\u5668\u3002",
-    caretTitle: "\u5E73\u6ED1\u8F93\u5165\u5149\u6807",
-    caretHint: "\u5149\u6807\u968F\u6587\u5B57\u5E73\u6ED1\u6ED1\u52A8\uFF0C\u989C\u8272\u8DDF\u968F\u5F3A\u8C03\u8272\u3002",
-    skinUnavailable: "\u754C\u9762\u6A21\u5757\u6CA1\u6709\u52A0\u8F7D\uFF0C\u5916\u89C2\u8BBE\u7F6E\u6682\u65F6\u4E0D\u53EF\u7528\u3002",
     agentsTitle: "\u672C\u5730 ACP Agent",
     agentsHint: "\u626B\u63CF PATH \u4E0E\u5E38\u89C1\u5B89\u88C5\u76EE\u5F55\uFF0C\u5217\u51FA\u53EF\u63A5\u5165 DSH \u7684 ACP agent\u3002\u53EA\u505A\u7248\u672C\u63A2\u6D4B\uFF0C\u4E0D\u53D1\u8D77 ACP \u4F1A\u8BDD\u3002",
     agentsRefresh: "\u91CD\u65B0\u626B\u63CF",
     agentsEmpty: "\u6CA1\u6709\u53D1\u73B0\u53EF\u7528\u7684 agent\u3002",
     agentsError: "\u626B\u63CF\u5931\u8D25",
-    statusReady: "\u53EF\u7528",
-    statusAdapter: "\u7F3A\u5C11 ACP \u9002\u914D\u5668",
-    statusMissing: "\u672A\u5B89\u88C5",
-    loading: "\u626B\u63CF\u4E2D\u2026"
+    statusready: "\u53EF\u7528",
+    statusadapter: "\u7F3A\u5C11 ACP \u9002\u914D\u5668",
+    statusmissing: "\u672A\u5B89\u88C5",
+    loading: "\u626B\u63CF\u4E2D\u2026",
+    sessionsUnavailable: "\u4F1A\u8BDD\u7BA1\u7406\u6A21\u5757\u6CA1\u6709\u52A0\u8F7D\u3002",
+    layoutGroup: "\u5E03\u5C40",
+    composerGroup: "\u8F93\u5165\u533A",
+    sidebarGroup: "\u4FA7\u680F",
+    skinToggle: "\u5E03\u5C40\u7F8E\u5316",
+    skinHint: "\u91CD\u6392\u4FA7\u680F\u3001\u5BF9\u8BDD\u533A\u4E0E\u8F93\u5165\u6846\u7684\u5C42\u6B21\u4E0E\u95F4\u8DDD\u3002\u5173\u95ED\u540E\u7ACB\u5373\u6062\u590D DSH \u9ED8\u8BA4\u5E03\u5C40\uFF0C\u5176\u4F59\u8BBE\u7F6E\u4F1A\u4FDD\u7559\u3002",
+    accentTitle: "\u5F3A\u8C03\u8272",
+    accentHint: "\u7528\u4E8E\u9009\u4E2D\u72B6\u6001\u3001\u6ED1\u5757\u4E0E\u53D1\u9001\u6309\u94AE\u3002",
+    accentDefault: "\u8DDF\u968F\u4E3B\u9898",
+    caretTitle: "\u5E73\u6ED1\u8F93\u5165\u5149\u6807",
+    caretHint: "\u5149\u6807\u968F\u6587\u5B57\u5E73\u6ED1\u6ED1\u52A8\uFF0C\u989C\u8272\u8DDF\u968F\u5F3A\u8C03\u8272\u3002",
+    pickerTitle: "\u589E\u5F3A\u6A21\u578B\u9009\u62E9\u5668",
+    pickerHint: "\u5382\u5546\u56FE\u6807\u53CC\u680F\u9762\u677F\u4E0E\u601D\u8003\u5F3A\u5EA6\u6ED1\u6746\uFF0C\u517C\u5BB9\u539F\u751F\u6A21\u578B\u83DC\u5355\u7684\u63D2\u4EF6\u9009\u9879\uFF08\u5982\u667A\u80FD\u4F53\u56E2\u961F\uFF09\u3002\u5173\u95ED\u540E\u4F7F\u7528 DSH \u539F\u751F\u6A21\u578B\u9009\u62E9\u5668\u3002",
+    quotaTitle: "\u4FA7\u680F\u663E\u793A GLM \u989D\u5EA6",
+    quotaHint: "\u5728\u5DE5\u4F5C\u533A\u5217\u8868\u9876\u90E8\u663E\u793A GLM Coding Plan \u7684 5 \u5C0F\u65F6 / \u6BCF\u5468 / \u5DE5\u5177\u989D\u5EA6\uFF1B\u672A\u914D\u7F6E\u51ED\u636E\u65F6\u81EA\u52A8\u9690\u85CF\u3002",
+    skinUnavailable: "\u5E03\u5C40\u6A21\u5757\u6CA1\u6709\u52A0\u8F7D\uFF0C\u6B64\u9879\u6682\u4E0D\u53EF\u7528\u3002"
   },
   en: {
     label: "ACP Bridge",
-    tabConfig: "Bridge",
+    tabsLabel: "ACP Bridge settings",
+    tabBridge: "ACP Bridge",
     tabSessions: "Sessions",
-    tabAppearance: "Interface",
-    tabAgents: "Local agents",
+    tabBeautify: "Interface",
+    bridgeConfigTitle: "Bridge configuration",
+    bridgeConfigIntro: "Connects Antigravity through the official agy acp. Saved values apply to the next ACP session.",
     unavailable: "This deployment does not serve that configuration namespace.",
     readOnly: "Settings are read-only on this deployment.",
     save: "Save",
@@ -16153,34 +16451,38 @@ var COPY = {
     reset: "Reset to default",
     overridden: "Overridden",
     invalidNumber: "Enter a number, or leave it empty for the default.",
-    appearanceTitle: "Appearance",
-    skinToggle: "Enable the skin",
-    skinHint: "Turning it off restores the stock DSH look immediately and keeps these settings.",
-    accentTitle: "Accent",
-    accentHint: "Used by selection states, sliders and the send button.",
-    accentDefault: "Follow theme",
-    pickerTitle: "Model picker",
-    pickerToggle: "Use the enhanced panel",
-    pickerHint: "Turn it off to use the stock DSH model picker.",
-    caretTitle: "Smooth caret",
-    caretHint: "The caret glides with the text and follows the accent colour.",
-    skinUnavailable: "The appearance module is not loaded, so these settings are unavailable.",
     agentsTitle: "Local ACP agents",
     agentsHint: "Scans PATH and common install directories for agents that can join DSH over ACP. Version probe only; no ACP session is started.",
     agentsRefresh: "Rescan",
     agentsEmpty: "No usable agent found.",
     agentsError: "Scan failed",
-    statusReady: "Ready",
-    statusAdapter: "ACP adapter missing",
-    statusMissing: "Not installed",
-    loading: "Scanning\u2026"
+    statusready: "Ready",
+    statusadapter: "ACP adapter missing",
+    statusmissing: "Not installed",
+    loading: "Scanning\u2026",
+    sessionsUnavailable: "The session manager module is not loaded.",
+    layoutGroup: "Layout",
+    composerGroup: "Composer",
+    sidebarGroup: "Sidebar",
+    skinToggle: "Refined layout",
+    skinHint: "Reworks spacing and layering of the sidebar, conversation and composer. Turning it off restores the stock layout immediately and keeps the other settings.",
+    accentTitle: "Accent",
+    accentHint: "Used by selection states, sliders and the send button.",
+    accentDefault: "Follow theme",
+    caretTitle: "Smooth caret",
+    caretHint: "The caret glides with the text and follows the accent colour.",
+    pickerTitle: "Enhanced model picker",
+    pickerHint: "Two-column panel with vendor icons and an effort slider; keeps plugin options of the native model menu (such as agent teams). Turn it off to use the stock picker.",
+    quotaTitle: "GLM quota in the sidebar",
+    quotaHint: "Shows the GLM Coding Plan 5-hour / weekly / tool quota above the workspace list; hidden while no credential is configured.",
+    skinUnavailable: "The layout module is not loaded, so this option is unavailable."
   }
 };
 function pickCopy() {
   try {
     const lang = String(typeof document !== "undefined" && document.documentElement.lang || "");
     if (lang.toLowerCase().startsWith("zh")) return COPY.zh;
-    if (typeof navigator !== "undefined" && String(navigator.language || "").toLowerCase().startsWith("zh")) return COPY.zh;
+    if (lang === "" && typeof navigator !== "undefined" && String(navigator.language || "").toLowerCase().startsWith("zh")) return COPY.zh;
   } catch {
   }
   return COPY.en;
@@ -16219,7 +16521,7 @@ function ConfigPanel(props) {
   const { t } = props;
   const state = typeof props.useAcpConfig === "function" ? props.useAcpConfig((value) => value) : null;
   if (!state) {
-    return h("p", { className: "acpb-note" }, t.unavailable);
+    return h("p", { className: "acpb-sectionIntro" }, t.unavailable);
   }
   const children = [];
   for (const [key, label, hint] of TEXT_FIELDS) {
@@ -16266,20 +16568,21 @@ function ConfigPanel(props) {
   };
   return h(P.SettingsForm, { labels, state, onSave: props.save, onDiscard: props.discard }, children);
 }
-function readPickerPreference() {
+function readPref(key, fallback) {
   try {
-    return window.localStorage.getItem(PICKER_PREF) === "native" ? "native" : "panel";
+    const value = window.localStorage.getItem(key);
+    return value === null ? fallback : value;
   } catch {
-    return "panel";
+    return fallback;
   }
 }
-function writePickerPreference(value) {
+function writePref(key, value) {
   try {
-    window.localStorage.setItem(PICKER_PREF, value);
+    window.localStorage.setItem(key, value);
   } catch {
   }
   try {
-    window.dispatchEvent(new CustomEvent(PICKER_EVENT));
+    window.dispatchEvent(new CustomEvent(key));
   } catch {
   }
 }
@@ -16298,95 +16601,46 @@ function readSkin(skin) {
     return null;
   }
 }
-function SwitchRow(props) {
-  const { title, hint, checked, disabled, onChange } = props;
-  const control = typeof P.Switch === "function" ? h(P.Switch, { checked, disabled, label: title, onChange }) : h("button", {
-    type: "button",
-    role: "switch",
-    "aria-checked": checked,
-    "aria-label": title,
-    disabled,
-    className: "acpb-toggle" + (checked ? " is-on" : ""),
-    onClick: () => onChange(!checked)
-  });
+function Section({ title, intro, action, children }) {
   return h(
-    "div",
-    { className: "acpb-pref" },
-    h(
+    "section",
+    { className: "acpb-section" },
+    title || action ? h(
       "div",
-      { className: "acpb-prefText" },
-      h("div", { className: "acpb-prefTitle" }, title),
-      h("div", { className: "acpb-prefHint" }, hint)
-    ),
-    control
-  );
-}
-function AppearancePanel() {
-  const t = pickCopy();
-  const skin = (0, import_react.useMemo)(skinFacade, []);
-  const [state, setState] = (0, import_react.useState)(() => readSkin(skin));
-  const [picker, setPicker] = (0, import_react.useState)(readPickerPreference);
-  (0, import_react.useEffect)(() => {
-    if (!skin || typeof skin.subscribe !== "function") return void 0;
-    return skin.subscribe(() => setState(readSkin(skin)));
-  }, [skin]);
-  if (!skin || !state) {
-    return h("p", { className: "acpb-note" }, t.skinUnavailable);
-  }
-  return h(
-    "div",
-    { className: "acpb-panel" },
-    h(SwitchRow, {
-      title: t.skinToggle,
-      hint: t.skinHint,
-      checked: state.enabled,
-      onChange: (next) => skin.setEnabled(next)
-    }),
-    h(
-      "div",
-      { className: "acpb-pref" },
+      { className: "acpb-sectionHead" },
       h(
         "div",
-        { className: "acpb-prefText" },
-        h("div", { className: "acpb-prefTitle" }, t.accentTitle),
-        h("div", { className: "acpb-prefHint" }, t.accentHint)
+        { className: "acpb-sectionText" },
+        title ? h("h3", { className: "acpb-sectionTitle" }, title) : null,
+        intro ? h("p", { className: "acpb-sectionIntro" }, intro) : null
       ),
-      h(
-        "div",
-        { className: "acpb-swatches" },
-        ACCENT_SWATCHES.map(
-          (color) => h("button", {
-            key: color || "default",
-            type: "button",
-            className: "acpb-swatch" + (color === "" ? " is-default" : "") + ((state.accent || "") === color ? " is-selected" : ""),
-            style: color === "" ? void 0 : { background: color },
-            "aria-label": color === "" ? t.accentDefault : color,
-            title: color === "" ? t.accentDefault : color,
-            onClick: () => skin.setAccent(color === "" ? null : color)
-          })
-        )
-      )
-    ),
-    h(SwitchRow, {
-      title: t.pickerToggle,
-      hint: t.pickerHint,
-      checked: picker !== "native",
-      onChange: (next) => {
-        const value = next ? "panel" : "native";
-        setPicker(value);
-        writePickerPreference(value);
-      }
-    }),
-    h(SwitchRow, {
-      title: t.caretTitle,
-      hint: t.caretHint,
-      checked: state.smoothCaret,
-      onChange: (next) => skin.setSmoothCaret(next)
-    })
+      action || null
+    ) : null,
+    children
   );
 }
-function AgentsPanel() {
-  const t = pickCopy();
+function Row({ title, hint, control, disabled }) {
+  return h(
+    "div",
+    { className: "acpb-row", "data-disabled": disabled ? "true" : void 0 },
+    h(
+      "div",
+      { className: "acpb-rowText" },
+      h("div", { className: "acpb-rowTitle" }, title),
+      hint ? h("div", { className: "acpb-rowHint" }, hint) : null
+    ),
+    h("div", { className: "acpb-rowControl" }, control)
+  );
+}
+function SwitchControl({ label, checked, disabled, onChange }) {
+  if (typeof P.Switch === "function") return h(P.Switch, { checked, disabled, label, onChange });
+  return h("input", { type: "checkbox", checked, disabled, "aria-label": label, onChange: (event) => onChange(event.target.checked) });
+}
+function NativeButton({ children, onClick, disabled }) {
+  if (typeof P.Button === "function") return h(P.Button, { variant: "outline", size: "sm", onClick, disabled }, children);
+  return h("button", { type: "button", onClick, disabled }, children);
+}
+function AgentsSection({ t }) {
   const [state, setState] = (0, import_react.useState)({ loading: true, agents: [], error: null });
   const load = (0, import_react.useCallback)(() => {
     setState((prev) => ({ ...prev, loading: true, error: null }));
@@ -16405,113 +16659,186 @@ function AgentsPanel() {
       h(
         "div",
         { className: "acpb-agentHead" },
+        h("span", { className: "acpb-agentDot", "data-status": agent.status, "aria-hidden": "true" }),
         h("span", { className: "acpb-agentName" }, agent.name),
         h("span", { className: "acpb-agentStatus", "data-status": agent.status }, t["status" + agent.status] || agent.status)
       ),
       h("div", { className: "acpb-agentMeta" }, [agent.binary, agent.version].filter(Boolean).join(" \xB7 ") || agent.note || ""),
       agent.path ? h("div", { className: "acpb-agentPath" }, agent.path) : null,
-      agent.note && agent.status !== "missing" ? h("div", { className: "acpb-agentHint" }, agent.note) : null
+      agent.note && agent.status !== "missing" ? h("div", { className: "acpb-agentMeta" }, agent.note) : null
     )
   );
   return h(
-    "div",
-    { className: "acpb-agents" },
-    h(
-      "div",
-      { className: "acpb-agentsHead" },
-      h(
-        "div",
-        null,
-        h("div", { className: "acpb-cardTitle" }, t.agentsTitle),
-        h("p", { className: "acpb-note" }, t.agentsHint)
-      ),
-      h("button", { type: "button", className: "acpb-btn", onClick: load, disabled: state.loading }, t.agentsRefresh)
-    ),
-    state.loading ? h("p", { className: "acpb-note" }, t.loading) : null,
-    state.error ? h("p", { className: "acpb-error" }, t.agentsError + ": " + state.error) : null,
-    !state.loading && !state.error && state.agents.length === 0 ? h("p", { className: "acpb-note" }, t.agentsEmpty) : null,
+    Section,
+    {
+      title: t.agentsTitle,
+      intro: t.agentsHint,
+      action: h(NativeButton, { onClick: load, disabled: state.loading }, state.loading ? t.loading : t.agentsRefresh)
+    },
+    state.error ? h("p", { className: "acpb-error", role: "alert" }, t.agentsError + ": " + state.error) : null,
+    !state.loading && !state.error && state.agents.length === 0 ? h("p", { className: "acpb-sectionIntro" }, t.agentsEmpty) : null,
     rows.length > 0 ? h("ul", { className: "acpb-agentList" }, rows) : null
+  );
+}
+function BridgeTab(props) {
+  const { t } = props;
+  return h(
+    import_react.default.Fragment,
+    null,
+    h(AgentsSection, { t }),
+    h(Section, { title: t.bridgeConfigTitle, intro: t.bridgeConfigIntro }, h(ConfigPanel, props))
+  );
+}
+function SessionsTab({ t, entry, close }) {
+  if (!entry) return h("p", { className: "acpb-sectionIntro" }, t.sessionsUnavailable);
+  return h("div", { className: "acpb-embed" }, h(entry.Component, { id: "session-manager", close }));
+}
+function usePref(key, fallback) {
+  const [value, setValue] = (0, import_react.useState)(() => readPref(key, fallback));
+  (0, import_react.useEffect)(() => {
+    const sync = () => setValue(readPref(key, fallback));
+    window.addEventListener(key, sync);
+    return () => window.removeEventListener(key, sync);
+  }, [key, fallback]);
+  const set = (0, import_react.useCallback)((next) => {
+    setValue(next);
+    writePref(key, next);
+  }, [key]);
+  return [value, set];
+}
+function BeautifyTab({ t }) {
+  const skin = (0, import_react.useMemo)(skinFacade, []);
+  const [state, setState] = (0, import_react.useState)(() => readSkin(skin));
+  const [picker, setPicker] = usePref(PICKER_PREF, "panel");
+  const [quota, setQuota] = usePref(QUOTA_PREF, "on");
+  (0, import_react.useEffect)(() => {
+    if (!skin || typeof skin.subscribe !== "function") return void 0;
+    return skin.subscribe(() => setState(readSkin(skin)));
+  }, [skin]);
+  const skinReady = Boolean(skin && state);
+  const skinHint = (hint) => skinReady ? hint : t.skinUnavailable;
+  return h(
+    import_react.default.Fragment,
+    null,
+    h(
+      Section,
+      { title: t.layoutGroup },
+      h(Row, {
+        title: t.skinToggle,
+        hint: skinHint(t.skinHint),
+        disabled: !skinReady,
+        control: h(SwitchControl, { label: t.skinToggle, checked: skinReady && state.enabled, disabled: !skinReady, onChange: (next) => skin.setEnabled(next) })
+      }),
+      h(Row, {
+        title: t.accentTitle,
+        hint: skinHint(t.accentHint),
+        disabled: !skinReady,
+        control: h(
+          "div",
+          { className: "acpb-swatches", role: "radiogroup", "aria-label": t.accentTitle },
+          ACCENT_SWATCHES.map((color) => h("button", {
+            key: color || "default",
+            type: "button",
+            role: "radio",
+            disabled: !skinReady,
+            "aria-checked": skinReady && (state.accent || "") === color,
+            className: "acpb-swatch" + (color === "" ? " is-default" : ""),
+            style: color === "" ? void 0 : { background: color },
+            "aria-label": color === "" ? t.accentDefault : color,
+            title: color === "" ? t.accentDefault : color,
+            onClick: () => skin.setAccent(color === "" ? null : color)
+          }))
+        )
+      })
+    ),
+    h(
+      Section,
+      { title: t.composerGroup },
+      h(Row, {
+        title: t.pickerTitle,
+        hint: t.pickerHint,
+        control: h(SwitchControl, { label: t.pickerTitle, checked: picker !== "native", onChange: (next) => setPicker(next ? "panel" : "native") })
+      }),
+      h(Row, {
+        title: t.caretTitle,
+        hint: skinHint(t.caretHint),
+        disabled: !skinReady,
+        control: h(SwitchControl, { label: t.caretTitle, checked: skinReady && state.smoothCaret, disabled: !skinReady, onChange: (next) => skin.setSmoothCaret(next) })
+      })
+    ),
+    h(
+      Section,
+      { title: t.sidebarGroup },
+      h(Row, {
+        title: t.quotaTitle,
+        hint: t.quotaHint,
+        control: h(SwitchControl, { label: t.quotaTitle, checked: quota !== "off", onChange: (next) => setQuota(next ? "on" : "off") })
+      })
+    )
   );
 }
 function AcpSettingsPage(props) {
   const t = pickCopy();
-  const [tab, setTab] = (0, import_react.useState)("config");
-  const entries = (0, import_react.useMemo)(
-    () => typeof window !== "undefined" && Array.isArray(window.__DSH_ACP_BRIDGE_UI__) ? window.__DSH_ACP_BRIDGE_UI__.slice() : [],
+  const tabsId = typeof import_react.useId === "function" ? (0, import_react.useId)() : "acpb";
+  const [tab, setTab] = (0, import_react.useState)("bridge");
+  const sessionEntry = (0, import_react.useMemo)(
+    () => typeof window !== "undefined" && Array.isArray(window.__DSH_ACP_BRIDGE_UI__) ? window.__DSH_ACP_BRIDGE_UI__.find((entry) => entry.id === "session-manager") : void 0,
     []
   );
-  const sessionEntry = entries.find((entry) => entry.id === "session-manager");
-  const tabs = [
-    { id: "config", label: t.tabConfig },
-    sessionEntry ? { id: "sessions", label: t.tabSessions } : null,
-    { id: "appearance", label: t.tabAppearance },
-    { id: "agents", label: t.tabAgents }
-  ].filter(Boolean);
+  const items = [
+    { value: "bridge", label: t.tabBridge },
+    { value: "sessions", label: t.tabSessions },
+    { value: "beautify", label: t.tabBeautify }
+  ].map((item) => ({ ...item, id: tabsId + "-" + item.value, panelId: tabsId + "-" + item.value + "-panel" }));
   let body = null;
-  if (tab === "config") body = h(ConfigPanel, { ...props, t });
-  else if (tab === "agents") body = h(AgentsPanel, null);
-  else if (tab === "appearance") body = h(AppearancePanel, null);
-  else if (tab === "sessions" && sessionEntry) body = h(sessionEntry.Component, { id: "session-manager", close: props.close });
+  if (tab === "bridge") body = h(BridgeTab, { ...props, t });
+  else if (tab === "sessions") body = h(SessionsTab, { t, entry: sessionEntry, close: props.close });
+  else body = h(BeautifyTab, { t });
+  const tabs = typeof P.SegmentedTabs === "function" ? h(P.SegmentedTabs, { size: "sm", label: t.tabsLabel, value: tab, onChange: (next) => setTab(next), items }) : h(
+    "div",
+    { role: "tablist", "aria-label": t.tabsLabel },
+    items.map((item) => h("button", { key: item.value, id: item.id, type: "button", role: "tab", "aria-selected": tab === item.value, onClick: () => setTab(item.value) }, item.label))
+  );
   return h(
     "div",
     { className: "acpb-root" },
-    h(
-      "div",
-      { className: "acpb-tabs", role: "tablist" },
-      tabs.map(
-        (item) => h(
-          "button",
-          {
-            key: item.id,
-            type: "button",
-            role: "tab",
-            "aria-selected": tab === item.id,
-            className: "acpb-tab" + (tab === item.id ? " is-active" : ""),
-            onClick: () => setTab(item.id)
-          },
-          item.label
-        )
-      )
-    ),
-    h("section", { className: "acpb-body", role: "tabpanel" }, body)
+    h("div", { className: "acpb-tabs" }, tabs),
+    h("div", { className: "acpb-body", role: "tabpanel", id: tabsId + "-" + tab + "-panel", "aria-labelledby": tabsId + "-" + tab }, body)
   );
 }
 var CSS = [
-  ".acpb-root{display:flex;flex-direction:column;gap:2px;max-width:760px;padding:2px 2px 28px;color:var(--dsw-alias-label-primary)}",
-  ".acpb-tabs{display:flex;gap:20px;border-bottom:0.5px solid var(--dsw-alias-border-l2)}",
-  ".acpb-tab{appearance:none;border:0;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:13px;line-height:20px;padding:6px 0 8px;margin-bottom:-0.5px;border-bottom:1.5px solid transparent;cursor:pointer}",
-  ".acpb-tab:hover{color:var(--dsw-alias-label-primary)}",
-  ".acpb-tab.is-active{color:var(--dsw-alias-label-primary);font-weight:600;border-bottom-color:var(--dsw-alias-state-business-primary)}",
-  ".acpb-body{min-width:0;padding-top:4px}",
-  ".acpb-panel{display:flex;flex-direction:column}",
-  ".acpb-pref{display:flex;align-items:center;justify-content:space-between;gap:24px;padding:14px 0;border-bottom:0.5px solid var(--dsw-alias-border-l2)}",
-  ".acpb-pref:last-child{border-bottom:0}",
-  ".acpb-prefText{display:flex;flex-direction:column;gap:3px;min-width:0}",
-  ".acpb-prefTitle{font-size:14px;line-height:20px}",
-  ".acpb-prefHint{font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary)}",
-  ".acpb-swatches{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:8px}",
-  ".acpb-swatch{box-sizing:border-box;width:22px;height:22px;padding:0;border:1px solid var(--dsw-alias-border-l2);border-radius:50%;background-clip:padding-box;cursor:pointer}",
-  ".acpb-swatch.is-default{background:linear-gradient(135deg,#ffffff 0 47%,#c4c8ce 47% 53%,#1b1c1f 53% 100%)}",
-  ".acpb-swatch.is-selected{box-shadow:0 0 0 2px var(--dsw-alias-bg-base),0 0 0 3.5px var(--dsw-alias-label-primary)}",
-  ".acpb-toggle{position:relative;flex:none;width:36px;height:20px;padding:0;border:1px solid var(--dsw-alias-border-l2);border-radius:999px;background:var(--dsw-alias-bg-layer-3);cursor:pointer}",
-  ".acpb-toggle.is-on{background:var(--dsw-alias-state-business-primary);border-color:transparent}",
-  ".acpb-note{margin:0;font-size:12px;line-height:1.55;color:var(--dsw-alias-label-tertiary)}",
-  ".acpb-error{margin:0;font-size:12px;color:var(--dsw-alias-state-error-primary)}",
-  ".acpb-agents{display:flex;flex-direction:column;gap:12px;padding-top:8px}",
-  ".acpb-agentsHead{display:flex;align-items:flex-start;justify-content:space-between;gap:16px}",
-  ".acpb-cardTitle{font-size:14px;font-weight:600;margin:0 0 4px}",
-  ".acpb-btn{appearance:none;border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);border-radius:8px;padding:5px 12px;font:inherit;font-size:12px;cursor:pointer;flex:none}",
-  ".acpb-btn:disabled{opacity:.55;cursor:default}",
-  ".acpb-agentList{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}",
-  ".acpb-agent{border:0.5px solid var(--dsw-alias-border-l2);border-radius:10px;padding:10px 12px;background:var(--dsw-alias-bg-layer-1)}",
-  ".acpb-agentHead{display:flex;align-items:center;justify-content:space-between;gap:10px}",
-  ".acpb-agentName{font-size:13px;font-weight:620}",
-  ".acpb-agentStatus{font-size:11px;padding:1px 8px;border-radius:999px;border:1px solid var(--dsw-alias-border-l2);color:var(--dsw-alias-label-secondary)}",
-  '.acpb-agentStatus[data-status="ready"]{color:var(--dsw-alias-state-business-primary);border-color:color-mix(in srgb,var(--dsw-alias-state-business-primary) 45%,transparent)}',
-  '.acpb-agentStatus[data-status="adapter"]{color:var(--dsw-alias-state-warn-primary);border-color:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 45%,transparent)}',
-  ".acpb-agentMeta{margin-top:4px;font-size:12px;color:var(--dsw-alias-label-secondary)}",
-  ".acpb-agentPath{margin-top:2px;font-size:11px;color:var(--dsw-alias-label-tertiary);word-break:break-all}",
-  ".acpb-agentHint{margin-top:4px;font-size:11px;color:var(--dsw-alias-label-tertiary)}"
+  ".acpb-root{display:flex;flex-direction:column;gap:20px;max-width:720px;color:var(--dsw-alias-label-primary)}",
+  ".acpb-tabs{display:flex}",
+  ".acpb-body{display:flex;flex-direction:column;gap:28px;min-width:0}",
+  ".acpb-section{display:flex;flex-direction:column;min-width:0}",
+  ".acpb-sectionHead{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin-bottom:8px}",
+  ".acpb-sectionText{min-width:0}",
+  ".acpb-sectionTitle{margin:0;font-size:16px;line-height:24px;font-weight:500;color:var(--dsw-alias-label-primary)}",
+  ".acpb-sectionIntro{margin:4px 0 0;font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary)}",
+  ".acpb-row{display:flex;align-items:center;justify-content:space-between;gap:24px;padding:16px 0;border-bottom:0.5px solid var(--dsw-alias-border-l2)}",
+  ".acpb-row:last-child{border-bottom:0}",
+  ".acpb-rowText{min-width:0}",
+  ".acpb-rowTitle{font-size:14px;line-height:20px}",
+  ".acpb-row[data-disabled=true] .acpb-rowTitle{color:var(--dsw-alias-label-tertiary)}",
+  ".acpb-rowHint{margin-top:4px;font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary)}",
+  ".acpb-rowControl{flex:none;display:flex;align-items:center}",
+  ".acpb-swatches{display:flex;gap:8px;flex-wrap:wrap}",
+  ".acpb-swatch{box-sizing:border-box;width:20px;height:20px;padding:0;border-radius:50%;border:0.5px solid var(--dsw-alias-border-l3);cursor:pointer}",
+  ".acpb-swatch.is-default{background:conic-gradient(var(--dsw-alias-brand-primary) 0 50%,var(--dsw-alias-label-tertiary) 0)}",
+  ".acpb-swatch[aria-checked=true]{box-shadow:0 0 0 2px var(--dsw-specific-settings-fill,var(--dsw-alias-bg-layer-1)),0 0 0 3.5px var(--dsw-alias-label-primary)}",
+  ".acpb-swatch[disabled]{opacity:.4;cursor:default}",
+  ".acpb-error{margin:0;font-size:12px;line-height:18px;color:var(--dsw-alias-state-error-primary)}",
+  ".acpb-agentList{list-style:none;margin:4px 0 0;padding:0;display:flex;flex-direction:column;gap:8px}",
+  ".acpb-agent{border:0.5px solid var(--dsw-alias-settings-card-stroke);background:var(--dsw-alias-settings-card-fill);border-radius:var(--dsw-radius-xl);padding:12px 14px}",
+  ".acpb-agentHead{display:flex;align-items:center;gap:8px}",
+  ".acpb-agentDot{flex:none;width:8px;height:8px;border-radius:50%;background:var(--dsw-alias-label-tertiary)}",
+  ".acpb-agentDot[data-status=ready]{background:var(--dsw-alias-state-success-primary)}",
+  ".acpb-agentDot[data-status=adapter]{background:var(--dsw-alias-state-warn-primary)}",
+  ".acpb-agentName{font-size:14px;line-height:22px;font-weight:500}",
+  ".acpb-agentStatus{margin-left:auto;font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary)}",
+  ".acpb-agentMeta{margin-top:2px;font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary)}",
+  ".acpb-agentPath{margin-top:2px;font-size:11px;line-height:16px;color:var(--dsw-alias-label-tertiary);word-break:break-all}",
+  ".acpb-embed{min-width:0}"
 ].join("\n");
 function BridgeIcon({ size = 16 }) {
   return h(
@@ -16566,23 +16893,6 @@ window.__ModuleLoader__.load({
         for (const module of modules) {
           if (module && typeof module.apply === 'function') module.apply(ctx);
         }
-        // zui team row: DSH no longer passes onTeamToggle, so back it with the
-        // same agentTeams remote the official team plugin calls.
-        // remote.agentTeams is a nested service: injecting only 'remote' yields a
-        // scope whose .remote has no agentTeams property. Mirror the official team
-        // plugin's inject path so the seat can call the shipped setEnabled.
-        ctx.inject(['remote', 'remote.agentTeams'], (scope) => {
-          const teams = scope.remote === undefined ? undefined : scope.remote.agentTeams;
-          window.__DSH_ACP_BRIDGE_TEAM_TOGGLE__ = async (sessionId, enabled) => {
-            if (!teams || typeof teams.setEnabled !== 'function') return 'agentTeams service unavailable';
-            const result = await teams.setEnabled(sessionId, enabled);
-            if (!result || result.ok !== false) return null;
-            return result.error === undefined ? 'agentTeams.setEnabled failed' : result.error.message;
-          };
-          return () => {
-            window.__DSH_ACP_BRIDGE_TEAM_TOGGLE__ = undefined;
-          };
-        });
       },
     };
   },

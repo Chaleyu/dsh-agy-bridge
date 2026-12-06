@@ -4,11 +4,13 @@ import type { AdapterRegistrationHandle, LlmConfigurableProvider } from '@deepse
 import { AgyAcpAdapter } from './adapter.js';
 import { Config, DEFAULT_PROVIDER_NAME, resolveBridgeConfig, type RawPluginConfig } from './config.js';
 import { Semaphore } from './concurrency.js';
-import { mountAgents } from './agents.js';
+import { detectAcpCapableAgents, mountAgents } from './agents.js';
 import { mountSessionManager } from './session-manager.js';
 import { mountZui } from './zui.js';
 import { agyDriver } from './drivers/agy.js';
+import { createGenericAcpDriver } from './drivers/generic.js';
 import type { ImageBytesLoader } from './session-sync.js';
+import type { ResolvedBridgeConfig } from './types.js';
 import { registerAgyImageTool } from './tools/agy-image.js';
 import { installDelegationGuide, installSessionModelTracker } from './tools/delegation-guide.js';
 import {
@@ -108,6 +110,61 @@ export function apply(ctx: Context, config: RawPluginConfig = {}): void {
   lastTierName = adapter.catalog.tier?.name;
   adapterHandle = ctx.llm.registerAdapter([initial.providerId], adapter);
   if (lastTierName) directoryHandle.replace([makeDirectoryEntry()]);
+
+  // -------------------------------------------------------------------------
+  // Extra ACP backends. Every detected ACP-capable binary (`codex-acp`,
+  // `opencode`, `claude-code-acp`, …) gets its own provider route on the same
+  // adapter, driver seam and global semaphore, so backends coexist instead of
+  // competing for one slot. A backend that cannot start surfaces as a provider
+  // error, never as a boot failure.
+  // -------------------------------------------------------------------------
+  const extraAdapters: AgyAcpAdapter[] = [];
+  const extraHandles: AdapterRegistrationHandle[] = [];
+  const extraDirectories: Array<{ replace(entries: LlmConfigurableProvider[]): void }> = [];
+  const wantedAgents = new Set(initial.additionalAcpAgents);
+  for (const detected of detectAcpCapableAgents()) {
+    if (detected.id === agyDriver.id) continue;
+    if (wantedAgents.size > 0 && !wantedAgents.has(detected.id)) continue;
+    const providerId = detected.id + '-acp';
+    const providerName = detected.name + ' (ACP)';
+    const driver = createGenericAcpDriver({
+      id: detected.id,
+      displayName: detected.name,
+      binaryPath: detected.path,
+      argv: detected.acpArgv,
+      pluginVersion: '0.2.6',
+    });
+    const extraConfig = (): ResolvedBridgeConfig => ({
+      ...settings(),
+      providerId,
+      providerName,
+      agyPath: detected.path,
+      defaultModel: undefined,
+    });
+    const entry = (error?: string): LlmConfigurableProvider => ({
+      provider: providerId,
+      displayName: providerName,
+      settingsNs,
+      settingsPath: [],
+      declared: false,
+      nativeAuth: { env: [], oauth: true },
+      ...(error ? { error } : {}),
+    });
+    const directory = ctx.llm.registerConfigurableProviders([entry()]);
+    const extra = new AgyAcpAdapter({
+      getConfig: extraConfig,
+      driver,
+      limiter,
+      loadImage,
+      onCatalogError: (error) => {
+        if (disposed) return;
+        directory.replace([entry(error)]);
+      },
+    });
+    extraDirectories.push(directory);
+    extraAdapters.push(extra);
+    extraHandles.push(ctx.llm.registerAdapter([providerId], extra));
+  }
 
   // -------------------------------------------------------------------------
   // Tool layer: every entry point funnels back into the shared pool.
@@ -311,8 +368,12 @@ export function apply(ctx: Context, config: RawPluginConfig = {}): void {
     try { disposeReadImage?.(); } catch { /* already disposed */ }
     try { disposeImageRelay?.(); } catch { /* already disposed */ }
     try { disposeAgyImage?.(); } catch { /* already disposed */ }
+    for (const handle of extraHandles) {
+      try { handle(); } catch { /* already disposed */ }
+    }
     tracker.dispose();
     void adapter.dispose().catch(() => { /* context is unwinding */ });
+    for (const extra of extraAdapters) void extra.dispose().catch(() => { /* context is unwinding */ });
   });
 }
 

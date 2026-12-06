@@ -10,12 +10,13 @@ import { execFile } from 'node:child_process';
 import { accessSync, constants } from 'node:fs';
 import { homedir } from 'node:os';
 import { delimiter, join } from 'node:path';
-const CANDIDATES = [
+export const CANDIDATES = [
     {
         id: 'agy',
         name: 'Antigravity (agy)',
         binaries: ['agy'],
         native: ['agy'],
+        acpArgv: ['acp', '--stdio'],
         note: 'dsh-acp-bridge 自带的 ACP 底座。',
     },
     {
@@ -133,6 +134,27 @@ export async function detectAgents(force = false) {
     }));
     cache = { at: Date.now(), agents };
     return agents;
+}
+export function detectAcpCapableAgents() {
+    const found = [];
+    for (const candidate of CANDIDATES) {
+        if (candidate.native.length === 0)
+            continue;
+        const name = candidate.binaries.find((binary) => candidate.native.includes(binary) && resolveBinary(binary) !== null);
+        if (!name)
+            continue;
+        const path = resolveBinary(name);
+        if (!path)
+            continue;
+        found.push({
+            id: candidate.id,
+            name: candidate.name,
+            binary: name,
+            path,
+            acpArgv: candidate.acpArgv ?? [],
+        });
+    }
+    return found;
 }
 const ROUTE_PATH = '/api/dsh-acp-bridge/agents';
 function json(res, value, status = 200) {

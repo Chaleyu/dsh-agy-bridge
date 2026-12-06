@@ -254,9 +254,31 @@ Islands 自带的模型选择器已退役：`conversation.input.model` 座位只
 座位卸载，composer 回到 DSH 原生选择器，并触发 `acp-bridge:model-picker` 事件让改动
 即时生效，不需要重载。
 
-面板里的「启用智能体团队协作」走 `remote.agentTeams.setEnabled`（官方 agent-team
-同一注入路径）；vendor 副本在该服务缺席时退回 `window.__DSH_ACP_BRIDGE_TEAM_TOGGLE__`，
-两者都没有才提示不可用。
+双栏面板不再自己画「启用智能体团队协作」。座位把 `conversation.input.model.options` 与
+`conversation.input.model.pane` 子槽位里其它插件的注册投影进菜单，并补上官方 owner 控件
+（`locked` / `dismiss` / `reportFailure` / `openPane`），所以 agent-team 的开关行与二次确认
+面板、pstack 的 Poteto 工作流开关都以原生组件出现，行为与原生选择器一致。子槽位不能由
+本插件重新声明（SlotCore 会抛 already declared），这里是投影而不是接管。
+
+## 多个 ACP 后端共存
+
+agy 不是唯一的 ACP 后端。Host 半边启动时会扫描 PATH（含 `/opt/homebrew/bin`、
+`~/.local/bin`、`~/.npm-global/bin`、`~/.bun/bin`），把每个能自己说 ACP 的二进制
+分别挂成一个 provider 路由：
+
+| 探测到 | provider 路由 | ACP 启动方式 |
+| --- | --- | --- |
+| `agy` | `agy-acp` | `agy acp --stdio` |
+| `codex-acp` | `codex-acp` | 直接 stdio（`@agentclientprotocol/codex-acp`） |
+| `opencode` | `opencode-acp` | 直接 stdio |
+| `claude-code-acp` / `claude-agent-acp` | `claude-acp` | 直接 stdio |
+
+每个后端共用同一个 adapter、driver 接缝和全局信号量，所以它们**同时存在**而不是互相
+挤占。`additionalAcpAgents` 留空表示自动挂载所有探测到的后端；填 id 列表（如
+`['codex']`）则只挂这些。某个后端起不来只体现为该 provider 的 error，不会拖垮启动。
+
+工具层（`agy_web_search` / `read_image_agy` / `agy_image` / `subagent_agy_ui`）
+仍然只走 agy；其它后端作为主对话模型使用。
 
 ## 模型与思考档位
 

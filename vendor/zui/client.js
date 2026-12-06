@@ -151,6 +151,7 @@
       'model.count': '{count} 个模型',
       'model.providers': '模型服务',
       'model.models': '模型',
+      'model.back': '返回',
       'team.toggle': '启用智能体团队协作',
       'trigger.request': '收到执行请求',
       'trigger.continue': '收到继续请求',
@@ -252,6 +253,7 @@
       'model.count': '{count} models',
       'model.providers': 'Providers',
       'model.models': 'Models',
+      'model.back': 'Back',
       'team.toggle': 'Enable agent team collaboration',
       'trigger.request': 'Received a run request',
       'trigger.continue': 'Received a continue request',
@@ -424,7 +426,22 @@
     '.dsc-popover--wide{min-width:min(300px,100vw - 24px);max-width:min(460px,100vw - 24px)}',
     '.dsc-modelpop{display:flex;flex-direction:column;gap:1px;box-sizing:border-box;padding:3px}',
     '.dsc-modelpop-cols{display:flex;gap:6px;align-items:stretch;min-height:0}',
-    '.dsc-modelpop-side{flex:none;width:128px;max-height:min(280px,38dvh);overflow:hidden auto;display:flex;flex-direction:column;gap:1px}',
+    '.dsc-modelpop-side{flex:none;width:36px;max-height:min(280px,38dvh);overflow:hidden auto;display:flex;flex-direction:column;align-items:center;gap:2px;padding-right:5px;border-right:0.5px solid var(--dsw-alias-border-l1)}',
+    '.dsc-modelpop-side .dsc-mrow{justify-content:center;width:32px;min-height:32px;height:32px;padding:0}',
+    '.dsc-vlogo{flex:none;display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:7px;background:color-mix(in srgb,var(--dsc-vc,var(--dsw-alias-label-secondary)) 14%,transparent);color:var(--dsc-vc,var(--dsw-alias-label-primary))}',
+    '.dsc-vlogo svg{display:block;width:16px;height:16px}',
+    '.dsc-vlogo-letter{font-size:12px;line-height:1;font-weight:600}',
+    '.dsc-modelpop[data-pane]>:not(.dsc-modelpop-detail){display:none}',
+    '.dsc-modelpop-detail{display:flex;flex-direction:column;min-width:260px}',
+    '.dsc-modelpop-detailhead{display:flex;align-items:center;gap:4px;min-height:30px;margin-bottom:3px;padding:0 2px 3px;border-bottom:0.5px solid var(--dsw-alias-border-l1)}',
+    '.dsc-modelpop-detailtitle{font-size:13px;line-height:20px;font-weight:500;color:var(--dsw-alias-label-primary)}',
+    '.dsc-modelpop-options{display:flex;flex-direction:column;gap:1px;margin-top:3px;padding-top:3px;border-top:0.5px solid var(--dsw-alias-border-l1)}',
+    '.acpb-quotaHost{flex:none;padding:2px 0 10px}',
+    '.dsc-quota-side{box-sizing:border-box;padding:8px 10px 6px;border:0.5px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-lg,10px);background:color-mix(in srgb,var(--dsw-alias-interactive-bg-hover) 60%,transparent);font-size:13px}',
+    '.dsc-quota-side .dsc-quota-pop{width:auto;padding:0}',
+    '.dsc-quota-side .dsc-quota-row{margin-top:6px}',
+    '.dsc-quota-side .dsc-quota-value{font-size:13px;line-height:18px}',
+    '.dsc-quota-side .dsc-quota-foot{margin-top:6px;padding-top:4px}',
     // 模型列按最宽行收紧（width:max-content）；行自身放开 100% 宽，
     // 由列的 flex stretch 对齐——短名字后面不再拖一长段空白。
     '.dsc-modelpop-main{flex:0 1 auto;width:max-content;max-width:100%;min-width:0;max-height:min(280px,38dvh);overflow:hidden auto;display:flex;flex-direction:column;gap:1px}',
@@ -2654,16 +2671,306 @@
         );
       }
 
-      function ModelSeat({ locked, available, seatFailed, directory, load, select, resolveText, t, lang, renderSlot, useProjection, onTeamToggle }) {
+      // ------------------------------------------------------------------
+      // Native model-menu children (ACP Bridge)
+      // The stock ModelSelect entry declares conversation.input.model.label /
+      // .options / .pane. SlotCore rejects a second declaration of the same child
+      // slot, so this seat cannot declare them; instead it projects whatever other
+      // plugins registered there (official agent-team row + pane, pstack workflow
+      // switch, …) with the same props the renderer would hand them: the session
+      // standard hooks, the entry's own inject face (hooks bound to useXxx), its
+      // locale-bound t, and the owner controls (locked/dismiss/reportFailure/openPane).
+      // ------------------------------------------------------------------
+
+      const EMPTY_LIST = [];
+      const NOOP = () => {};
+
+      function createForeignSlots(ctx) {
+        const injectCache = typeof WeakMap === 'function' ? new WeakMap() : null;
+        const tCache = new Map();
+        const bindT = (ns) => {
+          if (typeof ns !== 'string' || ns === '') return undefined;
+          if (!tCache.has(ns)) {
+            let bound;
+            try {
+              bound = ctx.locale.bind(ns);
+            } catch (error) {
+              bound = undefined;
+            }
+            tCache.set(ns, bound);
+          }
+          return tCache.get(ns);
+        };
+        const injected = (entry, sessionId) => {
+          const inject = typeof entry.inject === 'function' ? entry.inject : entry.options && entry.options.inject;
+          if (typeof inject !== 'function') return {};
+          let bySession = injectCache ? injectCache.get(entry) : undefined;
+          if (!bySession) {
+            bySession = new Map();
+            if (injectCache) injectCache.set(entry, bySession);
+          }
+          let out = bySession.get(sessionId);
+          if (!out) {
+            const face = inject(sessionId) || {};
+            const { hooks, keyedHooks, ...rest } = face;
+            out = rest;
+            if (hooks && typeof hooks === 'object') {
+              for (const name of Object.keys(hooks)) {
+                out['use' + name.charAt(0).toUpperCase() + name.slice(1)] = observableHookOf(hooks[name]);
+              }
+            }
+            bySession.set(sessionId, out);
+          }
+          return out;
+        };
+        return {
+          entries(key) {
+            try {
+              const list = ctx.slots.entriesOfSlot(key);
+              return Array.isArray(list) ? list : EMPTY_LIST;
+            } catch (error) {
+              return EMPTY_LIST;
+            }
+          },
+          subscribe(key, fn) {
+            try {
+              return ctx.slots.subscribe(key, fn);
+            } catch (error) {
+              return NOOP;
+            }
+          },
+          version(key) {
+            try {
+              return ctx.slots.getVersion(key);
+            } catch (error) {
+              return 0;
+            }
+          },
+          props(entry, sessionId) {
+            const t = bindT(entry.locale ?? (entry.options && entry.options.locale));
+            return t === undefined ? injected(entry, sessionId) : { ...injected(entry, sessionId), t };
+          },
+        };
+      }
+
+      /** Re-render when registrations of a projected child slot change. */
+      function useForeignSlotVersion(foreign, key) {
+        return useSyncExternalStore(
+          foreign ? (listener) => foreign.subscribe(key, listener) : () => NOOP,
+          foreign ? () => foreign.version(key) : () => 0,
+        );
+      }
+
+      /** One contribution's failure stays inside its row, like the renderer's entry boundary. */
+      class ForeignBoundary extends React.Component {
+        constructor(props) {
+          super(props);
+          this.state = { failed: false };
+        }
+        static getDerivedStateFromError() {
+          return { failed: true };
+        }
+        componentDidCatch(error) {
+          console.error('[' + PLUGIN_ID + '] model menu contribution crashed', error);
+        }
+        render() {
+          return this.state.failed ? this.props.fallback ?? null : this.props.children;
+        }
+      }
+
+      function standardPropsOf(base) {
+        const out = {};
+        for (const key of Object.keys(base)) {
+          if (key === 'sessionId' || (key.startsWith('use') && typeof base[key] === 'function')) out[key] = base[key];
+        }
+        return out;
+      }
+
+      function renderForeign(foreign, entry, base, owner, fallback, index) {
+        const Component = entry && entry.component;
+        if (typeof Component !== 'function' && !(Component && typeof Component === 'object')) return fallback ?? null;
+        const options = entry.options || {};
+        const key = options.id ?? options.key ?? 'entry-' + (index ?? 0);
+        return h(
+          ForeignBoundary,
+          { key, fallback: fallback ?? null },
+          h(Component, { ...standardPropsOf(base), ...foreign.props(entry, base.sessionId), ...owner }),
+        );
+      }
+
+      // ------------------------------------------------------------------
+      // Vendor marks for the provider rail. Simple geometric marks drawn here
+      // (no third-party logo assets are bundled); unknown providers get a monogram.
+      // ------------------------------------------------------------------
+
+      const VENDORS = [
+        { test: /deepseek/, kind: 'deepseek', color: '#4D6BFE' },
+        { test: /antigravity|\bagy\b|agy-|gemini|google|vertex/, kind: 'gemini', color: '#4796E3' },
+        { test: /anthropic|claude/, kind: 'claude', color: '#D97757' },
+        { test: /openai|codex|gpt|azure/, kind: 'openai' },
+        { test: /moonshot|kimi/, kind: 'moon' },
+        { test: /zhipu|glm|z\.?ai|bigmodel/, kind: 'zai', color: '#3859FF' },
+        { test: /qwen|tongyi|dashscope|aliyun|alibaba|bailian/, kind: 'qwen', color: '#615CED' },
+        { test: /xiaomi|mimo/, kind: 'mi', color: '#FF6900' },
+        { test: /minimax/, kind: 'minimax', color: '#E2167E' },
+        { test: /\bxai\b|x-ai|grok/, kind: 'xai' },
+        { test: /openrouter/, kind: 'openrouter', color: '#6566F1' },
+        { test: /ollama|lm-?studio|llama|local/, kind: 'local' },
+      ];
+
+      let fishLogo = null;
+      try {
+        const primitives = require('@deepseek-ai/dsh-client-ui-primitives');
+        if (primitives && typeof primitives.FISH_LOGO_PATH === 'string') {
+          fishLogo = { path: primitives.FISH_LOGO_PATH, viewBox: primitives.FISH_LOGO_VIEWBOX || '0 0 24 24' };
+        }
+      } catch (error) {
+        fishLogo = null;
+      }
+
+      function vendorOf(id, name) {
+        const text = (String(id || '') + ' ' + String(name || '')).toLowerCase();
+        return VENDORS.find((vendor) => vendor.test.test(text)) || null;
+      }
+
+      function vendorGlyph(kind) {
+        const S = { fill: 'none', stroke: 'currentColor', strokeLinecap: 'round', strokeLinejoin: 'round' };
+        const box = (children, viewBox) => h('svg', { viewBox: viewBox || '0 0 24 24', width: 16, height: 16, 'aria-hidden': true, focusable: false }, children);
+        switch (kind) {
+          case 'deepseek':
+            if (fishLogo) return box([h('path', { key: 'p', d: fishLogo.path, fill: 'currentColor' })], fishLogo.viewBox);
+            return null;
+          case 'gemini':
+            return box([h('path', { key: 'p', fill: 'currentColor', d: 'M12 2c.55 5.3 4.7 9.45 10 10-5.3.55-9.45 4.7-10 10-.55-5.3-4.7-9.45-10-10 5.3-.55 9.45-4.7 10-10z' })]);
+          case 'claude': {
+            const rays = [];
+            for (let index = 0; index < 12; index += 1) {
+              const angle = (Math.PI * 2 * index) / 12;
+              const outer = index % 2 === 0 ? 10 : 7.5;
+              rays.push(h('path', { key: index, ...S, strokeWidth: 2.2, d: 'M' + (12 + 2.6 * Math.cos(angle)).toFixed(2) + ' ' + (12 + 2.6 * Math.sin(angle)).toFixed(2) + 'L' + (12 + outer * Math.cos(angle)).toFixed(2) + ' ' + (12 + outer * Math.sin(angle)).toFixed(2) }));
+            }
+            return box(rays);
+          }
+          case 'openai':
+            return box([0, 60, 120].map((deg) => h('ellipse', { key: deg, ...S, strokeWidth: 1.7, cx: 12, cy: 12, rx: 4.2, ry: 9, transform: 'rotate(' + deg + ' 12 12)' })));
+          case 'moon':
+            return box([h('path', { key: 'p', fill: 'currentColor', d: 'M14.5 3a9 9 0 1 0 6.6 14.9A7.4 7.4 0 0 1 14.5 3z' })]);
+          case 'zai':
+            return box([h('path', { key: 'p', ...S, strokeWidth: 2.4, d: 'M6 6.5h12L6 17.5h12' })]);
+          case 'qwen':
+            return box([h('path', { key: 'p', ...S, strokeWidth: 2, d: 'M12 3l7.8 4.5v9L12 21l-7.8-4.5v-9z' }), h('path', { key: 'q', ...S, strokeWidth: 2, d: 'M12 8.5v7M8.8 10.2l6.4 3.6M15.2 10.2l-6.4 3.6' })]);
+          case 'mi':
+            return box([h('path', { key: 'p', ...S, strokeWidth: 2.2, d: 'M5.5 17V8.5h7.2a2.3 2.3 0 0 1 2.3 2.3V17M10.2 17v-5M18.5 8.5V17' })]);
+          case 'minimax':
+            return box([h('path', { key: 'p', ...S, strokeWidth: 2.2, d: 'M4 13v-2M8 17V7M12 20V4M16 16V8M20 13v-2' })]);
+          case 'xai':
+            return box([h('path', { key: 'p', ...S, strokeWidth: 2.2, d: 'M5 5l14 14M19 5l-5.5 5.5M10.5 13.5L5 19' })]);
+          case 'openrouter':
+            return box([h('path', { key: 'p', ...S, strokeWidth: 2, d: 'M3 12h6l5-5h6M9 12l5 5h6M17 4.5L20 7l-3 2.5M17 14.5l3 2.5-3 2.5' })]);
+          case 'local':
+            return box([h('rect', { key: 'r', ...S, strokeWidth: 2, x: 3.5, y: 4.5, width: 17, height: 12, rx: 2 }), h('path', { key: 'p', ...S, strokeWidth: 2, d: 'M9 20h6M12 16.5V20' })]);
+          default:
+            return null;
+        }
+      }
+
+      function VendorLogo({ id, name }) {
+        const vendor = vendorOf(id, name);
+        const glyph = vendor ? vendorGlyph(vendor.kind) : null;
+        const label = String(name || id || '?').trim();
+        return h(
+          'span',
+          { className: 'dsc-vlogo', 'data-vendor': vendor ? vendor.kind : 'other', style: vendor && vendor.color ? { '--dsc-vc': vendor.color } : undefined, 'aria-hidden': true },
+          glyph || h('span', { className: 'dsc-vlogo-letter' }, label.charAt(0).toUpperCase()),
+        );
+      }
+
+      // ------------------------------------------------------------------
+      // GLM quota card at the top of the workspace sidebar (ACP Bridge).
+      // Replaces the composer ring: same data, same Host route, same panel body.
+      // The workspace browser owns no slot above its section header, so the card
+      // mounts through shell.overlay and portals into an anchor placed as the
+      // first child of the browser root ([data-sidebar-workspace-header] parent).
+      // ------------------------------------------------------------------
+
+      const QUOTA_PREF = 'acp-bridge:sidebar-quota';
+
+      function quotaPrefOn() {
+        try {
+          return window.localStorage.getItem(QUOTA_PREF) !== 'off';
+        } catch (error) {
+          return true;
+        }
+      }
+
+      function useSidebarAnchor(enabled) {
+        const [host, setHost] = useState(null);
+        useEffect(() => {
+          if (!enabled) {
+            setHost(null);
+            return undefined;
+          }
+          let anchor = null;
+          const attach = () => {
+            const header = document.querySelector('[data-sidebar-workspace-header]');
+            const target = header ? header.parentElement : null;
+            if (!anchor) {
+              anchor = document.createElement('div');
+              anchor.className = 'acpb-quotaHost';
+            }
+            if (!target || target.getBoundingClientRect().width < 160) {
+              if (anchor.isConnected) anchor.remove();
+              setHost(null);
+              return;
+            }
+            if (target.firstElementChild !== anchor) target.insertBefore(anchor, target.firstElementChild);
+            setHost(anchor);
+          };
+          attach();
+          const timer = window.setInterval(attach, 800);
+          return () => {
+            window.clearInterval(timer);
+            if (anchor) anchor.remove();
+            setHost(null);
+          };
+        }, [enabled]);
+        return host;
+      }
+
+      function SidebarQuota({ t, lang }) {
+        const [on, setOn] = useState(quotaPrefOn);
+        useEffect(() => {
+          const sync = () => setOn(quotaPrefOn());
+          window.addEventListener(QUOTA_PREF, sync);
+          return () => window.removeEventListener(QUOTA_PREF, sync);
+        }, []);
+        const quota = useQuota(on);
+        const snap = quota.snap;
+        const empty = snap !== null && !snap.fiveHour && !snap.weekly && !snap.tool;
+        const visible = on && quota.absent === null && !empty && (snap !== null || quota.error !== null);
+        const host = useSidebarAnchor(visible);
+        if (!visible || !host) return null;
+        return ReactDOM.createPortal(
+          h('div', { className: 'dsc-quota-side', role: 'region', 'aria-label': t('quota.title') },
+            h(QuotaPanel, { quota, t, lang, onRefresh: () => void quota.refresh(true), onClose: NOOP, onEnter: NOOP, onLeave: NOOP })),
+          host,
+        );
+      }
+
+      function ModelSeat(props) {
+        const { locked, available, seatFailed, directory, load, select, resolveText, t, lang, foreign } = props;
         // 目录解析失败时显式抛错 → 条目弃用 → 内置选择器接管（渲染 null 会把座位顶没）。
         if (seatFailed) throw new Error('model directory unavailable - yielding seat to the built-in picker');
         const state = useSyncExternalStore(
           directory ? (listener) => directory.subscribe(listener) : () => () => {},
           directory ? () => directory.getSnapshot() : () => EMPTY_DIRECTORY,
         );
-        const teamMode = typeof useProjection === 'function' ? useProjection('agentTeam') : undefined;
-        const teamEnabled = teamMode && typeof teamMode === 'object' ? teamMode.enabled === true : undefined;
-        const [teamPending, setTeamPending] = useState(false);
+        // Plugin rows of the native model menu (agent team, pstack workflow…) and
+        // their drill-down panes. pane = { key, title } while a pane is open.
+        const [pane, setPane] = useState(null);
+        useForeignSlotVersion(foreign, 'conversation.input.model.options');
+        useForeignSlotVersion(foreign, 'conversation.input.model.pane');
+        useForeignSlotVersion(foreign, 'conversation.input.model.label');
         const [open, setOpen] = useState(false);
         const [providerId, setProviderId] = useState(null);
         const [errorText, setErrorText] = useState(null);
@@ -2681,13 +2988,10 @@
         };
         const close = () => {
           setOpen(false);
+          setPane(null);
         };
 
         const current = state.current;
-        // 额度圆环：只在当前模型走 GLM Coding Plan 路由（provider id 含 coding，如 zai-coding-cn）时请求数据，
-        // 其余 provider 零请求、不渲染。hook 必须排在下面「座位不可用就返回 null」之前。
-        const codingPlan = current !== null && typeof current.provider === 'string' && current.provider.toLowerCase().includes('coding');
-        const quota = useQuota(codingPlan);
         let currentModel;
         for (const group of state.groups) {
           const hit = current !== null ? group.models.find((model) => group.id === current.provider && model.id === current.model) : undefined;
@@ -2786,13 +3090,11 @@
             h('span', null, model.name),
             placement === 'trigger' ? null : badge,
           );
-          // 座位运行时只在条目声明了 children 时才提供 renderSlot；未声明时直接用兜底。
-          if (typeof renderSlot !== 'function') return fallback;
-          return renderSlot(
-            'conversation.input.model.label',
-            { provider: { id: group.id, name: providerName(group) }, model, placement, selected },
-            { fallback },
-          );
+          // conversation.input.model.label is declared by the native seat; project
+          // its (single) contribution ourselves, falling back to the catalog name.
+          const labelEntry = foreign ? foreign.entries('conversation.input.model.label')[0] : undefined;
+          if (!labelEntry) return fallback;
+          return renderForeign(foreign, labelEntry, props, { provider: { id: group.id, name: providerName(group) }, model, placement, selected }, fallback);
         };
 
         const submit = (selection, options) => {
@@ -2830,11 +3132,30 @@
           if (load) load();
         };
 
+        const menuControls = { locked: Boolean(locked) || busy, dismiss: close, reportFailure: showError };
+        const openPane = (next) => {
+          if (next && typeof next.key === 'string') setPane({ key: next.key, title: String(next.title || '') });
+        };
+        function renderOptionRows() {
+          if (!foreign) return null;
+          const entries = foreign.entries('conversation.input.model.options');
+          if (entries.length === 0) return null;
+          const owner = { ...menuControls, openPane };
+          return h('div', { className: 'dsc-modelpop-options', role: 'group' },
+            entries.map((entry, index) => renderForeign(foreign, entry, props, owner, null, index)));
+        }
+        function renderPaneView() {
+          const entry = foreign ? foreign.entries('conversation.input.model.pane').find((item) => item.options && item.options.key === pane.key) : undefined;
+          return h('div', { className: 'dsc-modelpop-detail', key: 'detail' },
+            h('div', { className: 'dsc-modelpop-detailhead' },
+              h('button', { type: 'button', className: 'dsc-back', 'aria-label': t('model.back'), title: t('model.back'), onClick: () => setPane(null) }, ICON.chevronLeft()),
+              h('span', { className: 'dsc-modelpop-detailtitle' }, pane.title)),
+            entry ? renderForeign(foreign, entry, props, menuControls, null) : h('div', { className: 'dsc-modelpop-note' }, t('model.empty')));
+        }
+
         return h(
           'div',
           { className: 'dsc-modelseat' },
-          // 横排顺序：[额度圆环] [触发器]（两个浮层都 portal 到 body，不占位）。
-          h(QuotaRing, { key: 'quota', quota, t, lang }),
           switchToast ? h(SwitchToast, { key: switchToast.key, text: switchToast.text, onDone: () => setSwitchToast(null) }) : null,
           h(
             'button',
@@ -2869,7 +3190,8 @@
             { open, anchorRef, onClose: close, label: aria, wide: true, align: 'right' },
             h(
               'div',
-              { className: 'dsc-modelpop' },
+              { className: 'dsc-modelpop', 'data-pane': pane ? pane.key : undefined },
+              pane ? renderPaneView() : null,
               // 双列区：provider 列 + 模型列（必须包在 -cols 行里，底部区才能纵向堆叠占满）
               h(
                 'div',
@@ -2892,9 +3214,9 @@
                           setProviderId(group.id);
                         },
                         title: providerName(group) + ' · ' + t('model.count', { count: group.models.length }),
+                        'aria-label': providerName(group),
                       },
-                      h('span', { className: 'dsc-mrow-copy' },
-                        h('span', { className: 'dsc-mrow-name' }, providerName(group))),
+                      h(VendorLogo, { id: group.id, name: group.name }),
                     ),
                   ),
                 ),
@@ -2941,14 +3263,6 @@
                         }),
                 ),
               ),
-              // 宿主扩展选项（有的话）：紧跟双列区。
-              typeof renderSlot === 'function'
-                ? renderSlot('conversation.input.model.options', {
-                    locked: locked || busy,
-                    dismiss: close,
-                    reportFailure: showError,
-                  })
-                : null,
               // 推理等级：标题行（左标签 | 右当前值）+ ZCode 滑杆；仅一档时只显示标题。
               reasoning === undefined && currentModel ? null : effortPills.length > 0
                 ? h(
@@ -2971,38 +3285,9 @@
                       : null,
                   )
                 : null,
-              teamEnabled !== undefined
-                ? h(
-                    'div',
-                    { className: 'dsc-teamrow' },
-                    h('span', { className: 'dsc-teamrow-label' }, t('team.toggle')),
-                    h('button', {
-                      type: 'button',
-                      className: 'dsc-switch',
-                      role: 'switch',
-                      'aria-checked': teamEnabled === true,
-                      'aria-label': t('team.toggle'),
-                      'aria-disabled': busy || teamPending ? 'true' : undefined,
-                      'data-pending': teamPending ? 'true' : undefined,
-                      onClick: () => {
-                        if (busy || teamPending) return;
-                        // DSH 0.2.3 no longer hands the seat an onTeamToggle prop; the
-                        // merged bundle installs a remote-backed fallback instead.
-                        const toggle = typeof onTeamToggle === 'function'
-                          ? onTeamToggle
-                          : (typeof window !== 'undefined' ? window.__DSH_ACP_BRIDGE_TEAM_TOGGLE__ : undefined);
-                        if (typeof toggle !== 'function') {
-                          showError('agentTeams service unavailable');
-                          return;
-                        }
-                        setTeamPending(true);
-                        Promise.resolve(toggle(props.sessionId, !(teamEnabled === true))).then((failure) => {
-                          if (failure) showError(String(failure));
-                        }).finally(() => setTeamPending(false));
-                      },
-                    }, h('span', { className: 'dsc-switch-knob' })),
-                  )
-                : null,
+              // Native model-menu options (agent team summary, pstack workflow switch…),
+              // after model and reasoning controls exactly like the stock menu.
+              renderOptionRows(),
               errorText ? h('div', { className: 'dsc-modelpop-error', role: 'alert' }, errorText) : null,
             ),
           ),
@@ -4093,10 +4378,15 @@
               return undefined;
             }
           });
+          // GLM quota card at the top of the workspace sidebar.
+          ctx.slots.inject('shell.overlay', () =>
+            ctx.slots.register({ name: 'shell.overlay', id: 'acp-bridge-sidebar-quota', locale: NS }, (props) => h(SidebarQuota, { ...props, lang: currentLang() })),
+          );
           // 模型座位：modelDirectories 是可选服务。到位后接管 composer 自带的模型选择器
           // （同一份会话目录状态）；缺席的宿主上只是没有这一项，插件其余部分照常。
           ctx.inject(['modelDirectories'], (scope) => {
             const models = scope.modelDirectories;
+            const foreign = createForeignSlots(ctx);
             // Model-picker preference: the merged settings page flips this key and
             // fires the event; the seat yields to the host picker while it is 'native'.
             const PICKER_PREF = 'acp-bridge:model-picker';
@@ -4146,7 +4436,7 @@
                   },
                   // 宿主的标准 props 里没有界面语言：按当前语言现取（语言可在运行中切换），
                   // 面板里的日期才会跟着界面语言走。
-                  (props) => h(ModelSeat, { ...props, lang: currentLang() }),
+                  (props) => h(ModelSeat, { ...props, lang: currentLang(), foreign }),
                 ),
               );
               } catch (error) {

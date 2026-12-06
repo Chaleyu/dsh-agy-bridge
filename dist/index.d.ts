@@ -17,6 +17,7 @@ declare const _default: {
     inject: readonly ["llm", "tools", "web", "subagents", "systemPrompt"];
     Config: import("@deepseek-ai/schemastery").default<Schemastery.ObjectS<NoInfer<{
         providerId: import("@deepseek-ai/schemastery").default<string, string, "defined">;
+        additionalAcpAgents: import("@deepseek-ai/schemastery").default<string[], string[], "defined">;
         providerName: import("@deepseek-ai/schemastery").default<string, string, "volatile-defined">;
         agyPath: import("@deepseek-ai/schemastery").default<string, string, "volatile-defined">;
         workingDirectory: import("@deepseek-ai/schemastery").default<string, string, "volatile-defined">;
@@ -49,6 +50,7 @@ declare const _default: {
         quotaMinIntervalSec: import("@deepseek-ai/schemastery").default<number, number, "volatile-defined">;
     }>>, Schemastery.ObjectT<NoInfer<{
         providerId: import("@deepseek-ai/schemastery").default<string, string, "defined">;
+        additionalAcpAgents: import("@deepseek-ai/schemastery").default<string[], string[], "defined">;
         providerName: import("@deepseek-ai/schemastery").default<string, string, "volatile-defined">;
         agyPath: import("@deepseek-ai/schemastery").default<string, string, "volatile-defined">;
         workingDirectory: import("@deepseek-ai/schemastery").default<string, string, "volatile-defined">;

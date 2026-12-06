@@ -21,6 +21,15 @@ export const Config = z.object({
     .string()
     .default(DEFAULT_PROVIDER_ID)
     .description('Provider route ID registered in DeepSeek Harness (e.g. agy-acp).'),
+  /**
+   * Extra ACP backends to mount next to agy. Empty means every ACP-capable
+   * binary detected on PATH (`agy`, `codex-acp`, `opencode`, `claude-code-acp`, …).
+   * Each mounted backend registers its own provider route `<id>-acp`.
+   */
+  additionalAcpAgents: z
+    .array(z.string())
+    .default([])
+    .description('Ids of extra ACP agents to mount (e.g. codex, opencode). Empty auto-mounts every detected ACP-capable binary except agy.'),
   providerName: z
     .string()
     .default(DEFAULT_PROVIDER_NAME)
@@ -245,6 +254,9 @@ export function resolveBridgeConfig(raw: RawPluginConfig = {}): ResolvedBridgeCo
   return {
     providerId,
     providerName,
+    additionalAcpAgents: Array.isArray(plain.additionalAcpAgents)
+      ? plain.additionalAcpAgents.map((id) => String(id).trim()).filter((id) => id.length > 0)
+      : [],
     agyPath,
     workingDirectory,
     poolSize: clampNatural(plain.poolSize, DEFAULT_POOL_SIZE, 1, MAX_POOL_SIZE),
