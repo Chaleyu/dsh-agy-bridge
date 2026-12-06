@@ -11,9 +11,12 @@ const EFFORT_LABELS = {
     extra: { name: 'Extra', description: 'Extended reasoning budget above High' },
     xhigh: { name: 'XHigh', description: 'Maximum extended thinking budget' },
     max: { name: 'Max', description: 'Unbounded maximum reasoning depth' },
+    ultra: { name: 'Ultra', description: 'Maximum reasoning with automatic task delegation' },
 };
 const EFFORT_PATTERN = EFFORT_ORDER.join('|');
 const EFFORT_SUFFIX_RE = new RegExp(`^(.+)-(${EFFORT_PATTERN})$`, 'i');
+/** codex-acp advertises tiers with a bracketed suffix, e.g. `gpt-6.2-sol[xhigh]`. */
+const BRACKET_EFFORT_RE = new RegExp(`^(.+?)\\[(${EFFORT_PATTERN})\\]$`, 'i');
 const PAREN_EFFORT_NAME_RE = new RegExp(`\\s*\\((${EFFORT_PATTERN})\\)\\s*$`, 'i');
 /**
  * Default effective context window cap advertised to DSH so DSH's own visible compaction
@@ -59,7 +62,7 @@ export function buildCatalogEntries(rawModels, observedContextWindows, maxContex
     for (const raw of rawModels) {
         if (!raw.modelId)
             continue;
-        const match = EFFORT_SUFFIX_RE.exec(raw.modelId);
+        const match = EFFORT_SUFFIX_RE.exec(raw.modelId) ?? BRACKET_EFFORT_RE.exec(raw.modelId);
         if (match) {
             const familyId = match[1];
             const effort = match[2].toLowerCase();

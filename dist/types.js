@@ -1,3 +1,3 @@
 /** Recognized reasoning effort levels in ascending order of compute effort. */
-export const EFFORT_ORDER = ['minimal', 'low', 'medium', 'high', 'extra', 'xhigh', 'max'];
+export const EFFORT_ORDER = ['minimal', 'low', 'medium', 'high', 'extra', 'xhigh', 'max', 'ultra'];
 //# sourceMappingURL=types.js.map

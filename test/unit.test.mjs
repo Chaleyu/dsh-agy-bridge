@@ -112,6 +112,22 @@ test('an empty backend list means every detected agent, none means agy only', as
   assert.deepEqual(resolveBridgeConfig({ additionalAcpAgents: ['codex'] }).additionalAcpAgents, ['codex']);
 });
 
+test('bracketed effort tiers collapse into one family', async () => {
+  const { buildCatalogEntries } = await import('../dist/catalog.js');
+  const entries = buildCatalogEntries([
+    { modelId: 'gpt-6.2-sol[low]', name: '6.2 Sol (low)' },
+    { modelId: 'gpt-6.2-sol[high]', name: '6.2 Sol (high)' },
+    { modelId: 'gpt-6.2-astra[xhigh]', name: '6.2 Astra (xhigh)' },
+    { modelId: 'gpt-6.2-astra[ultra]', name: '6.2 Astra (ultra)' },
+  ]);
+  const ids = entries.map((entry) => entry.id);
+  assert.deepEqual(ids, ['gpt-6.2-sol', 'gpt-6.2-astra'], 'tiers collapse per family');
+  const sol = entries[0];
+  assert.deepEqual([...sol.effortToRawModelId.keys()], ['low', 'high']);
+  assert.equal(sol.name, '6.2 Sol');
+  assert.deepEqual([...entries[1].effortToRawModelId.keys()], ['xhigh', 'ultra']);
+});
+
 test('image sniffing identifies PNG dimensions', () => {
   const png = Buffer.alloc(32);
   Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(png, 0);
