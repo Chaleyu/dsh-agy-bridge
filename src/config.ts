@@ -22,15 +22,17 @@ export const Config = z.object({
     .default(DEFAULT_PROVIDER_ID)
     .description('Provider route ID registered in DeepSeek Harness (e.g. agy-acp).'),
   /**
-   * Extra ACP backends to mount next to agy, by discovery id (codex,
-   * opencode, claude, …). Each mounted backend registers its own provider
-   * route <id>-acp. Empty keeps agy as the only mounted backend: mounting a
-   * second ACP agent spawns another CLI and pulls another catalog during boot.
+   * Which ACP backends to mount next to agy. Each mounted backend registers its
+   * own provider route <id>-acp, so agy, codex, claude, … show up side by side
+   * in the model picker. Empty means "every ACP agent detected on this machine";
+   * listing ids narrows the set; `none` mounts only agy. Catalog discovery for
+   * an extra backend is lazy and time-boxed, so a slow or logged-out agent
+   * cannot stall boot or the model menu.
    */
   additionalAcpAgents: z
     .array(z.string())
     .default([])
-    .description('Ids of extra ACP agents to mount (e.g. codex, opencode). Empty mounts none; the settings page lists what is detected so ids can be picked.'),
+    .description('Extra ACP agents to mount, by discovery id (codex, claude, opencode, …). Empty mounts every detected backend; "none" mounts only agy.'),
   providerName: z
     .string()
     .default(DEFAULT_PROVIDER_NAME)

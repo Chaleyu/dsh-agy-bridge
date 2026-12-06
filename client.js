@@ -16423,7 +16423,8 @@ var COPY = {
     overridden: "\u5DF2\u8986\u76D6",
     invalidNumber: "\u8BF7\u8F93\u5165\u6570\u5B57\uFF0C\u7559\u7A7A\u8868\u793A\u4F7F\u7528\u9ED8\u8BA4\u503C\u3002",
     agentsTitle: "\u672C\u5730 ACP Agent",
-    agentsHint: "\u626B\u63CF PATH \u4E0E\u5E38\u89C1\u5B89\u88C5\u76EE\u5F55\uFF0C\u5217\u51FA\u53EF\u63A5\u5165 DSH \u7684 ACP agent\u3002\u53EA\u505A\u7248\u672C\u63A2\u6D4B\uFF0C\u4E0D\u53D1\u8D77 ACP \u4F1A\u8BDD\u3002\u9ED8\u8BA4\u53EA\u6302\u8F7D agy\uFF1B\u5176\u4F59\u540E\u7AEF\u9700\u5728 additionalAcpAgents \u91CC\u586B id \u5E76\u91CD\u542F\uFF0C\u907F\u514D\u5F00\u673A\u65F6\u591A\u62C9\u4E00\u4E2A CLI\u3002",
+    agentsHint: "\u626B\u63CF PATH \u4E0E\u5E38\u89C1\u5B89\u88C5\u76EE\u5F55\uFF0C\u5217\u51FA\u53EF\u63A5\u5165 DSH \u7684 ACP agent\u3002\u63A2\u6D4B\u5230\u7684\u540E\u7AEF\u4F1A\u81EA\u52A8\u5404\u6302\u4E00\u4E2A provider\uFF0C\u540C\u65F6\u51FA\u73B0\u5728\u6A21\u578B\u5217\u8868\u91CC\uFF1B\u628A additionalAcpAgents \u8BBE\u4E3A none \u53EF\u9000\u56DE\u53EA\u6302 agy\u3002",
+    agentMounted: "\u5DF2\u6302\u8F7D\u4E3A {provider}",
     agentsRefresh: "\u91CD\u65B0\u626B\u63CF",
     agentsEmpty: "\u6CA1\u6709\u53D1\u73B0\u53EF\u7528\u7684 agent\u3002",
     agentsError: "\u626B\u63CF\u5931\u8D25",
@@ -16466,7 +16467,8 @@ var COPY = {
     overridden: "Overridden",
     invalidNumber: "Enter a number, or leave it empty for the default.",
     agentsTitle: "Local ACP agents",
-    agentsHint: "Scans PATH and common install directories for agents that can join DSH over ACP. Version probe only; no ACP session is started.",
+    agentsHint: "Scans PATH and common install directories for ACP-capable agents. Every detected backend is mounted as its own provider and shows up in the model list; set additionalAcpAgents to none to keep agy only.",
+    agentMounted: "Mounted as {provider}",
     agentsRefresh: "Rescan",
     agentsEmpty: "No usable agent found.",
     agentsError: "Scan failed",
@@ -16679,7 +16681,8 @@ function AgentsSection({ t }) {
       ),
       h("div", { className: "acpb-agentMeta" }, [agent.binary, agent.version].filter(Boolean).join(" \xB7 ") || agent.note || ""),
       agent.path ? h("div", { className: "acpb-agentPath" }, agent.path) : null,
-      agent.note && agent.status !== "missing" ? h("div", { className: "acpb-agentMeta" }, agent.note) : null
+      agent.note && agent.status !== "missing" ? h("div", { className: "acpb-agentMeta" }, agent.note) : null,
+      agent.status === "ready" ? h("div", { className: "acpb-agentMeta" }, t.agentMounted.replace("{provider}", agent.provider || agent.id + "-acp")) : null
     )
   );
   return h(

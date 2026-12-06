@@ -160,7 +160,8 @@ export class AgyModelCatalog {
             (typeof opts === 'object' && opts?.listModels) ||
                 ((rawModels, observedContextWindows, maxContextWindow) => buildCatalogEntries(rawModels, observedContextWindows, maxContextWindow));
         const baseDir = cacheDir ?? path.join(os.homedir(), '.dsh', 'cache');
-        this.#cacheFilePath = path.join(baseDir, 'dsh-agy-bridge-catalog.json');
+        const cacheFile = (typeof opts === 'object' && opts?.cacheFile) || 'dsh-agy-bridge-catalog.json';
+        this.#cacheFilePath = path.join(baseDir, cacheFile);
         this.#loadFromDisk();
     }
     get snapshot() {

@@ -14,6 +14,8 @@ export declare function defaultContextWindowForModel(modelId: string, maxContext
 export declare function buildCatalogEntries(rawModels: readonly AcpAvailableModel[], observedContextWindows?: ReadonlyMap<string, number>, maxContextWindow?: number): CatalogModelEntry[];
 export interface AgyModelCatalogOptions {
     cacheDir?: string;
+    /** Cache file name inside `cacheDir`; one catalog per ACP backend keeps model lists apart. */
+    cacheFile?: string;
     getMaxContextWindow?: () => number;
     /** Injectable model-list projection (the agent driver's `listModels`). */
     listModels?: (rawModels: readonly AcpAvailableModel[], observedContextWindows?: ReadonlyMap<string, number>, maxContextWindow?: number) => readonly CatalogModelEntry[];

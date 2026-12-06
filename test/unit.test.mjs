@@ -75,6 +75,43 @@ test('delegation guide is wrapped and stripped without touching other prompt tex
   assert.equal(stripDelegationGuide('no guide here'), 'no guide here');
 });
 
+test('one catalog cache file per ACP backend', async () => {
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const fsp = await import('node:fs');
+  const { AgyModelCatalog } = await import('../dist/catalog.js');
+  const dir = fsp.mkdtempSync(path.join(os.tmpdir(), 'acp-cat-'));
+  const agy = new AgyModelCatalog({ cacheDir: dir, cacheFile: 'agy.json' });
+  agy.update([{ modelId: 'model-a', name: 'Model A' }]);
+  const codex = new AgyModelCatalog({ cacheDir: dir, cacheFile: 'codex.json' });
+  assert.equal(codex.snapshot, undefined, 'a second backend starts without the first backend models');
+  const agyAgain = new AgyModelCatalog({ cacheDir: dir, cacheFile: 'agy.json' });
+  assert.deepEqual(
+    agyAgain.snapshot?.entries.map((entry) => entry.id),
+    ['model-a'],
+    'each backend reloads only its own cache',
+  );
+});
+
+test('withDeadline stops waiting but leaves the handshake running', async () => {
+  const { withDeadline } = await import('../dist/adapter.js');
+  let finished = false;
+  const slow = new Promise((resolve) => setTimeout(() => { finished = true; resolve(); }, 120));
+  const started = Date.now();
+  await withDeadline(slow, 10);
+  assert.ok(Date.now() - started < 100, 'the deadline wins over a slow handshake');
+  assert.equal(finished, false, 'the pending handshake is not cancelled');
+  await slow;
+  assert.equal(finished, true);
+});
+
+test('an empty backend list means every detected agent, none means agy only', async () => {
+  const { resolveBridgeConfig } = await import('../dist/config.js');
+  assert.deepEqual(resolveBridgeConfig({}).additionalAcpAgents, []);
+  assert.deepEqual(resolveBridgeConfig({ additionalAcpAgents: ['none'] }).additionalAcpAgents, ['none']);
+  assert.deepEqual(resolveBridgeConfig({ additionalAcpAgents: ['codex'] }).additionalAcpAgents, ['codex']);
+});
+
 test('image sniffing identifies PNG dimensions', () => {
   const png = Buffer.alloc(32);
   Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(png, 0);

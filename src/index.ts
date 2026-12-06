@@ -2,6 +2,7 @@ import type { Context } from '@deepseek-ai/cordis';
 import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment';
 import type { AdapterRegistrationHandle, LlmConfigurableProvider } from '@deepseek-ai/dsh-llm';
 import { AgyAcpAdapter } from './adapter.js';
+import { AgyModelCatalog } from './catalog.js';
 import { Config, DEFAULT_PROVIDER_NAME, resolveBridgeConfig, type RawPluginConfig } from './config.js';
 import { Semaphore } from './concurrency.js';
 import { detectAcpCapableAgents, mountAgents } from './agents.js';
@@ -121,7 +122,15 @@ export function apply(ctx: Context, config: RawPluginConfig = {}): void {
   const extraAdapters: AgyAcpAdapter[] = [];
   const extraHandles: AdapterRegistrationHandle[] = [];
   const extraDirectories: Array<{ replace(entries: LlmConfigurableProvider[]): void }> = [];
-  const wantedAgents = new Set(initial.additionalAcpAgents);
+  const requestedBackends = (initial.additionalAcpAgents ?? [])
+    .map((id) => id.trim())
+    .filter((id) => id.length > 0);
+  const disabledBackends = requestedBackends.some((id) => id.toLowerCase() === 'none');
+  // An empty list means "mount every ACP backend this machine has". Listing ids
+  // narrows the set; `none` mounts only agy. Every backend stays independently
+  // guarded, so one broken agent can never take the others down.
+  const autoMount = requestedBackends.length === 0;
+  const wantedAgents = new Set(requestedBackends.map((id) => id.toLowerCase()));
   type DetectedAgent = ReturnType<typeof detectAcpCapableAgents>[number];
 
   // One backend per explicitly requested id. Mounting is guarded: a backend
@@ -135,7 +144,7 @@ export function apply(ctx: Context, config: RawPluginConfig = {}): void {
       displayName: detected.name,
       binaryPath: detected.path,
       argv: detected.acpArgv,
-      pluginVersion: '0.2.7',
+      pluginVersion: '0.2.8',
     });
     const extraConfig = (): ResolvedBridgeConfig => ({
       ...settings(),
@@ -143,6 +152,16 @@ export function apply(ctx: Context, config: RawPluginConfig = {}): void {
       providerName,
       agyPath: detected.path,
       defaultModel: undefined,
+    });
+    // A private slot per backend: a hung handshake on one provider must not
+    // starve agy's pool, and vice versa.
+    const backendLimiter = new Semaphore(1);
+    // One cache file per backend keeps model lists from bleeding across agents.
+    const catalog = new AgyModelCatalog({
+      cacheDir: initial.cacheDir,
+      cacheFile: 'dsh-acp-bridge-catalog-' + detected.id + '.json',
+      getMaxContextWindow: () => settings().maxContextWindow,
+      listModels: driver.listModels.bind(driver),
     });
     const entry = (error?: string): LlmConfigurableProvider => ({
       provider: providerId,
@@ -157,7 +176,9 @@ export function apply(ctx: Context, config: RawPluginConfig = {}): void {
     const extra = new AgyAcpAdapter({
       getConfig: extraConfig,
       driver,
-      limiter,
+      limiter: backendLimiter,
+      catalog,
+      catalogDeadlineMs: 1500,
       loadImage,
       onCatalogError: (error) => {
         if (disposed) return;
@@ -171,7 +192,8 @@ export function apply(ctx: Context, config: RawPluginConfig = {}): void {
 
   for (const detected of detectAcpCapableAgents()) {
     if (detected.id === agyDriver.id) continue;
-    if (!wantedAgents.has(detected.id)) continue;
+    if (disabledBackends) continue;
+    if (!autoMount && !wantedAgents.has(detected.id)) continue;
     try {
       registerExtraBackend(detected);
     } catch (error) {

@@ -180,6 +180,8 @@ function tierBadge(tier?: AcpSubscriptionTier): LlmModelBadge | undefined {
 
 export interface AgyModelCatalogOptions {
   cacheDir?: string;
+  /** Cache file name inside `cacheDir`; one catalog per ACP backend keeps model lists apart. */
+  cacheFile?: string;
   getMaxContextWindow?: () => number;
   /** Injectable model-list projection (the agent driver's `listModels`). */
   listModels?: (
@@ -209,7 +211,9 @@ export class AgyModelCatalog {
       ((rawModels, observedContextWindows, maxContextWindow) =>
         buildCatalogEntries(rawModels, observedContextWindows, maxContextWindow));
     const baseDir = cacheDir ?? path.join(os.homedir(), '.dsh', 'cache');
-    this.#cacheFilePath = path.join(baseDir, 'dsh-agy-bridge-catalog.json');
+    const cacheFile =
+      (typeof opts === 'object' && opts?.cacheFile) || 'dsh-agy-bridge-catalog.json';
+    this.#cacheFilePath = path.join(baseDir, cacheFile);
     this.#loadFromDisk();
   }
 

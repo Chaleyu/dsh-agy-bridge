@@ -564,6 +564,14 @@ export class SessionRuntime {
       const sess = await client.createSession({ cwd: cfg.workingDirectory });
       if (sess.availableModels.length > 0) {
         this.#catalog.update(sess.availableModels, sess.tier);
+      } else if (sess.currentModelId) {
+        // ACP servers that advertise no catalog (codex-acp today) still report
+        // the model the session actually runs. Listing that real id keeps the
+        // provider selectable instead of empty, and setModel stays a no-op.
+        this.#catalog.update(
+          [{ modelId: sess.currentModelId, name: sess.currentModelId }],
+          sess.tier,
+        );
       }
       await client.closeSession(sess.sessionId);
     }

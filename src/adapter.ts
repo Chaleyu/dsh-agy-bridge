@@ -17,6 +17,26 @@ import type { AgyAuxTextOptions, AgyVisionOptions, ResolvedBridgeConfig } from '
 import { AgyWorkerPool } from './worker-pool.js';
 
 /**
+ * Resolve after `ms` at the latest. The awaited promise is intentionally left
+ * running: callers use this to stop blocking on a slow ACP handshake while the
+ * discovery it started still lands in the catalog for the next menu open.
+ */
+export async function withDeadline(promise: Promise<unknown>, ms: number): Promise<void> {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    await Promise.race([
+      promise.then(() => undefined, () => undefined),
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, ms);
+        timer.unref?.();
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
  * Native DeepSeek Harness `LlmAdapter` backed exclusively by the local official
  * Antigravity CLI (`agy acp --stdio`) and a loopback Streamable-HTTP Eager MCP bridge.
  *
@@ -30,6 +50,7 @@ export class AgyAcpAdapter extends LlmAdapter {
   readonly #catalog: AgyModelCatalog;
   readonly #mcpBridge: LoopbackMcpBridge;
   readonly #pool: AgyWorkerPool;
+  readonly #catalogDeadlineMs: number;
   #lastTierName?: string;
   #onCatalogError?: (error: string | undefined) => void;
   #onTierUpdated?: (tierName: string | undefined) => void;
@@ -39,6 +60,12 @@ export class AgyAcpAdapter extends LlmAdapter {
     limiter: Semaphore;
     driver?: AgentDriver;
     catalog?: AgyModelCatalog;
+    /**
+     * How long `listModels` may block on the first ACP handshake. 0 waits
+     * forever (agy). A positive value caps the wait and returns whatever the
+     * catalog already knows, so one slow backend cannot freeze the model menu.
+     */
+    catalogDeadlineMs?: number;
     mcpBridge?: LoopbackMcpBridge;
     loadImage?: ImageBytesLoader;
     onCatalogError?: (error: string | undefined) => void;
@@ -56,6 +83,7 @@ export class AgyAcpAdapter extends LlmAdapter {
         listModels: this.#driver.listModels.bind(this.#driver),
       });
     this.#lastTierName = this.#catalog.tier?.name;
+    this.#catalogDeadlineMs = Math.max(0, opts.catalogDeadlineMs ?? 0);
     this.#mcpBridge = opts.mcpBridge ?? new LoopbackMcpBridge();
     this.#onCatalogError = opts.onCatalogError;
     this.#onTierUpdated = opts.onTierUpdated;
@@ -133,7 +161,18 @@ export class AgyAcpAdapter extends LlmAdapter {
 
   override async listModels(provider: string): Promise<readonly LlmModelInfo[]> {
     try {
-      await this.#pool.ensureCatalogLoaded();
+      const probe = this.#pool.ensureCatalogLoaded();
+      if (this.#catalogDeadlineMs > 0) {
+        // A timed-out probe keeps running; its failure is reported late rather
+        // than dropped, and its models land for the next menu open.
+        const settled = probe.catch((err: unknown) => {
+          this.#onCatalogError?.(err instanceof Error ? err.message : String(err));
+        });
+        await withDeadline(settled, this.#catalogDeadlineMs);
+        if (!this.#catalog.snapshot) return [];
+      } else {
+        await probe;
+      }
       this.#notifyTierIfChanged();
       this.#onCatalogError?.(undefined);
     } catch (err) {

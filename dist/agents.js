@@ -23,8 +23,9 @@ export const CANDIDATES = [
         id: 'gemini',
         name: 'Gemini CLI',
         binaries: ['gemini'],
-        native: [],
-        note: 'Gemini CLI 需要以 --experimental-acp 启动，尚未接入。',
+        native: ['gemini'],
+        acpArgv: ['--experimental-acp'],
+        note: 'Gemini CLI 以 --experimental-acp 启动时自带 ACP 服务端。',
     },
     {
         id: 'claude',
@@ -130,6 +131,7 @@ export async function detectAgents(force = false) {
             path,
             version,
             note: candidate.note,
+            provider: native ? candidate.id + '-acp' : undefined,
         };
     }));
     cache = { at: Date.now(), agents };

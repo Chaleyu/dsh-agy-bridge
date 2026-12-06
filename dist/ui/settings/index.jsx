@@ -72,7 +72,8 @@ const COPY = {
     overridden: '已覆盖',
     invalidNumber: '请输入数字，留空表示使用默认值。',
     agentsTitle: '本地 ACP Agent',
-    agentsHint: '扫描 PATH 与常见安装目录，列出可接入 DSH 的 ACP agent。只做版本探测，不发起 ACP 会话。默认只挂载 agy；其余后端需在 additionalAcpAgents 里填 id 并重启，避免开机时多拉一个 CLI。',
+    agentsHint: '扫描 PATH 与常见安装目录，列出可接入 DSH 的 ACP agent。探测到的后端会自动各挂一个 provider，同时出现在模型列表里；把 additionalAcpAgents 设为 none 可退回只挂 agy。',
+    agentMounted: '已挂载为 {provider}',
     agentsRefresh: '重新扫描',
     agentsEmpty: '没有发现可用的 agent。',
     agentsError: '扫描失败',
@@ -115,7 +116,8 @@ const COPY = {
     overridden: 'Overridden',
     invalidNumber: 'Enter a number, or leave it empty for the default.',
     agentsTitle: 'Local ACP agents',
-    agentsHint: 'Scans PATH and common install directories for agents that can join DSH over ACP. Version probe only; no ACP session is started.',
+        agentsHint: 'Scans PATH and common install directories for ACP-capable agents. Every detected backend is mounted as its own provider and shows up in the model list; set additionalAcpAgents to none to keep agy only.',
+    agentMounted: 'Mounted as {provider}',
     agentsRefresh: 'Rescan',
     agentsEmpty: 'No usable agent found.',
     agentsError: 'Scan failed',
@@ -347,6 +349,7 @@ function AgentsSection({ t }) {
       h('div', { className: 'acpb-agentMeta' }, [agent.binary, agent.version].filter(Boolean).join(' · ') || agent.note || ''),
       agent.path ? h('div', { className: 'acpb-agentPath' }, agent.path) : null,
       agent.note && agent.status !== 'missing' ? h('div', { className: 'acpb-agentMeta' }, agent.note) : null,
+      agent.status === 'ready' ? h('div', { className: 'acpb-agentMeta' }, t.agentMounted.replace('{provider}', agent.provider || agent.id + '-acp')) : null,
     ),
   )
   return h(

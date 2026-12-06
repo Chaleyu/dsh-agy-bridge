@@ -7,6 +7,8 @@ export interface DetectedAgent {
     path: string | null;
     version: string | null;
     note: string | null;
+    /** Provider route the Host half mounts for this agent, when it can speak ACP. */
+    provider?: string;
 }
 export interface Candidate {
     id: string;

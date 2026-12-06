@@ -5,6 +5,26 @@ import { DEFAULT_PROVIDER_NAME } from './config.js';
 import { LoopbackMcpBridge } from './mcp-bridge.js';
 import { AgyWorkerPool } from './worker-pool.js';
 /**
+ * Resolve after `ms` at the latest. The awaited promise is intentionally left
+ * running: callers use this to stop blocking on a slow ACP handshake while the
+ * discovery it started still lands in the catalog for the next menu open.
+ */
+export async function withDeadline(promise, ms) {
+    let timer;
+    try {
+        await Promise.race([
+            promise.then(() => undefined, () => undefined),
+            new Promise((resolve) => {
+                timer = setTimeout(resolve, ms);
+                timer.unref?.();
+            }),
+        ]);
+    }
+    finally {
+        clearTimeout(timer);
+    }
+}
+/**
  * Native DeepSeek Harness `LlmAdapter` backed exclusively by the local official
  * Antigravity CLI (`agy acp --stdio`) and a loopback Streamable-HTTP Eager MCP bridge.
  *
@@ -18,6 +38,7 @@ export class AgyAcpAdapter extends LlmAdapter {
     #catalog;
     #mcpBridge;
     #pool;
+    #catalogDeadlineMs;
     #lastTierName;
     #onCatalogError;
     #onTierUpdated;
@@ -34,6 +55,7 @@ export class AgyAcpAdapter extends LlmAdapter {
                     listModels: this.#driver.listModels.bind(this.#driver),
                 });
         this.#lastTierName = this.#catalog.tier?.name;
+        this.#catalogDeadlineMs = Math.max(0, opts.catalogDeadlineMs ?? 0);
         this.#mcpBridge = opts.mcpBridge ?? new LoopbackMcpBridge();
         this.#onCatalogError = opts.onCatalogError;
         this.#onTierUpdated = opts.onTierUpdated;
@@ -99,7 +121,20 @@ export class AgyAcpAdapter extends LlmAdapter {
     }
     async listModels(provider) {
         try {
-            await this.#pool.ensureCatalogLoaded();
+            const probe = this.#pool.ensureCatalogLoaded();
+            if (this.#catalogDeadlineMs > 0) {
+                // A timed-out probe keeps running; its failure is reported late rather
+                // than dropped, and its models land for the next menu open.
+                const settled = probe.catch((err) => {
+                    this.#onCatalogError?.(err instanceof Error ? err.message : String(err));
+                });
+                await withDeadline(settled, this.#catalogDeadlineMs);
+                if (!this.#catalog.snapshot)
+                    return [];
+            }
+            else {
+                await probe;
+            }
             this.#notifyTierIfChanged();
             this.#onCatalogError?.(undefined);
         }

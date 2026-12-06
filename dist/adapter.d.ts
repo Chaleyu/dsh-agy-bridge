@@ -7,6 +7,12 @@ import type { ImageBytesLoader } from './session-sync.js';
 import type { AgyAuxTextOptions, AgyVisionOptions, ResolvedBridgeConfig } from './types.js';
 import { AgyWorkerPool } from './worker-pool.js';
 /**
+ * Resolve after `ms` at the latest. The awaited promise is intentionally left
+ * running: callers use this to stop blocking on a slow ACP handshake while the
+ * discovery it started still lands in the catalog for the next menu open.
+ */
+export declare function withDeadline(promise: Promise<unknown>, ms: number): Promise<void>;
+/**
  * Native DeepSeek Harness `LlmAdapter` backed exclusively by the local official
  * Antigravity CLI (`agy acp --stdio`) and a loopback Streamable-HTTP Eager MCP bridge.
  *
@@ -21,6 +27,12 @@ export declare class AgyAcpAdapter extends LlmAdapter {
         limiter: Semaphore;
         driver?: AgentDriver;
         catalog?: AgyModelCatalog;
+        /**
+         * How long `listModels` may block on the first ACP handshake. 0 waits
+         * forever (agy). A positive value caps the wait and returns whatever the
+         * catalog already knows, so one slow backend cannot freeze the model menu.
+         */
+        catalogDeadlineMs?: number;
         mcpBridge?: LoopbackMcpBridge;
         loadImage?: ImageBytesLoader;
         onCatalogError?: (error: string | undefined) => void;

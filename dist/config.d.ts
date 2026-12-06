@@ -15,10 +15,12 @@ export declare const BRIDGE_EFFORT_SLUGS: readonly ["low", "medium", "high", "xh
 export declare const Config: z<Schemastery.ObjectS<NoInfer<{
     providerId: z<string, string, "defined">;
     /**
-     * Extra ACP backends to mount next to agy, by discovery id (codex,
-     * opencode, claude, …). Each mounted backend registers its own provider
-     * route <id>-acp. Empty keeps agy as the only mounted backend: mounting a
-     * second ACP agent spawns another CLI and pulls another catalog during boot.
+     * Which ACP backends to mount next to agy. Each mounted backend registers its
+     * own provider route <id>-acp, so agy, codex, claude, … show up side by side
+     * in the model picker. Empty means "every ACP agent detected on this machine";
+     * listing ids narrows the set; `none` mounts only agy. Catalog discovery for
+     * an extra backend is lazy and time-boxed, so a slow or logged-out agent
+     * cannot stall boot or the model menu.
      */
     additionalAcpAgents: z<string[], string[], "defined">;
     providerName: z<string, string, "volatile-defined">;
@@ -54,10 +56,12 @@ export declare const Config: z<Schemastery.ObjectS<NoInfer<{
 }>>, Schemastery.ObjectT<NoInfer<{
     providerId: z<string, string, "defined">;
     /**
-     * Extra ACP backends to mount next to agy, by discovery id (codex,
-     * opencode, claude, …). Each mounted backend registers its own provider
-     * route <id>-acp. Empty keeps agy as the only mounted backend: mounting a
-     * second ACP agent spawns another CLI and pulls another catalog during boot.
+     * Which ACP backends to mount next to agy. Each mounted backend registers its
+     * own provider route <id>-acp, so agy, codex, claude, … show up side by side
+     * in the model picker. Empty means "every ACP agent detected on this machine";
+     * listing ids narrows the set; `none` mounts only agy. Catalog discovery for
+     * an extra backend is lazy and time-boxed, so a slow or logged-out agent
+     * cannot stall boot or the model menu.
      */
     additionalAcpAgents: z<string[], string[], "defined">;
     providerName: z<string, string, "volatile-defined">;

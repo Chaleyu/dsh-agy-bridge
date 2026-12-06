@@ -275,7 +275,10 @@ agy 不是唯一的 ACP 后端。Host 半边启动时会扫描 PATH（含 `/opt/
 
 每个后端共用同一个 adapter、driver 接缝和全局信号量，所以它们**同时存在**而不是互相
 挤占。`additionalAcpAgents` 留空表示自动挂载所有探测到的后端；填 id 列表（如
-`['codex']`）则只挂这些。某个后端起不来只体现为该 provider 的 error，不会拖垮启动。
+`['codex']`）则只挂这些；填 `['none']` 则退化为只挂 agy。每个后端有自己的
+信号量与模型目录缓存文件（`dsh-acp-bridge-catalog-<id>.json`），所以一个后端的
+慢握手或坏目录不会污染另一个；探测超时 1.5 s，超时后该 provider 先空列表，后续
+调用会自动重试。某个后端起不来只体现为该 provider 的 error，不会拖垮启动。
 
 工具层（`agy_web_search` / `read_image_agy` / `agy_image` / `subagent_agy_ui`）
 仍然只走 agy；其它后端作为主对话模型使用。
