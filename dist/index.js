@@ -170,7 +170,12 @@ export function apply(ctx, config = {}) {
     // turning it off takes effect on the next profile start.
     // -------------------------------------------------------------------------
     if (initial.sessionsEnabled) {
-        mountSessionManager(ctx, () => import(new URL('./sessions/index.js', import.meta.url).href));
+        try {
+            mountSessionManager(ctx, () => import(new URL('./sessions/index.js', import.meta.url).href));
+        }
+        catch (error) {
+            ctx.logger?.warn?.('dsh-acp-bridge: session manager unavailable: ' + String(error));
+        }
     }
     // -------------------------------------------------------------------------
     // ZCode UI host half: the GLM Coding Plan quota route the browser half polls
@@ -178,14 +183,24 @@ export function apply(ctx, config = {}) {
     // connection and credentials services simply never activate it.
     // -------------------------------------------------------------------------
     if (initial.uiEnabled) {
-        mountZui(ctx, initial.quota);
+        try {
+            mountZui(ctx, initial.quota);
+        }
+        catch (error) {
+            ctx.logger?.warn?.('dsh-acp-bridge: zui half unavailable: ' + String(error));
+        }
     }
     // -------------------------------------------------------------------------
     // Local ACP agent discovery (GET /api/dsh-acp-bridge/agents). The merged
     // settings surface lists what this machine can actually run; the route is
     // optional in the same way the others are.
     // -------------------------------------------------------------------------
-    mountAgents(ctx);
+    try {
+        mountAgents(ctx);
+    }
+    catch (error) {
+        ctx.logger?.warn?.('dsh-acp-bridge: agents half unavailable: ' + String(error));
+    }
     // Deep search: agy_web_search is always available; searchOverride additionally
     // registers AGY as the global web-search provider and raises tool-web's budget.
     const searchProvider = new AgySearchProvider(() => adapter);

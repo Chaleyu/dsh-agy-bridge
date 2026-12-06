@@ -16863,26 +16863,38 @@ function BridgeIcon({ size = 16 }) {
 }
 function apply(ctx) {
   const t = pickCopy();
-  const style = document.createElement("style");
-  style.textContent = CSS;
-  document.head.appendChild(style);
-  const controller = createConfigController(ctx);
-  ctx.effect(() => () => {
-    style.remove();
-    if (controller) controller.form.dispose();
-  }, "dsh-acp-bridge: settings surface teardown");
-  const pageProps = () => controller ? { hooks: { acpConfig: controller.store }, ...controller.actions } : {};
-  ctx.slots.inject(
-    "settings.section",
-    () => ctx.slots.register(
-      { name: "settings.section", id: SECTION_ID, order: 20, label: t.label, inject: pageProps },
-      AcpSettingsPage
-    )
-  );
-  ctx.slots.inject(
-    "settings.section.icon",
-    () => ctx.slots.register({ name: "settings.section.icon", id: SECTION_ID }, (props) => h(BridgeIcon, props))
-  );
+  let controller = null;
+  try {
+    controller = createConfigController(ctx);
+  } catch (error) {
+    console.warn("[dsh-acp-bridge] config controller unavailable", error);
+  }
+  try {
+    const style = document.createElement("style");
+    style.textContent = CSS;
+    document.head.appendChild(style);
+    if (typeof ctx.effect === "function") {
+      ctx.effect(() => () => style.remove(), "dsh-acp-bridge: settings surface teardown");
+    }
+  } catch (error) {
+    console.warn("[dsh-acp-bridge] settings stylesheet skipped", error);
+  }
+  try {
+    const pageProps = () => controller ? { hooks: { acpConfig: controller.store }, ...controller.actions } : {};
+    ctx.slots.inject(
+      "settings.section",
+      () => ctx.slots.register(
+        { name: "settings.section", id: SECTION_ID, order: 20, label: t.label, inject: pageProps },
+        AcpSettingsPage
+      )
+    );
+    ctx.slots.inject(
+      "settings.section.icon",
+      () => ctx.slots.register({ name: "settings.section.icon", id: SECTION_ID }, (props) => h(BridgeIcon, props))
+    );
+  } catch (error) {
+    console.warn("[dsh-acp-bridge] settings section registration failed", error);
+  }
   return { controller };
 }
 
@@ -16900,13 +16912,27 @@ window.__ModuleLoader__.load({
   id: 'dsh-acp-bridge',
   factory: (require) => {
     const registrations = window.__DSH_ACP_BRIDGE_INNER__;
-    const modules = registrations.map((registration) => registration.factory(require));
+    // One bundled feature must never take the others down.
+    const modules = registrations.map((registration) => {
+      try {
+        return registration.factory(require);
+      } catch (error) {
+        console.error('[dsh-acp-bridge] bundled factory failed', registration.id, error);
+        return null;
+      }
+    });
+    const ids = registrations.map((registration) => registration.id);
     return {
       inject: ["slots","sessions","uiWorkspace","locale","layout","configForms"],
       apply(ctx) {
-        for (const module of modules) {
-          if (module && typeof module.apply === 'function') module.apply(ctx);
-        }
+        modules.forEach((module, index) => {
+          if (!module || typeof module.apply !== 'function') return;
+          try {
+            module.apply(ctx);
+          } catch (error) {
+            console.error('[dsh-acp-bridge] bundled apply failed', ids[index], error);
+          }
+        });
       },
     };
   },
