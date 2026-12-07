@@ -5025,8 +5025,7 @@ return module.exports; } });
  * - 权限模式配色：在 `conversation.input.permission` 的同一选举格里包一层宿主自己的触发器，
  *   按 ZCode display.tsx 的规则给「完全权限」等着色（见 renderPermissionSeat）。
  * - 模型座位：接管 `conversation.input.model`，ZCode 双栏面板 + 思考强度滑杆（见 ModelSeat）。
- * - 额度圆环：模型触发器左侧，5 小时窗口的已用百分比（环的几何借 ZCode 的 context 环）；悬停 / 聚焦 /
- *   点击打开额度面板（5 小时 / 每周 / 工具）。只在当前模型走 GLM Coding Plan 路由时出现，其余 provider 零请求。
+ * - 额度明细：工作区侧栏顶端的额度卡片（见 SidebarQuota）；非 Coding Plan 的 provider 零请求。
  *
  * 接入方式：ui-conversation 把内置 Todo dock 注册在 list slot
  * `conversation.input.dock`、id 为 `todo`。list slot 按 priority 升序排列、
@@ -5035,9 +5034,8 @@ return module.exports; } });
  * 渲染出错由条目级错误边界接住并显示最简兜底胶囊（8 秒自动重试），
  * 兜底本身再崩才会 abdicate、由内置 Todo dock 回位。
  *
- * - 额度圆环的数据来自 Host 半边（index.js）注册的经鉴权路由 `GET /api/dsh-zui/quota`：API key 由
- *   Host 按引用名解析、只用于上游请求，不出 Host 进程；这条路由不在时（Host 半边还没随重启加载）
- *   退回同形的 `/api/glm-quota`（dsh-glm-quota-dock 注册的）。这是本插件唯一一条自有的 HTTP 路由。
+ * - 额度数据来自 Host 半边（index.js）注册的经鉴权路由 `GET /api/dsh-zui/quota`：API key 由 Host 按引用名
+ *   解析、只用于上游请求，不出 Host 进程。这是本插件唯一一条自有的 HTTP 路由。
  *
  * 其余数据全部来自现成的标准来源，不新增任何 RPC：
  * - `useProjection("todos")`                      待办列表（tool-todo 投影）
@@ -5157,7 +5155,6 @@ return module.exports; } });
       'model.providers': '模型服务',
       'model.models': '模型',
       'model.back': '返回',
-      'team.toggle': '启用智能体团队协作',
       'trigger.request': '收到执行请求',
       'trigger.continue': '收到继续请求',
       'trigger.goal': '继续执行目标',
@@ -5259,7 +5256,6 @@ return module.exports; } });
       'model.providers': 'Providers',
       'model.models': 'Models',
       'model.back': 'Back',
-      'team.toggle': 'Enable agent team collaboration',
       'trigger.request': 'Received a run request',
       'trigger.continue': 'Received a continue request',
       'trigger.goal': 'Goal continuation',
@@ -5540,7 +5536,6 @@ return module.exports; } });
     '.dsc-quota-link svg{flex:none;display:block}',
     '@media (prefers-reduced-motion:reduce){.dsc-quota-arc,.dsc-quota-fill{transition:none}.dsc-quota-refresh[data-busy=true] svg{animation:none}}',
     // ---- 切换模型 Toast（ZCode model-switch-toast：顶部居中，文案「已从 X 切换至 Y」）----
-    '.dsc-switchtoast{position:fixed;top:14px;left:50%;translate:-50% 0;z-index:1400;box-sizing:border-box;max-width:min(90vw,560px);padding:8px 18px;border-radius:999px;background:var(--dsw-specific-menu,#1f2937);color:var(--dsw-alias-label-primary,#f3f4f6);font-size:13px;line-height:20px;box-shadow:0 6px 24px rgba(0,0,0,.25);border:0.5px solid var(--dsw-alias-border-l1,rgba(127,127,127,.3));animation:dsc-toast-in 220ms cubic-bezier(.4,0,.2,1)}',
     '@keyframes dsc-toast-in{from{opacity:0;margin-top:-10px}to{opacity:1;margin-top:0}}',
     '@media (prefers-reduced-motion:reduce){.dsc-switchtoast{animation:none}}',
     // ---- 切换模型 Toast（顶部居中）结束 ----
@@ -5612,18 +5607,9 @@ return module.exports; } });
     // 键盘焦点环：真正可聚焦的是里面的 range 输入（它自己 outline:none），环画在容器上。
     '.dsc-slider:has(.dsc-slider-range:focus-visible){outline:1.5px solid var(--dsw-alias-brand-primary);outline-offset:2px}',
     '@media (prefers-reduced-motion:reduce){.dsc-slider-bubbles{display:none}.dsc-slider-fill,.dsc-slider-fill::before,.dsc-slider-thumb,.dsc-slider-stop{transition:none}}',
-    '@media (prefers-reduced-motion:reduce){.dsc-switch,.dsc-switch-knob,.dsc-chevron svg,.dsc-toolcard-chevron svg,.dsc-trigger-chevron svg{transition:none}}',
+    '@media (prefers-reduced-motion:reduce){.dsc-chevron svg,.dsc-toolcard-chevron svg,.dsc-trigger-chevron svg{transition:none}}',
     // ---- 团队协作开关行（面板底部，推理等级之下）----
-    '.dsc-teamrow{flex:none;display:flex;align-items:center;gap:8px;min-width:0;margin-top:3px;padding:6px 6px 0;border-top:0.5px solid var(--dsw-alias-border-l1)}',
-    '.dsc-teamrow-label{flex:1;min-width:0;font-size:12px;color:var(--dsw-alias-label-secondary)}',
-    '.dsc-switch{flex:none;position:relative;display:inline-flex;align-items:center;width:36px;height:20px;padding:0;border:0;border-radius:999px;background:var(--dsw-alias-border-l2,rgba(127,127,127,.35));cursor:pointer;transition:background .15s ease}',
-    '.dsc-switch[aria-checked=true]{background:var(--dsw-alias-brand-primary)}',
     // 提交模型期间不再变灰（只有自身的切换在途时才减淡）；不可点用 aria-disabled 表达，焦点不丢。
-    '.dsc-switch[aria-disabled=true]{cursor:default}',
-    '.dsc-switch[data-pending=true]{opacity:.5}',
-    '.dsc-switch-knob{position:absolute;left:2px;top:2px;width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.25);transition:transform .15s ease}',
-    '.dsc-switch[aria-checked=true] .dsc-switch-knob{transform:translateX(16px)}',
-    '.dsc-switch:focus-visible{outline:1.5px solid var(--dsw-alias-brand-primary);outline-offset:1px}',
     // ---- 命令目录徽标（>_ 终端符）----
     '.dsc-cmd-glyph{flex:none;display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border-radius:4px;background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-secondary);font:600 9px/16px ui-monospace,SFMono-Regular,Consolas,monospace;text-align:center}',
     // ---- 焦点 ----
@@ -7152,11 +7138,7 @@ return module.exports; } });
       // GLM Coding Plan 额度：数据层（useQuota）+ 模型触发器左侧的圆环（QuotaRing）+ 悬浮面板（QuotaPanel）
       // ------------------------------------------------------------------
 
-      /**
-       * 两条路由的 payload 同形（Host 半边见 index.js）：先打 `/api/dsh-zui/quota`，
-       * 404 / 非 JSON / 未配置时退到第三方插件 dsh-glm-quota-dock 的 `/api/glm-quota`；两条都不在才算没有可用路由。
-       */
-      const QUOTA_ROUTES = ['/api/dsh-zui/quota', '/api/glm-quota'];
+      const QUOTA_ROUTE = '/api/dsh-zui/quota';
       /** 官方用量页：与 dsh-glm-quota-dock 的入口同一地址、同一打开方式（新标签页 + noopener）。 */
       const QUOTA_USAGE_URL = 'https://bigmodel.cn/coding-plan/personal/usage';
       /** 刷新节奏：页面可见且活跃时 60 秒一轮；5 分钟没有操作算闲置，降到 5 分钟一轮；页面隐藏即停。 */
@@ -7267,13 +7249,8 @@ return module.exports; } });
       }
 
       async function fetchQuota(force) {
-        let miss = 'noroute';
-        for (const route of QUOTA_ROUTES) {
-          const result = await fetchQuotaRoute(route, force);
-          if (result.miss === undefined) return result;
-          miss = result.miss;
-        }
-        return { kind: miss };
+        const result = await fetchQuotaRoute(QUOTA_ROUTE, force);
+        return result.miss === undefined ? result : { kind: result.miss };
       }
 
       /**
@@ -7281,7 +7258,7 @@ return module.exports; } });
        * 返回 { enabled, snap, error, absent, loading, refresh }：
        *   snap    最近一次成功 payload 的归一化结构（stale 的也算，stale 标记在里面）
        *   error   没有快照时的错误文本；有快照时失败只体现在 snap.stale / lastError（Host 回的是旧数据）
-       *   absent  'noroute'（两条路由都不在）/ 'unconfigured'（凭据未配置）/ null —— 这两种不画圆环
+       *   absent  'noroute'（路由不在）/ 'unconfigured'（凭据未配置）/ null —— 这两种不渲染额度
        *   loading 有请求在途
        *   refresh (force) → 立即请求；force 带 ?force=1 绕过 Host 缓存。在途时并入同一个请求。
        */
