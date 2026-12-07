@@ -10,8 +10,9 @@ Single source of truth for the host and client contracts of dsh-acp-bridge. Keep
 ## Client slot contracts
 
 - `conversation.input.model` children (`.label` single, `.options` list, `.pane` keyed) are owned by `@deepseek-ai/dsh-client-ui-model-selection` (see its `src/client/index.ts` and `slots.ts`). This package projects foreign registrations into its own popover and never redeclares those children: `SlotCore.register` throws on a second declaration (`scoped-slots.tsx`).
-- The unified settings page registers `settings.section` plus `settings.section.icon`; the sidebar quota card rides `shell.overlay` and portals to the workspace header (`[data-sidebar-workspace-header]`).
+- The unified settings page registers `settings.section` plus `settings.section.icon` from a slots-only scope; `configForms` is bound lazily inside `apply` via `ctx.inject`, because boot-time churn of that service tears down any scope forked on it and the registrations are never re-run. The sidebar quota card rides `shell.overlay` and portals to the workspace header (`[data-sidebar-workspace-header]`).
 - The config form namespace equals the loader entry id from `cordis.patch.yml`: `acp-bridge`. `configForms.get` with a wrong namespace renders the unavailable state forever (`dsh-client-ui-settings/src/client/config-form.ts`).
+- A bundled part's `apply` return is forwarded as a cordis effect body (`return feature.apply(scope)` in `scripts/build-client.mjs`): returning a plain object throws `Invalid effect` inside cordis (`fiber.ts` `_execute`), fails the fiber logger-only, and disposes every registration of that part. Parts return a disposer function or nothing.
 
 ## Vendored provenance
 

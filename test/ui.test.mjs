@@ -74,13 +74,18 @@ test('client.js registers the package id, not the bundled upstream ids', async (
   assert.deepEqual(bundle.registrations.map((entry) => entry.id), ['dsh-acp-bridge']);
   assert.deepEqual([...bundle.module.inject], ['slots']);
   assert.equal(typeof bundle.module.apply, 'function');
+  // configForms is bound lazily inside apply; no part may fork on it, or the
+  // boot-time churn of that service disposes the whole settings section.
+  assert.ok(!bundle.injectCalls.some((services) => services.includes('slots') && services.includes('configForms')));
+  assert.ok(bundle.injectCalls.some((services) => services.length === 1 && services[0] === 'configForms'));
 });
 
-test('missing configForms keeps the other client features mounted', async () => {
+test('missing configForms still mounts the settings section', async () => {
   const bundle = await mountClientBundle(new URL('client.js', root), { missingServices: ['configForms'] });
   assert.deepEqual(bundle.failures, []);
   assert.ok(bundle.registered.some((entry) => entry.name === 'conversation.input.model'));
-  assert.ok(!bundle.registered.some((entry) => entry.name === 'settings.section'));
+  assert.ok(bundle.registered.some((entry) => entry.name === 'settings.section'));
+  assert.ok(bundle.registered.some((entry) => entry.name === 'settings.section.icon'));
   assert.ok(bundle.window.__DSH_ACP_BRIDGE_UI__.some((panel) => panel.id === 'session-manager'));
 });
 

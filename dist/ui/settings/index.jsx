@@ -18,7 +18,7 @@
 import React, { useCallback, useEffect, useId, useMemo, useState } from 'react'
 import * as P from '@deepseek-ai/dsh-client-ui-primitives'
 
-export const inject = ['slots', 'configForms']
+export const inject = ['slots']
 
 const SECTION_ID = 'acp-bridge'
 // Settings namespaces are Host loader entry ids; the bundle patch inserts - id: acp-bridge.
@@ -155,14 +155,14 @@ function pickCopy() {
   return COPY.en
 }
 
-function createConfigController(ctx) {
-  let scope = null
+function createConfigController(scope) {
+  let formScope = null
   try {
-    scope = ctx.configForms.get(CONFIG_NS)
+    formScope = scope.configForms.get(CONFIG_NS)
   } catch {
-    scope = null
+    formScope = null
   }
-  if (!scope || typeof P.SettingsFormModel !== 'function') return null
+  if (!formScope || typeof P.SettingsFormModel !== 'function') return null
   const fields = []
   if (typeof P.settingsTextField === 'function') {
     for (const [key] of TEXT_FIELDS) fields.push(P.settingsTextField(key))
@@ -171,7 +171,7 @@ function createConfigController(ctx) {
     for (const [key] of NUMBER_FIELDS) fields.push(P.settingsNumberField(key))
   }
   if (fields.length === 0) return null
-  const form = new P.SettingsFormModel(scope, fields)
+  const form = new P.SettingsFormModel(formScope, fields)
   const store = form.bind(() => {
     const projection = { ...form.shell(), fields: {} }
     for (const key of ALL_FIELDS) {
@@ -539,15 +539,23 @@ function BridgeIcon({ size = 16 }) {
 }
 
 export function apply(ctx) {
-  const t = pickCopy()
-  // Registration must not depend on the optional pieces below: a throwing
-  // config controller or a missing stylesheet host would otherwise remove the
-  // whole settings row from the shell.
+  // Registration must not depend on the optional pieces below: a churning
+  // configForms service or a missing stylesheet host would otherwise remove
+  // the whole settings row from the shell.
   let controller = null
-  try {
-    controller = createConfigController(ctx)
-  } catch (error) {
-    console.warn('[dsh-acp-bridge] config controller unavailable', error)
+  if (typeof ctx.inject === 'function') {
+    ctx.inject(['configForms'], (scope) => {
+      try {
+        controller = createConfigController(scope)
+      } catch (error) {
+        console.warn('[dsh-acp-bridge] config controller unavailable', error)
+      }
+      return () => {
+        const previous = controller
+        controller = null
+        previous?.form?.dispose()
+      }
+    })
   }
   try {
     const style = document.createElement('style')
@@ -563,7 +571,7 @@ export function apply(ctx) {
     const pageProps = () => (controller ? { hooks: { acpConfig: controller.store }, ...controller.actions } : {})
     ctx.slots.inject('settings.section', () =>
       ctx.slots.register(
-        { name: 'settings.section', id: SECTION_ID, order: 20, label: t.label, inject: pageProps },
+        { name: 'settings.section', id: SECTION_ID, order: 20, label: () => pickCopy().label, inject: pageProps },
         AcpSettingsPage,
       ),
     )
@@ -573,6 +581,5 @@ export function apply(ctx) {
   } catch (error) {
     console.warn('[dsh-acp-bridge] settings section registration failed', error)
   }
-  return { controller }
 }
 

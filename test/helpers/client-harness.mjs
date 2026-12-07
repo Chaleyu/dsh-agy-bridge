@@ -175,6 +175,7 @@ export async function mountClientBundle(file, options = {}) {
   const failures = [];
   const configNamespaces = [];
   const teamCalls = [];
+  const injectCalls = [];
   const services = new Proxy(
     {},
     { get: () => () => undefined },
@@ -216,7 +217,17 @@ export async function mountClientBundle(file, options = {}) {
     },
     on: () => () => {}, emit() {}, get: () => undefined,
     inject: (services, callback) => {
-      if (!services.some((name) => options.missingServices?.includes(name))) return callback(ctx);
+      injectCalls.push([...services]);
+      if (services.some((name) => options.missingServices?.includes(name))) return undefined;
+      const result = callback(ctx);
+      // Mirrors cordis fiber._execute: only a disposer, nothing, a promise
+      // or an iterable is a valid effect body; anything else fails the fiber.
+      if (
+        result === null || result === undefined || typeof result === 'function' ||
+        typeof result.then === 'function' || typeof result[Symbol.iterator] === 'function'
+      ) return result;
+      failures.push('Invalid effect: ' + Object.prototype.toString.call(result));
+      return undefined;
     },
     configForms: {
       get: (ns) => {
@@ -251,5 +262,5 @@ export async function mountClientBundle(file, options = {}) {
     }
   }
 
-  return { registered, failures, configNamespaces, teamCalls, registrations: loads, module, window };
+  return { registered, failures, configNamespaces, teamCalls, injectCalls, registrations: loads, module, window };
 }
