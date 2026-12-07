@@ -1,0 +1,409 @@
+# Candidate patch: upstream paths, NOT directly applyable to dsh-agy-bridge.
+# Generated from files classified as relevant by upstreams.json triage.
+# Port the hunks manually; excluded upstream code is not included.
+
+# ===== upstream: dsh-agy-native =====
+diff --git a/src/session-sync.ts b/src/session-sync.ts
+--- a/src/session-sync.ts
++++ b/src/session-sync.ts
+@@ -766,6 +766,53 @@ export function planSessionSync(opts: {
+     }
+   }
+ 
++  // Ephemeral side-channel queries (`purpose: 'ephemeral'`, e.g., voice draft editing):
++  // Callers read `session.deriveMessages()` directly without running `agent/pre-step` hooks
++  // (such as Context OS offloading), so the raw prefix digest can differ from the projected
++  // digest even though the live or persisted ACP session already holds the full history and
++  // warm KV cache. Always reuse the warm (or resumable) ACP session incrementally and send
++  // ONLY the trailing ephemeral user prompt.
++  if (
++    opts.purpose === 'ephemeral' &&
++    messages.length >= 2 &&
++    messages[messages.length - 1]!.role === 'user' &&
++    pendingToolCallIds.size === 0
++  ) {
++    const ephemeralMsg = messages[messages.length - 1]!;
++    let anchorReplay: AgyReplayMetadata | undefined;
++    for (let i = messages.length - 2; i >= 0; i--) {
++      const meta = extractReplayMetadata(messages[i]!);
++      if (meta) {
++        if (!opts.activeAcpSessionId || meta.acpSessionId === opts.activeAcpSessionId) {
++          anchorReplay = meta;
++          break;
++        }
++      }
++    }
++    const priorSystemPrompt = extractSystemPrompt(
++      messages,
++      opts.explicitSystem,
++      messages.length - 1,
++    );
++    if (opts.activeAcpSessionId) {
++      return {
++        kind: 'warm-incremental',
++        tailMessages: [ephemeralMsg],
++        priorSystemPrompt,
++      };
++    }
++    const sameOrLegacyDshSession =
++      !anchorReplay?.dshSessionId || anchorReplay.dshSessionId === opts.dshSessionId;
++    if (opts.allowResumeFromReplay && anchorReplay?.acpSessionId && sameOrLegacyDshSession) {
++      return {
++        kind: 'resume-incremental',
++        resumeAcpSessionId: anchorReplay.acpSessionId,
++        tailMessages: [ephemeralMsg],
++        priorSystemPrompt,
++      };
++    }
++  }
++
+   // 1. Mid-turn suspended MCP tool calls: match dispatched ToolResultMessages by toolCallId
+   if (pendingToolCallIds.size > 0 && opts.activeAcpSessionId) {
+     const resultByCallId = new Map<string, ToolResultMessage>();
+
+diff --git a/src/worker-pool.ts b/src/worker-pool.ts
+--- a/src/worker-pool.ts
++++ b/src/worker-pool.ts
+@@ -583,6 +583,7 @@ export class SessionRuntime {
+     try {
+       const client = await this.#ensureClient(cfg);
+ 
++      const isEphemeral = options.purpose === 'ephemeral';
+       const pendingIds = this.#endpoint?.getDispatchedCallIds() ?? new Set<string>();
+       const syncPlan = planSessionSync({
+         messages: options.messages,
+@@ -595,7 +596,9 @@ export class SessionRuntime {
+         allowResumeFromReplay:
+           cfg.resumeSessions &&
+           !!options.sessionId &&
+-          (options.purpose === undefined || options.purpose === 'compaction'),
++          (options.purpose === undefined ||
++            options.purpose === 'compaction' ||
++            isEphemeral),
+         dshSessionId: options.sessionId,
+         purpose: options.purpose,
+       });
+@@ -757,7 +760,7 @@ export class SessionRuntime {
+               loadImage: this.#loadImage,
+               signal: options.signal,
+             });
+-            if (resumed && options.purpose !== 'compaction') {
++            if (resumed && options.purpose !== 'compaction' && !isEphemeral) {
+               const routing = formatHarnessGuidelines(undefined, routingBridgeToolNames ?? false);
+               if (routing) promptParts.unshift({ type: 'text', text: routing });
+             }
+@@ -908,8 +911,10 @@ export class SessionRuntime {
+                 }
+               : {}),
+           };
+-          this.#lastToolsFingerprint = toolsFp;
+-          this.#lastHistoryPrefixDigest = historyPrefixDigest;
++          if (!isEphemeral) {
++            this.#lastToolsFingerprint = toolsFp;
++            this.#lastHistoryPrefixDigest = historyPrefixDigest;
++          }
+           return { response: meta };
+         };
+ 
+@@ -1170,7 +1175,11 @@ export class SessionRuntime {
+         detachBatch();
+         queue.close();
+         if (this.#activeAcpSessionId) client.setStreamCallbacks(this.#activeAcpSessionId);
+-        if (!delivered || options.purpose === 'compaction') {
++        if (
++          !delivered ||
++          options.purpose === 'compaction' ||
++          (isEphemeral && (syncPlan.kind === 'cold-full-replay' || this.hasPendingToolTurn))
++        ) {
+           endpoint.dispose();
+           this.#endpoint = undefined;
+           await this.#abortInFlightTurn(true);
+@@ -1379,9 +1388,16 @@ export class AgyWorkerPool {
+   async *stream(options: GenerateOptions<string>): AsyncGenerator<StreamChunk> {
+     if (options.signal?.aborted) throw options.signal.reason;
+     await this.ensureCatalogLoaded();
++    const existingSlot = options.sessionId
++      ? this.#sessions.get(String(options.sessionId))
++      : undefined;
+     const usesConversationSession =
+       Boolean(options.sessionId) &&
+-      (options.purpose === undefined || options.purpose === 'compaction');
++      (options.purpose === undefined ||
++        options.purpose === 'compaction' ||
++        (options.purpose === 'ephemeral' &&
++          !existingSlot?.hasPendingToolTurn &&
++          !(existingSlot && this.#locks.has(existingSlot))));
+     let key: string | symbol = usesConversationSession
+       ? String(options.sessionId)
+       : Symbol('request');
+
+diff --git a/test/adapter-mock.test.mjs b/test/adapter-mock.test.mjs
+--- a/test/adapter-mock.test.mjs
++++ b/test/adapter-mock.test.mjs
+@@ -1612,3 +1612,123 @@ test('Bug 2 regression: in-place SQLite tail repair preserves KV cache on abort
+     fs.rmSync(tmpRoot, { recursive: true, force: true });
+   }
+ });
++
++test('purpose="ephemeral" reuses warm ACP session KV cache without invalidating subsequent main-session turns', { timeout: 10000 }, async () => {
++  const tmpCache = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-ephemeral-test-'));
++  const cfg = resolveAgyAcpConfig({
++    agyPath: FAKE_AGY_PATH,
++    batchWindowMs: 10,
++    cacheDir: tmpCache,
++  });
++  const adapter = new AgyAcpAdapter({ getConfig: () => cfg });
++
++  try {
++    const tools = [
++      { name: 'get_left', description: 'Left', parameters: { type: 'object', properties: { q: { type: 'string' } } } },
++    ];
++    const mainHistory = [
++      { id: 'u-eph-1', role: 'user', content: [{ type: 'text', text: 'ECHO_PROMPT Main turn 1' }], source: { kind: 'user' } },
++    ];
++
++    // Main turn 1 establishes the warm ACP session
++    const t1Chunks = await collectChunks(
++      adapter.stream({
++        provider: 'agy-acp',
++        model: 'gemini-4-carbon',
++        reasoningEffort: 'high',
++        sessionId: 'dsh-ephemeral-1',
++        messages: mainHistory,
++        tools,
++      }),
++    );
++    const t1Finish = t1Chunks.find((c) => c.type === 'finish');
++    assert.equal(t1Finish.reason.kind, 'stop');
++    const warmSessionId = t1Finish.replayState.response.acpSessionId;
++    const t1Blocks = t1Chunks.filter((c) => c.type === 'block-end').map((c) => c.block);
++
++    mainHistory.push({
++      id: 'a-eph-1',
++      role: 'assistant',
++      content: t1Blocks,
++      source: { provider: 'agy-acp', model: 'gemini-4-carbon', replayState: t1Finish.replayState },
++    });
++
++    // Ephemeral call #1 (e.g. voice draft edit) reuses the exact same warm ACP session incrementally
++    const eph1Chunks = await collectChunks(
++      adapter.stream({
++        provider: 'agy-acp',
++        model: 'gemini-4-carbon',
++        reasoningEffort: 'medium',
++        sessionId: 'dsh-ephemeral-1',
++        purpose: 'ephemeral',
++        messages: [
++          ...mainHistory,
++          { id: 'eph-1', role: 'user', content: [{ type: 'text', text: 'ECHO_PROMPT Ephemeral edit 1' }], source: { kind: 'whisper-voice-edit' } },
++        ],
++        tools,
++      }),
++    );
++    const eph1Finish = eph1Chunks.find((c) => c.type === 'finish');
++    assert.equal(eph1Finish.reason.kind, 'stop');
++    assert.equal(eph1Finish.replayState.response.acpSessionId, warmSessionId);
++    const eph1Text = eph1Chunks.find((c) => c.type === 'block-end' && c.block.type === 'text').block.text;
++    assert.match(eph1Text, new RegExp(`Session=${warmSessionId} Turn=2`));
++    assert.match(eph1Text, /Ephemeral edit 1/);
++    assert.doesNotMatch(eph1Text, /Main turn 1/);
++
++    // Ephemeral call #2 simulates raw session.deriveMessages() diverging from Context OS agent/pre-step
++    // (different earlier prefix text) and must STILL hit warm-incremental on warmSessionId!
++    const rawDivergedHistory = [
++      { id: 'u-eph-1', role: 'user', content: [{ type: 'text', text: 'UNOFFLOADED RAW DERIVE MESSAGES PREFIX' }], source: { kind: 'user' } },
++      mainHistory[1],
++    ];
++    const eph2Chunks = await collectChunks(
++      adapter.stream({
++        provider: 'agy-acp',
++        model: 'gemini-4-carbon',
++        reasoningEffort: 'high',
++        sessionId: 'dsh-ephemeral-1',
++        purpose: 'ephemeral',
++        messages: [
++          ...rawDivergedHistory,
++          { id: 'eph-2', role: 'user', content: [{ type: 'text', text: 'ECHO_PROMPT Ephemeral edit 2' }], source: { kind: 'whisper-voice-edit' } },
++        ],
++        tools,
++      }),
++    );
++    const eph2Finish = eph2Chunks.find((c) => c.type === 'finish');
++    assert.equal(eph2Finish.reason.kind, 'stop');
++    assert.equal(eph2Finish.replayState.response.acpSessionId, warmSessionId);
++    const eph2Text = eph2Chunks.find((c) => c.type === 'block-end' && c.block.type === 'text').block.text;
++    assert.match(eph2Text, new RegExp(`Session=${warmSessionId} Turn=3`));
++
++    // Main turn 2 (which does NOT contain eph-1/eph-2 in DSH's log) must STILL hit warm-incremental on warmSessionId!
++    const t2Chunks = await collectChunks(
++      adapter.stream({
++        provider: 'agy-acp',
++        model: 'gemini-4-carbon',
++        reasoningEffort: 'high',
++        sessionId: 'dsh-ephemeral-1',
++        messages: [
++          ...mainHistory,
++          { id: 'u-eph-2', role: 'user', content: [{ type: 'text', text: 'ECHO_PROMPT Main turn 2 after edits' }], source: { kind: 'user' } },
++        ],
++        tools,
++      }),
++    );
++    const t2Finish = t2Chunks.find((c) => c.type === 'finish');
++    assert.equal(t2Finish.reason.kind, 'stop');
++    assert.equal(
++      t2Finish.replayState.response.acpSessionId,
++      warmSessionId,
++      'Main turn after ephemeral voice edits must stay on the exact same warm ACP session without cold rebuild',
++    );
++    const t2Text = t2Chunks.find((c) => c.type === 'block-end' && c.block.type === 'text').block.text;
++    assert.match(t2Text, new RegExp(`Session=${warmSessionId} Turn=4`));
++    assert.match(t2Text, /Main turn 2 after edits/);
++    assert.doesNotMatch(t2Text, /Main turn 1/);
++  } finally {
++    await adapter.dispose();
++    fs.rmSync(tmpCache, { recursive: true, force: true });
++  }
++});
+
+# ===== upstream: dsh-agy-link =====
+diff --git a/src/cli/image.ts b/src/cli/image.ts
+--- a/src/cli/image.ts
++++ b/src/cli/image.ts
+@@ -13,6 +13,7 @@ import { readFileSync, realpathSync } from 'node:fs'
+ import { resolve as resolvePath } from 'node:path'
+ import { join } from 'node:path'
+ import { pathToFileURL } from 'node:url'
++import { PREFERRED_IMAGE_QUOTA_MODEL } from '../common/model-lineup.ts'
+ import { resolveConfig, stateDir } from '../common/config.ts'
+ import { type PermissionMode } from '../common/types.ts'
+ import {
+@@ -307,6 +308,8 @@ export function createDefaultImageService(
+     run: (call) => runViaAdapter(adapter, call),
+     catalog: () => catalog.get(),
+     ...quotaHooks,
++    imageQuotaModel: () =>
++      catalog.get().models.find((m) => /image/i.test(m.id))?.id ?? PREFERRED_IMAGE_QUOTA_MODEL,
+     ...(args.quiet ? {} : { log: (m: string) => writeErr('[image] ' + m + '\n') }),
+   })
+ }
+
+diff --git a/src/features/image/adapter-runner.ts b/src/features/image/adapter-runner.ts
+--- a/src/features/image/adapter-runner.ts
++++ b/src/features/image/adapter-runner.ts
+@@ -43,7 +43,11 @@ export async function runViaAdapter(adapter: AdapterLike, call: ImageAgentCall):
+   const started = Date.now()
+   const toolCalls: ImageAgentToolCall[] = []
+   const subagents: Array<{ conversationId?: string; logUri?: string }> = []
+-  const textParts: string[] = []
++  const stepTexts: string[] = []
++  let prevWasFragment = false
++  let prevStepKey: string | null = null
++  let sawAccount = false
++  let deltaText = ''
+   let responseText = ''
+   let conversationId: string | undefined
+   let home: string | undefined
+@@ -73,21 +77,44 @@ export async function runViaAdapter(adapter: AdapterLike, call: ImageAgentCall):
+       ? {}
+       : { agyAvoidAccountIds: call.excludeAccountIds }),
+     agyOnAccount: (info: { id?: string; home?: string }) => {
+-      if (accountId !== undefined && typeof info.id === 'string' && info.id !== accountId) {
++      if (sawAccount) {
+         toolCalls.length = 0
+         subagents.length = 0
+-        textParts.length = 0
++        stepTexts.length = 0
++        prevWasFragment = false
++        prevStepKey = null
++        deltaText = ''
+         responseText = ''
+         conversationId = undefined
+         failure = null
+       }
++      sawAccount = true
+       if (typeof info.id === 'string') accountId = info.id
+       if (typeof info.home === 'string' && info.home !== '') home = info.home
+     },
+     agyOnEvent: (ev: AgyEvent) => {
+       if (ev.kind === 'init' && ev.conversationId !== undefined) conversationId = ev.conversationId
+       if (ev.kind === 'step') {
+-        if (ev.stepKind === 'text' && ev.text !== '') textParts.push(ev.text)
++        if (ev.stepKind === 'text' && ev.text !== '') {
++          if (ev.fragment === true && prevWasFragment && stepTexts.length > 0) {
++            stepTexts[stepTexts.length - 1] += ev.text
++          } else if (
++            ev.fragment !== true &&
++            prevStepKey !== null &&
++            ev.stepKey === prevStepKey &&
++            stepTexts.length > 0 &&
++            ev.text.startsWith(stepTexts[stepTexts.length - 1]!)
++          ) {
++            stepTexts[stepTexts.length - 1] = ev.text
++          } else {
++            stepTexts.push(ev.text)
++          }
++          prevWasFragment = ev.fragment === true
++          prevStepKey = ev.stepKey
++        } else {
++          prevWasFragment = false
++          if (ev.stepKind !== 'text') prevStepKey = null
++        }
+         const tc = toolCallFrom(ev)
+         if (tc !== null) toolCalls.push(tc)
+         for (const s of subagentsFrom(ev)) subagents.push(s)
+@@ -103,7 +130,10 @@ export async function runViaAdapter(adapter: AdapterLike, call: ImageAgentCall):
+ 
+   try {
+     for await (const chunk of adapter.stream(options as unknown as GenerateOptions)) {
+-      if (chunk.type === 'text-delta' && typeof chunk.text === 'string') textParts.push(chunk.text)
++      if (chunk.type === 'block-start' && chunk.blockType === 'text' && deltaText !== '' && !deltaText.endsWith('\n')) {
++        deltaText += '\n'
++      }
++      if (chunk.type === 'text-delta' && typeof chunk.text === 'string') deltaText += chunk.text
+       if (chunk.type === 'finish') {
+         const reason = chunk.reason
+         if (reason?.kind === 'error' || reason?.kind === 'aborted') {
+@@ -130,7 +160,8 @@ export async function runViaAdapter(adapter: AdapterLike, call: ImageAgentCall):
+     clearTimeout(timer)
+   }
+ 
+-  const text = (textParts.join('\n').trim() || responseText).trim()
++  const parts = deltaText === '' ? stepTexts : [...stepTexts, deltaText]
++  const text = (parts.join('\n').trim() || responseText).trim()
+   if (failure !== null) {
+     const code = timedOut ? 'TIMEOUT' : (failure.code ?? 'AGY_ERROR')
+     return {
+
+diff --git a/src/features/image/service.ts b/src/features/image/service.ts
+--- a/src/features/image/service.ts
++++ b/src/features/image/service.ts
+@@ -248,9 +248,6 @@ export class ImageService {
+       }
+ 
+       const reply = res.ok ? parseImageReply(res.text) : { error: undefined }
+-      if (res.ok && quotaModel !== '' && res.accountId !== undefined && res.accountId !== '') {
+-        this.deps.onModelSuccess?.(res.accountId, quotaModel)
+-      }
+       const quotaErr = detectHardQuotaError(res, reply.error)
+       if (quotaErr !== null) {
+         last = { ...last, ok: false, code: 'NO_ACCOUNT', error: quotaErr }
+@@ -331,6 +328,10 @@ export class ImageService {
+         return last
+       }
+ 
++      if (quotaModel !== '' && res.accountId !== undefined && res.accountId !== '') {
++        this.deps.onModelSuccess?.(res.accountId, quotaModel)
++      }
++
+       let finalPath = validated.path
+       if (req.outPath !== undefined && req.outPath.trim() !== '') {
+         try {
+@@ -351,7 +352,7 @@ export class ImageService {
+         model: target.model,
+         effort,
+         durationMs: last.durationMs,
+-        attempt,
++        attempt: last.attempts,
+         ...(res.conversationId === undefined ? {} : { conversationId: res.conversationId }),
+         ...(res.accountId === undefined ? {} : { accountId: res.accountId }),
+       })
