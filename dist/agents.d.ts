@@ -43,4 +43,4 @@ export declare function detectAcpCapableAgents(): AcpCapableAgent[];
  * Registers the discovery route. webServer is optional: a deployment without it
  * (a CLI-only host) simply never serves the list.
  */
-export declare function mountAgents(ctx: AgentsMountContext): void;
+export declare function mountAgents(ctx: AgentsMountContext, mounted?: ReadonlyMap<string, string>): void;

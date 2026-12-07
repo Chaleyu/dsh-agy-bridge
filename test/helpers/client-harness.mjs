@@ -93,7 +93,7 @@ export async function mountClientBundle(file, options = {}) {
     },
     matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }),
     requestAnimationFrame: () => 1, cancelAnimationFrame() {},
-    setTimeout, clearTimeout, setInterval: () => 1, clearInterval() {}, queueMicrotask,
+    setTimeout: () => 1, clearTimeout() {}, setInterval: () => 1, clearInterval() {}, queueMicrotask,
     getComputedStyle: () => styleStub(),
     fetch: async () => ({ ok: true, json: async () => ({}) }),
     location: { href: 'http://localhost/', origin: 'http://localhost', pathname: '/', search: '', hash: '' },
@@ -116,7 +116,7 @@ export async function mountClientBundle(file, options = {}) {
   };
 
   const loads = [];
-  window.__ModuleLoader__ = { load: (registration) => { loads.push(registration); } };
+  window.__ModuleLoader__ = Object.freeze({ load: (registration) => { loads.push(registration); } });
 
   const noop = () => {};
   const globals = {
@@ -215,7 +215,9 @@ export async function mountClientBundle(file, options = {}) {
       try { return fn(); } catch (error) { failures.push('effect: ' + error.message); return () => {}; }
     },
     on: () => () => {}, emit() {}, get: () => undefined,
-    inject: (_services, callback) => callback(ctx),
+    inject: (services, callback) => {
+      if (!services.some((name) => options.missingServices?.includes(name))) return callback(ctx);
+    },
     configForms: {
       get: (ns) => {
         configNamespaces.push(ns);
@@ -237,7 +239,9 @@ export async function mountClientBundle(file, options = {}) {
   // both run while the stubs are installed.
   let module;
   try {
-    new Function('window', 'document', 'require', code)(window, document, require);
+    new Function('window', 'document', 'require', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', code)(
+      window, document, require, window.setTimeout, window.clearTimeout, window.setInterval, window.clearInterval,
+    );
     module = loads[0].factory(require);
     module.apply(ctx);
   } finally {

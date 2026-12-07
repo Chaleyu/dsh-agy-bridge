@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { HarnessError, INVALID_CREDENTIAL_CODE, QUOTA_EXCEEDED_CODE, } from '@deepseek-ai/dsh-llm';
+import { readSessionModels } from './acp-models.js';
 import { agyDriver } from './drivers/agy.js';
 import { MCP_SERVER_NAME } from './mcp-bridge.js';
 const MAX_NDJSON_LINE_BYTES = 32 * 1024 * 1024; // 32 MiB (avoids 256 KiB model-catalog overflow)
@@ -111,15 +112,15 @@ export class AcpWorkerClient {
             this.#stderrTail = (this.#stderrTail + chunk).slice(-MAX_STDERR_TAIL_CHARS);
         });
         proc.on('error', (err) => {
-            this.#handleFatalClose(new Error(`Failed to spawn agy (${this.#agyPath}): ${err.message}`));
+            this.#handleFatalClose(new Error(`Failed to spawn ${this.#driver.id} (${this.#agyPath}): ${err.message}`));
         });
         proc.on('exit', (code, signal) => {
             const detail = this.#stderrTail.trim();
             const suffix = detail ? ` — stderr: ${detail.slice(-400)}` : '';
-            this.#handleFatalClose(new Error(`Antigravity CLI exited unexpectedly (code=${String(code)}, signal=${String(signal)})${suffix}`));
+            this.#handleFatalClose(new Error(`${this.#driver.id} exited unexpectedly (code=${String(code)}, signal=${String(signal)})${suffix}`));
         });
         proc.stdin.on('error', (err) => {
-            this.#handleFatalClose(new Error(`Antigravity stdin error: ${err.message}`));
+            this.#handleFatalClose(new Error(`${this.#driver.id} stdin error: ${err.message}`));
         });
         this.#attachStdoutReader(proc);
         const initResult = (await this.#rpc('initialize', {
@@ -148,19 +149,13 @@ export class AcpWorkerClient {
      */
     async createSession(opts) {
         await this.start();
-        const hasTools = Boolean(opts.endpoint?.hasTools);
-        const mcpServers = hasTools && opts.endpoint ? [opts.endpoint.toAcpMcpServerConfig()] : [];
-        const enabledTools = opts.enabledTools ? [...opts.enabledTools] : [];
-        const antigravityMeta = {
-            enabledTools,
-            eagerMcpServers: hasTools ? [MCP_SERVER_NAME] : [],
-        };
-        const res = (await this.#rpc('session/new', {
-            cwd: opts.cwd ?? this.#cwd,
-            mcpServers,
-            _meta: { antigravity: antigravityMeta },
-        }, this.#startupTimeoutMs));
+        const res = (await this.#rpc('session/new', this.#sessionParams(opts), this.#startupTimeoutMs));
+        if (!res?.sessionId)
+            throw new Error(this.#driver.id + ' returned no ACP session id');
+        const models = readSessionModels(res, this.#driver.id);
         this.#sessions.set(res.sessionId, {
+            modelConfigId: models.modelConfigId,
+            currentModelId: models.currentModelId,
             endpoint: opts.endpoint,
             ...(opts.allowedBuiltinTools && opts.allowedBuiltinTools.length > 0
                 ? { allowedBuiltinTools: new Set(opts.allowedBuiltinTools) }
@@ -168,9 +163,20 @@ export class AcpWorkerClient {
         });
         return {
             sessionId: res.sessionId,
-            currentModelId: res.models?.currentModelId,
-            availableModels: res.models?.availableModels ?? [],
+            currentModelId: models.currentModelId,
+            availableModels: models.availableModels,
             tier: res._meta?.antigravity?.tier,
+        };
+    }
+    #sessionParams(opts) {
+        const mcpServers = opts.endpoint?.hasTools ? [opts.endpoint.toAcpMcpServerConfig()] : [];
+        return {
+            cwd: opts.cwd ?? this.#cwd,
+            mcpServers,
+            ...(this.#driver.id === 'agy' ? { _meta: { antigravity: {
+                        enabledTools: opts.enabledTools ?? [],
+                        eagerMcpServers: mcpServers.length ? [MCP_SERVER_NAME] : [],
+                    } } } : {}),
         };
     }
     /**
@@ -179,22 +185,15 @@ export class AcpWorkerClient {
      */
     async loadSession(opts) {
         await this.start();
-        const hasTools = Boolean(opts.endpoint?.hasTools);
-        const mcpServers = hasTools && opts.endpoint ? [opts.endpoint.toAcpMcpServerConfig()] : [];
-        const antigravityMeta = {
-            enabledTools: [],
-            eagerMcpServers: hasTools ? [MCP_SERVER_NAME] : [],
-        };
         if (this.#sessions.has(opts.sessionId))
             throw new Error('ACP session is already attached');
         this.#sessions.set(opts.sessionId, { endpoint: opts.endpoint });
         try {
-            await this.#rpc('session/load', {
-                sessionId: opts.sessionId,
-                cwd: opts.cwd ?? this.#cwd,
-                mcpServers,
-                _meta: { antigravity: antigravityMeta },
-            }, this.#startupTimeoutMs);
+            const state = await this.#rpc('session/load', { sessionId: opts.sessionId, ...this.#sessionParams(opts) }, this.#startupTimeoutMs);
+            const models = readSessionModels(state ?? {}, this.#driver.id);
+            const session = this.#sessions.get(opts.sessionId);
+            session.modelConfigId = models.modelConfigId;
+            session.currentModelId = models.currentModelId;
         }
         catch (error) {
             this.#sessions.delete(opts.sessionId);
@@ -202,7 +201,17 @@ export class AcpWorkerClient {
         }
     }
     async setModel(sessionId, rawModelId) {
-        await this.#rpc('session/set_model', { sessionId, modelId: rawModelId }, this.#startupTimeoutMs);
+        const session = this.#sessions.get(sessionId);
+        if (session?.currentModelId === rawModelId)
+            return;
+        if (session?.modelConfigId) {
+            await this.#rpc('session/set_config_option', { sessionId, configId: session.modelConfigId, value: rawModelId }, this.#startupTimeoutMs);
+        }
+        else {
+            await this.#rpc('session/set_model', { sessionId, modelId: rawModelId }, this.#startupTimeoutMs);
+        }
+        if (session)
+            session.currentModelId = rawModelId;
     }
     setStreamCallbacks(sessionId, callbacks) {
         const session = this.#sessions.get(sessionId);
@@ -258,16 +267,12 @@ export class AcpWorkerClient {
         this.#handleFatalClose(new Error('dsh-acp-bridge: worker disposed'));
         const proc = this.#proc;
         this.#proc = undefined;
-        if (proc && proc.exitCode === null) {
-            proc.kill('SIGTERM');
-            await Promise.race([
-                new Promise((resolve) => proc.once('exit', () => resolve())),
-                new Promise((resolve) => setTimeout(() => {
-                    if (proc.exitCode === null)
-                        proc.kill('SIGKILL');
-                    resolve();
-                }, 1500)),
-            ]);
+        if (proc?.pid && proc.exitCode === null && proc.signalCode === null) {
+            await new Promise((resolve) => {
+                const timer = setTimeout(() => { proc.kill('SIGKILL'); }, 1500);
+                proc.once('exit', () => { clearTimeout(timer); resolve(); });
+                proc.kill('SIGTERM');
+            });
         }
         if (this.#tempCwd) {
             try {

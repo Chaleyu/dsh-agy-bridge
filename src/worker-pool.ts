@@ -6,7 +6,7 @@ import type {
   TokenUsage,
 } from '@deepseek-ai/dsh-llm';
 import { AcpWorkerClient, type AcpAgentCapabilitiesSummary, type AcpStreamCallbacks } from './acp-client.js';
-import { Semaphore } from './concurrency.js';
+import { Semaphore, waitWithSignal } from './concurrency.js';
 import type { AgentDriver } from './driver.js';
 import { agyDriver } from './drivers/agy.js';
 import type { AgyModelCatalog } from './catalog.js';
@@ -458,12 +458,14 @@ class SharedTransport {
   async #open(cfg: ResolvedBridgeConfig): Promise<AcpWorkerClient> {
     await this.#client?.dispose();
     const agyPath = this.#driver.discoverBinary(cfg.agyPath);
+    const perSession = await this.#driver.supportsSessionPerProcess(agyPath);
+    if (this.#closed) throw new Error('ACP transport disposed');
     const client = new AcpWorkerClient({
       agyPath,
       driver: this.#driver,
       cwd: cfg.workingDirectory,
       startupTimeoutMs: cfg.startupTimeoutMs,
-      extraArgs: this.#driver.sessionProcessArgs(await this.#driver.supportsSessionPerProcess(agyPath)),
+      extraArgs: this.#driver.sessionProcessArgs(perSession),
       ...(cfg.proxy ? { proxy: cfg.proxy } : {}),
     });
     this.#client = client;
@@ -478,8 +480,8 @@ class SharedTransport {
 
   async dispose(): Promise<void> {
     this.#closed = true;
-    await this.#opening?.catch(() => {});
     await this.#client?.dispose();
+    await this.#opening?.catch(() => {});
   }
 }
 
@@ -631,8 +633,7 @@ export class SessionRuntime {
           this.#endpoint = undefined;
         }
       }
-      let endpoint = await this.#ensureEndpoint(cfg);
-      endpoint.setTools(options.tools);
+      let endpoint = await this.#ensureEndpoint(cfg, options);
       let resumed = false;
       const reloadSessionId =
         syncPlan.kind === 'resume-incremental'
@@ -643,8 +644,8 @@ export class SessionRuntime {
       let resumedAfterClosingToolTail = false;
       if (reloadSessionId && client.capabilities?.loadSession) {
         try {
-          const resumeDbPath = resolveAgyConversationDbPath(reloadSessionId);
-          if (fs.existsSync(resumeDbPath)) {
+          const resumeDbPath = this.#driver.id === 'agy' && resolveAgyConversationDbPath(reloadSessionId);
+          if (resumeDbPath && fs.existsSync(resumeDbPath)) {
             await waitForSqliteWalClear(resumeDbPath);
             const repair = repairAgyConversationDbTail({
               dbPath: resumeDbPath,
@@ -660,14 +661,13 @@ export class SessionRuntime {
           resumed = true;
         } catch {
           // Even a timed-out load may have received the URL. Revoke it before trajectory rebuild.
-          endpoint.dispose();
+          endpoint?.dispose();
           this.#endpoint = undefined;
-          endpoint = await this.#ensureEndpoint(cfg);
-          endpoint.setTools(options.tools);
+          endpoint = await this.#ensureEndpoint(cfg, options);
         }
       }
       const queue = new AsyncEventQueue<TurnQueueEvent>();
-      const detachBatch = endpoint.onNextBatch((calls) => {
+      const detachBatch = endpoint?.onNextBatch((calls) => {
         queue.push({ kind: 'tool-batch', calls });
       });
 
@@ -692,7 +692,7 @@ export class SessionRuntime {
         if (this.#activeAcpSessionId) {
           client.cancelPrompt(this.#activeAcpSessionId);
         }
-        endpoint.cancelAllPending(reason.message);
+        endpoint?.cancelAllPending(reason.message);
         queue.push({ kind: 'aborted', reason });
       };
       options.signal?.addEventListener('abort', onAbort, { once: true });
@@ -713,7 +713,7 @@ export class SessionRuntime {
             for (const item of content) {
               resolvedChars += item.type === 'text' ? item.text.length : 1024;
             }
-            endpoint.resolveToolCall(res.toolCallId, {
+            endpoint?.resolveToolCall(res.toolCallId, {
               content,
               isError: res.isError,
             });
@@ -726,9 +726,9 @@ export class SessionRuntime {
           }
         } else {
           const routingBridgeToolNames =
-            options.purpose !== undefined && !endpoint.hasTools
+            options.purpose !== undefined && !endpoint?.hasTools
               ? undefined
-              : endpoint.bridgeToolNames;
+              : endpoint?.bridgeToolNames ?? [];
 
           let latestAnchorMeta: AgyReplayMetadata | undefined;
           for (let i = options.messages.length - 1; i >= 0; i--) {
@@ -786,7 +786,11 @@ export class SessionRuntime {
           } else {
             targetRawModelId = await this.#openFreshSession(client, endpoint, options, cfg);
             const split = splitMessagesForTrajectorySync(options.messages);
-            const convertedSteps = split.hasPriorTurns
+            const freshSessionId = this.#activeAcpSessionId!;
+            const dbPath = split.hasPriorTurns && this.#driver.id === 'agy' && client.capabilities?.loadSession
+              ? resolveAgyConversationDbPath(freshSessionId)
+              : undefined;
+            const convertedSteps = dbPath && fs.existsSync(dbPath)
               ? convertDshMessagesToAgySteps({
                   historyMessages: split.historyMessages,
                   explicitSystem: options.system,
@@ -795,19 +799,7 @@ export class SessionRuntime {
                 })
               : [];
 
-            if (convertedSteps.length > 0) {
-              if (!client.capabilities?.loadSession || !this.#activeAcpSessionId) {
-                throw new Error(
-                  'Cannot rebuild multi-turn history: agy ACP session/load capability is unavailable.',
-                );
-              }
-              const freshSessionId = this.#activeAcpSessionId;
-              const dbPath = resolveAgyConversationDbPath(freshSessionId);
-              if (!fs.existsSync(dbPath)) {
-                throw new Error(
-                  `Cannot rebuild multi-turn history: expected agy SQLite trajectory database at ${dbPath}.`,
-                );
-              }
+            if (convertedSteps.length > 0 && dbPath) {
               await client.closeSession(freshSessionId);
               this.#clearActiveSessionState();
               await waitForSqliteWalClear(dbPath);
@@ -845,7 +837,8 @@ export class SessionRuntime {
               }
             } else {
               promptParts = await buildInitialTurnPromptParts({
-                messages: options.messages,
+                historyMessages: split.historyMessages,
+                messages: split.tailMessages,
                 systemPrompt,
                 bridgeToolNames: routingBridgeToolNames,
                 loadImage: this.#loadImage,
@@ -1189,11 +1182,11 @@ export class SessionRuntime {
         }
       } finally {
         options.signal?.removeEventListener('abort', onAbort);
-        detachBatch();
+        detachBatch?.();
         queue.close();
         if (this.#activeAcpSessionId) client.setStreamCallbacks(this.#activeAcpSessionId);
         if (!delivered || options.purpose === 'compaction') {
-          endpoint.dispose();
+          endpoint?.dispose();
           this.#endpoint = undefined;
           await this.#abortInFlightTurn(true);
         }
@@ -1260,6 +1253,7 @@ export class SessionRuntime {
         onThoughtDelta: () => undefined,
       });
       try {
+        opts.signal?.throwIfAborted();
         await client.prompt(
           created.sessionId,
           opts.parts,
@@ -1308,18 +1302,19 @@ export class SessionRuntime {
     return client;
   }
 
-  async #ensureEndpoint(cfg: ResolvedBridgeConfig): Promise<McpSessionEndpoint> {
-    if (this.#endpoint) return this.#endpoint;
-    this.#endpoint = await this.#mcpBridge.createSessionEndpoint({
+  async #ensureEndpoint(cfg: ResolvedBridgeConfig, options: GenerateOptions<string>): Promise<McpSessionEndpoint | undefined> {
+    if (!this.#endpoint && !options.tools?.some((tool) => !tool.deferLoading)) return;
+    this.#endpoint ??= await this.#mcpBridge.createSessionEndpoint({
       maxToolOutputBytes: cfg.maxToolOutputBytes,
       batchWindowMs: cfg.batchWindowMs,
     });
+    this.#endpoint.setTools(options.tools);
     return this.#endpoint;
   }
 
   async #openFreshSession(
     client: AcpWorkerClient,
-    endpoint: McpSessionEndpoint,
+    endpoint: McpSessionEndpoint | undefined,
     options: Pick<GenerateOptions<string>, 'model' | 'reasoningEffort'>,
     cfg: ResolvedBridgeConfig,
   ): Promise<string> {
@@ -1348,7 +1343,7 @@ export class SessionRuntime {
       created.availableModels.some((m) => m.modelId === targetRawModelId);
     if (!modelAvailable) {
       throw new Error(
-        `dsh-acp-bridge: model '${targetRawModelId}' is not available on this Google subscription (${created.tier?.name ?? 'unknown tier'}). Available: ${created.availableModels.map((m) => m.modelId).join(', ')}`,
+        `dsh-acp-bridge: model '${targetRawModelId}' is unavailable on ${cfg.providerName}. Available: ${created.availableModels.map((m) => m.modelId).join(', ')}`,
       );
     }
 
@@ -1476,13 +1471,12 @@ export class AgyWorkerPool {
 
   async #probeCatalog(): Promise<void> {
     const probe = new SessionRuntime({ ...this.#opts, transport: this.#transport, id: 'catalog' });
-    let release: (() => void) | undefined;
     try {
-      release = await this.#acquire();
+      // Discovery exchanges ACP metadata only. One cold backend must not occupy
+      // the inference slot a different backend needs to answer a conversation.
       await probe.probeCatalog();
     } finally {
       await probe.dispose();
-      release?.();
     }
   }
 
@@ -1494,7 +1488,7 @@ export class AgyWorkerPool {
 
   async *stream(options: GenerateOptions<string>): AsyncGenerator<StreamChunk> {
     if (options.signal?.aborted) throw options.signal.reason;
-    await this.ensureCatalogLoaded();
+    await waitWithSignal(this.ensureCatalogLoaded(), options.signal);
     const usesConversationSession =
       Boolean(options.sessionId) &&
       (options.purpose === undefined || options.purpose === 'compaction');
@@ -1583,7 +1577,7 @@ export class AgyWorkerPool {
     opts: AgyAuxTextOptions | AgyVisionOptions,
   ): Promise<string> {
     if (opts.signal?.aborted) throw opts.signal.reason;
-    await this.ensureCatalogLoaded();
+    await waitWithSignal(this.ensureCatalogLoaded(), opts.signal);
     const release = await this.#acquire(opts.signal);
     const runtime = new SessionRuntime({
       ...this.#opts, transport: this.#transport, id: 'aux',

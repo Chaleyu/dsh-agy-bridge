@@ -72,8 +72,16 @@ test('mountZui waits for the same two services as the upstream plugin', async ()
 test('client.js registers the package id, not the bundled upstream ids', async () => {
   const bundle = await mountClientBundle(new URL('client.js', root));
   assert.deepEqual(bundle.registrations.map((entry) => entry.id), ['dsh-acp-bridge']);
-  assert.deepEqual([...bundle.module.inject], ['slots', 'sessions', 'uiWorkspace', 'locale', 'layout', 'configForms']);
+  assert.deepEqual([...bundle.module.inject], ['slots']);
   assert.equal(typeof bundle.module.apply, 'function');
+});
+
+test('missing configForms keeps the other client features mounted', async () => {
+  const bundle = await mountClientBundle(new URL('client.js', root), { missingServices: ['configForms'] });
+  assert.deepEqual(bundle.failures, []);
+  assert.ok(bundle.registered.some((entry) => entry.name === 'conversation.input.model'));
+  assert.ok(!bundle.registered.some((entry) => entry.name === 'settings.section'));
+  assert.ok(bundle.window.__DSH_ACP_BRIDGE_UI__.some((panel) => panel.id === 'session-manager'));
 });
 
 test('the outer factory mounts every bundled half behind one settings section', async () => {

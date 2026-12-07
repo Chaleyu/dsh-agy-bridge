@@ -442,9 +442,8 @@ export function truncateUtf8Middle(text, maxBytes) {
     return sliceUtf8Head(buf, headBytes) + marker + sliceUtf8Tail(buf, tailBytes);
 }
 /**
- * Build prompt parts for the first turn of a brand-new session (no prior completed turns).
- * Multi-turn history is always hydrated natively into `agy`'s SQLite trajectory DB, never
- * flattened into an XML `<conversation_history>` text blob.
+ * Build a fresh session prompt. Where native trajectory hydration is unavailable,
+ * replay completed turns in order before presenting the current request.
  */
 export async function buildInitialTurnPromptParts(opts) {
     const parts = [];
@@ -452,6 +451,16 @@ export async function buildInitialTurnPromptParts(opts) {
     const guidelines = formatHarnessGuidelines(effectiveSystem, opts.bridgeToolNames ?? false);
     if (guidelines) {
         appendTextPart(parts, guidelines);
+    }
+    for (const message of opts.historyMessages ?? []) {
+        if (message.role === 'system')
+            continue; // the effective system prompt is already above
+        const tool = message.role === 'tool'
+            ? ` tool_call_id="${message.toolCallId}" status="${message.isError ? 'error' : 'ok'}"`
+            : '';
+        appendTextPart(parts, `<prior_message role="${message.role}"${tool}>`);
+        await appendBlocksWithImages(parts, message.content, opts.loadImage, opts.signal);
+        appendTextPart(parts, '</prior_message>');
     }
     const nonSystem = opts.messages.filter((m) => m.role !== 'system');
     if (nonSystem.length === 0) {

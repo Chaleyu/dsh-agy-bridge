@@ -1,7 +1,7 @@
 import { LlmAdapter, type GenerateOptions, type LlmModelInfo, type LlmProviderInfo, type LlmResolvedModelInfo, type StreamChunk } from '@deepseek-ai/dsh-llm';
 import { AgyModelCatalog } from './catalog.js';
 import type { AgentDriver } from './driver.js';
-import type { Semaphore } from './concurrency.js';
+import { type Semaphore } from './concurrency.js';
 import { LoopbackMcpBridge } from './mcp-bridge.js';
 import type { ImageBytesLoader } from './session-sync.js';
 import type { AgyAuxTextOptions, AgyVisionOptions, ResolvedBridgeConfig } from './types.js';
@@ -36,6 +36,7 @@ export declare class AgyAcpAdapter extends LlmAdapter {
         mcpBridge?: LoopbackMcpBridge;
         loadImage?: ImageBytesLoader;
         onCatalogError?: (error: string | undefined) => void;
+        onCatalogLoaded?: () => void;
         onTierUpdated?: (tierName: string | undefined) => void;
     });
     get driver(): AgentDriver;

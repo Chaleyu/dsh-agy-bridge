@@ -11,6 +11,7 @@ import {
   isInBandStreamInterruptedNotice,
 } from '../acp-client.js';
 import type { AgentDriver } from '../driver.js';
+import manifest from '../../package.json' with { type: 'json' };
 
 /**
  * The official Antigravity CLI (`agy`) driver. Every method delegates to the
@@ -19,7 +20,7 @@ import type { AgentDriver } from '../driver.js';
  */
 export const agyDriver: AgentDriver = {
   id: 'agy',
-  clientInfo: { name: 'dsh-acp-bridge', version: '0.2.1' },
+  clientInfo: { name: manifest.name, version: manifest.version },
   tempDirPrefix: 'dsh-acp-bridge-',
 
   discoverBinary: resolveAgyBinary,

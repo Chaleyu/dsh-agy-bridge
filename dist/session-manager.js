@@ -15,18 +15,21 @@ export const SESSION_MANAGER_SERVICES = [
  * services and runs the callback only where they all exist.
  */
 export function mountSessionManager(ctx, load, services = SESSION_MANAGER_SERVICES) {
-    const module = load();
-    ctx.inject([...services], (scope) => {
-        void module.then((loaded) => {
-            try {
-                loaded.apply(scope);
-            }
-            catch (error) {
-                ctx.logger?.warn?.(`dsh-acp-bridge: failed to mount the bundled session manager: ${String(error)}`);
-            }
-        }, (error) => {
+    ctx.inject([...services], async (scope) => {
+        let module;
+        try {
+            module = await load();
+        }
+        catch (error) {
             ctx.logger?.warn?.(`dsh-acp-bridge: failed to load the bundled session manager: ${String(error)}`);
-        });
+            return;
+        }
+        try {
+            module.apply(scope);
+        }
+        catch (error) {
+            ctx.logger?.warn?.(`dsh-acp-bridge: failed to mount the bundled session manager: ${String(error)}`);
+        }
     });
 }
 //# sourceMappingURL=session-manager.js.map

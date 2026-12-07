@@ -185,7 +185,7 @@ export const Config = z.object({
     .string()
     .default('')
     .volatile()
-    .description('GLM Coding Plan endpoint behind GET /api/dsh-zui/quota. Empty uses https://open.bigmodel.cn.'),
+    .description('GLM Coding Plan endpoint behind GET /api/dsh-zui/quota. Defaults to the BigModel Coding Plan endpoint.'),
   quotaApiKeyRef: z
     .string()
     .default('')

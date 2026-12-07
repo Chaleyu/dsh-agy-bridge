@@ -139,45 +139,6 @@ dsh plugin --profile desktop add github:Chaleyu/dsh-acp-bridge
 - `pnpm test` 会先构建再跑测试；发布到 npm 时 `prepack` 仍会重新构建并打包 `dist/`。
 - `.gitignore` 只忽略 `node_modules/`、`*.tsbuildinfo`、`.DS_Store`，不再忽略 `dist/`。
 
-### 上游同步自动化
-
-仓库包含两个 GitHub Actions 工作流：
-
-- `.github/workflows/ci.yml`：在 push `main` 和 pull request 上运行 frozen install、上游 manifest 校验（`validate-upstreams`）、安全静态审计、typecheck、构建/测试、`dist/` 一致性检查与 npm 包内容检查；也作为可复用工作流被同步任务调用。
-- `.github/workflows/upstream-watch.yml`：每周一 `02:17 UTC`（及手动触发）检测 `upstreams.json` 中三个上游的 HEAD。有变化时：
-  1. 在 `.github/upstream-sync/` 生成变更报告和候选补丁；
-  2. 按 `upstreams.json` 的 `triage.include` / `triage.exclude` 把文件分为 `relevant`、`needs semantic review`、`excluded`；
-  3. 创建/更新 `upstream-sync` Issue 和 **draft** PR（初始分支只含报告/补丁，**不推进** `checked`），并自动请求 reviewer；
-  4. 在 PR 分支运行同一套 CI，并把结果作为评论追加到该 PR（这是 CI 结果写回 PR 的唯一通道）。
-
-  **不会自动合并、不会创建 tag、不会发布 npm。**
-
-`upstreams.json` 的状态字段：
-
-- `commit`：上次已人工移植并验证的基线；由移植提交维护。
-- `checked`：监控比较用的基线，正常与 `commit` 相同；**工作流不会自动更新它**，只有同一同步 PR 中的移植提交才推进它。
-- `triage.include`：允许进入候选补丁的上游路径；命中即 `relevant`。
-- `triage.exclude`：明确排除的路径（TOS/账号/OAuth 边界、生成物或无关模块）；未命中 include/exclude 的文件归入 `needs semantic review`。
-
-同步流程：
-
-1. 在 DSH 侧栏的“代码评审”打开 draft PR（reviewer 已自动请求；也可直接用 PR URL 打开）。
-2. 查看报告与候选补丁。候选补丁使用上游路径，只包含 `relevant` 文件，**不能直接 `git apply`**；`needs semantic review` 需要逐项判断，`excluded` 不迁入。
-3. 在**该 PR 的同一分支**上人工或驱动 LLM 完成移植并处理冲突；不要先合并 triage 提交。
-4. 运行 `node scripts/security-audit.mjs`、`pnpm typecheck`、`pnpm test`、`pnpm build`，并提交 `dist/`。
-5. 在移植提交中把对应上游的 `commit` 和 `checked` 都设为报告里的 detected head，并更新 `checkedAt`；如许可证有变化更新 `THIRD-PARTY-NOTICES.md`。
-6. 将 draft PR 标记为 ready，人工 review 后**只 merge 这一个 PR**。draft 状态和人工 review 是防止误合并的最后一道闸门。
-
-**禁止在移植前合并 triage PR。** 初始 PR 只有报告和候选补丁；先合并会把未移植的 HEAD 错误标记为 `checked`。正确顺序是：同一 PR 内评审 → 移植 → 验证 → 更新基线 → 一次 merge。
-
-若某个上游的改动全部被 triage 排除且确认无需移植，也应在这个 PR 中说明理由、把 `commit`/`checked` 推进到 detected head，然后一次 merge，避免下一次检测重复生成同一个 PR。
-
-自动 reviewer 默认取 `vars.UPSTREAM_SYNC_REVIEWER`，未设置时使用 `github.repository_owner`。用户仓库的 owner 是 User，可直接请求；组织仓库需要把该变量设为一个 User 账号，否则工作流会跳过并给出 notice。
-
-**PR 生命周期：** 同一时间只维护一个 open 同步 PR。人工移植提交出现前，后续检测会更新这个 PR 的报告/补丁（普通 commit，不 force），不会因 fingerprint 变化新开第二个 PR；出现人工提交后，自动化只追加报告，不 force、不覆盖移植代码。工作流**不会自动关闭、重开或替换 PR**。如果同一 fingerprint 的同步 PR 被人工关闭，后续运行会报错并给出该 PR 链接，要求人工重开或显式删除分支；新的 upstream head 视为新的同步周期。如果同时存在多个 open 同步 PR，工作流会报错要求人工清理。修复同步分支时请直接更新同一个 PR，不要关闭后重开。
-
-如果仓库设置禁止 GitHub Actions 创建 pull request，需要在 **Settings → Actions → General** 允许创建 PR；本工作流本身从不 approve 或 merge。
-
 ### 诊断
 
 ```bash

@@ -72,7 +72,7 @@ const COPY = {
     overridden: '已覆盖',
     invalidNumber: '请输入数字，留空表示使用默认值。',
     agentsTitle: '本地 ACP Agent',
-    agentsHint: '扫描 PATH 与常见安装目录，列出可接入 DSH 的 ACP agent。探测到的后端会自动各挂一个 provider，同时出现在模型列表里；把 additionalAcpAgents 设为 none 可退回只挂 agy。',
+    agentsHint: '显示本机命令和当前已挂载的提供方。重新扫描可检测新安装的命令，重启 DSH 后按 additionalAcpAgents 配置挂载。',
     agentMounted: '已挂载为 {provider}',
     agentsRefresh: '重新扫描',
     agentsEmpty: '没有发现可用的 agent。',
@@ -116,7 +116,7 @@ const COPY = {
     overridden: 'Overridden',
     invalidNumber: 'Enter a number, or leave it empty for the default.',
     agentsTitle: 'Local ACP agents',
-        agentsHint: 'Scans PATH and common install directories for ACP-capable agents. Every detected backend is mounted as its own provider and shows up in the model list; set additionalAcpAgents to none to keep agy only.',
+    agentsHint: 'Shows local commands and the providers mounted in this profile. Rescan after installing a command. Restart DSH to apply additionalAcpAgents.',
     agentMounted: 'Mounted as {provider}',
     agentsRefresh: 'Rescan',
     agentsEmpty: 'No usable agent found.',
@@ -321,20 +321,21 @@ function NativeButton({ children, onClick, disabled }) {
 
 // ---- ACP 桥接 ---------------------------------------------------------------
 
-const STATUS_DOT = { ready: 'success', adapter: 'warning', missing: 'idle' }
-
 function AgentsSection({ t }) {
   const [state, setState] = useState({ loading: true, agents: [], error: null })
-  const load = useCallback(() => {
+  const load = useCallback((force = false) => {
     setState((prev) => ({ ...prev, loading: true, error: null }))
-    fetch(AGENTS_ROUTE, { headers: { accept: 'application/json' } })
-      .then((res) => res.json())
+    fetch(force ? AGENTS_ROUTE + '?force=1' : AGENTS_ROUTE, { headers: { accept: 'application/json' } })
+      .then(async (res) => {
+        if (!res.ok) throw new Error('HTTP ' + res.status)
+        return res.json()
+      })
       .then((data) => {
-        const agents = Array.isArray(data && data.agents) ? data.agents : []
-        setState({ loading: false, agents, error: null })
+        if (!data?.ok || !Array.isArray(data.agents)) throw new Error(data?.error || t.agentsError)
+        setState({ loading: false, agents: data.agents, error: null })
       })
       .catch((error) => setState({ loading: false, agents: [], error: String((error && error.message) || error) }))
-  }, [])
+  }, [t.agentsError])
   useEffect(() => {
     load()
   }, [load])
@@ -349,7 +350,7 @@ function AgentsSection({ t }) {
       h('div', { className: 'acpb-agentMeta' }, [agent.binary, agent.version].filter(Boolean).join(' · ') || agent.note || ''),
       agent.path ? h('div', { className: 'acpb-agentPath' }, agent.path) : null,
       agent.note && agent.status !== 'missing' ? h('div', { className: 'acpb-agentMeta' }, agent.note) : null,
-      agent.status === 'ready' ? h('div', { className: 'acpb-agentMeta' }, t.agentMounted.replace('{provider}', agent.provider || agent.id + '-acp')) : null,
+      agent.provider ? h('div', { className: 'acpb-agentMeta' }, t.agentMounted.replace('{provider}', agent.provider)) : null,
     ),
   )
   return h(
@@ -357,7 +358,7 @@ function AgentsSection({ t }) {
     {
       title: t.agentsTitle,
       intro: t.agentsHint,
-      action: h(NativeButton, { onClick: load, disabled: state.loading }, state.loading ? t.loading : t.agentsRefresh),
+      action: h(NativeButton, { onClick: () => load(true), disabled: state.loading }, state.loading ? t.loading : t.agentsRefresh),
     },
     state.error ? h('p', { className: 'acpb-error', role: 'alert' }, t.agentsError + ': ' + state.error) : null,
     !state.loading && !state.error && state.agents.length === 0 ? h('p', { className: 'acpb-sectionIntro' }, t.agentsEmpty) : null,

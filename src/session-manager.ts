@@ -31,23 +31,18 @@ export function mountSessionManager(
   load: () => Promise<unknown>,
   services: readonly string[] = SESSION_MANAGER_SERVICES,
 ): void {
-  const module = load();
-  ctx.inject([...services], (scope) => {
-    void module.then(
-      (loaded) => {
-        try {
-          (loaded as SessionManagerModule).apply(scope);
-        } catch (error) {
-          ctx.logger?.warn?.(
-            `dsh-acp-bridge: failed to mount the bundled session manager: ${String(error)}`,
-          );
-        }
-      },
-      (error: unknown) => {
-        ctx.logger?.warn?.(
-          `dsh-acp-bridge: failed to load the bundled session manager: ${String(error)}`,
-        );
-      },
-    );
+  ctx.inject([...services], async (scope) => {
+    let module: SessionManagerModule;
+    try {
+      module = await load() as SessionManagerModule;
+    } catch (error) {
+      ctx.logger?.warn?.(`dsh-acp-bridge: failed to load the bundled session manager: ${String(error)}`);
+      return;
+    }
+    try {
+      module.apply(scope);
+    } catch (error) {
+      ctx.logger?.warn?.(`dsh-acp-bridge: failed to mount the bundled session manager: ${String(error)}`);
+    }
   });
 }

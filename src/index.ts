@@ -1,12 +1,11 @@
 import type { Context } from '@deepseek-ai/cordis';
 import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment';
-import type { AdapterRegistrationHandle, LlmConfigurableProvider } from '@deepseek-ai/dsh-llm';
 import { join } from 'node:path';
 import { appendFileSync, mkdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { AgyAcpAdapter } from './adapter.js';
-import { AgyModelCatalog } from './catalog.js';
-import { Config, DEFAULT_PROVIDER_NAME, resolveBridgeConfig, type RawPluginConfig } from './config.js';
+import { registerAcpProvider } from './providers.js';
+import { Config, resolveBridgeConfig, type RawPluginConfig } from './config.js';
 import { Semaphore } from './concurrency.js';
 import { detectAcpCapableAgents, mountAgents } from './agents.js';
 import { mountSessionManager } from './session-manager.js';
@@ -14,7 +13,6 @@ import { mountZui } from './zui.js';
 import { agyDriver } from './drivers/agy.js';
 import { createGenericAcpDriver } from './drivers/generic.js';
 import type { ImageBytesLoader } from './session-sync.js';
-import type { ResolvedBridgeConfig } from './types.js';
 import { registerAgyImageTool } from './tools/agy-image.js';
 import { installDelegationGuide, installSessionModelTracker } from './tools/delegation-guide.js';
 import {
@@ -48,35 +46,10 @@ export function apply(ctx: Context, config: RawPluginConfig = {}): void {
   // pages bind to; the provider directory links into that same page.
   const settingsNs = 'acp-bridge';
 
-  let lastError: string | undefined;
-  let lastTierName: string | undefined;
-  let adapterHandle: AdapterRegistrationHandle | undefined;
   let disposed = false;
 
   const limiter = new Semaphore(initial.poolSize);
   const attachments = captureAttachments(ctx);
-
-  const makeDirectoryEntry = (error?: string): LlmConfigurableProvider => {
-    const current = settings();
-    const displayName =
-      lastTierName && current.providerName === DEFAULT_PROVIDER_NAME
-        ? `Antigravity (${lastTierName})`
-        : current.providerName;
-    return {
-      provider: initial.providerId,
-      displayName,
-      settingsNs,
-      settingsPath: [],
-      declared: false,
-      nativeAuth: {
-        env: [],
-        oauth: true,
-      },
-      ...(error ? { error } : {}),
-    };
-  };
-
-  const directoryHandle = ctx.llm.registerConfigurableProviders([makeDirectoryEntry()]);
 
   const loadImage: ImageBytesLoader = async (
     ref: ImageAttachmentRef,
@@ -91,142 +64,42 @@ export function apply(ctx: Context, config: RawPluginConfig = {}): void {
     };
   };
 
-  const adapter = new AgyAcpAdapter({
-    getConfig: settings,
-    driver: agyDriver,
-    limiter,
-    loadImage,
-    onCatalogError: (error) => {
-      if (disposed) return;
-      if (error !== lastError) {
-        lastError = error;
-        directoryHandle.replace([makeDirectoryEntry(error)]);
-      }
-    },
-    onTierUpdated: (tierName) => {
-      if (disposed) return;
-      lastTierName = tierName;
-      adapterHandle?.replace([initial.providerId]);
-      directoryHandle.replace([makeDirectoryEntry(lastError)]);
-    },
-  });
-
-  lastTierName = adapter.catalog.tier?.name;
-  adapterHandle = ctx.llm.registerAdapter([initial.providerId], adapter);
-  if (lastTierName) directoryHandle.replace([makeDirectoryEntry()]);
-
-  // -------------------------------------------------------------------------
-  // Extra ACP backends. Every detected ACP-capable binary (`codex-acp`,
-  // `opencode`, `claude-code-acp`, …) gets its own provider route on the same
-  // adapter, driver seam and global semaphore, so backends coexist instead of
-  // competing for one slot. A backend that cannot start surfaces as a provider
-  // error, never as a boot failure.
-  // -------------------------------------------------------------------------
-  const extraAdapters: AgyAcpAdapter[] = [];
-  const extraHandles: AdapterRegistrationHandle[] = [];
-  const extraDirectories: Array<{ replace(entries: LlmConfigurableProvider[]): void }> = [];
-  const requestedBackends = (initial.additionalAcpAgents ?? [])
-    .map((id) => id.trim())
-    .filter((id) => id.length > 0);
-  const disabledBackends = requestedBackends.some((id) => id.toLowerCase() === 'none');
-  // An empty list means "mount every ACP backend this machine has". Listing ids
-  // narrows the set; `none` mounts only agy. Every backend stays independently
-  // guarded, so one broken agent can never take the others down.
-  const autoMount = requestedBackends.length === 0;
-  const wantedAgents = new Set(requestedBackends.map((id) => id.toLowerCase()));
-  type DetectedAgent = ReturnType<typeof detectAcpCapableAgents>[number];
-
-  // One backend per explicitly requested id. Mounting is guarded: a backend
-  // that cannot start must fail on its own provider route, never during boot
-  // or inside the model directory.
-  const registerExtraBackend = (detected: DetectedAgent): void => {
-    const providerId = detected.id + '-acp';
-    const providerName = detected.name + ' (ACP)';
-    const driver = createGenericAcpDriver({
-      id: detected.id,
-      displayName: detected.name,
-      binaryPath: detected.path,
-      argv: detected.acpArgv,
-      pluginVersion: '0.2.8',
-    });
-    const extraConfig = (): ResolvedBridgeConfig => ({
-      ...settings(),
-      providerId,
-      providerName,
-      agyPath: detected.path,
-      defaultModel: undefined,
-    });
-    // A private slot per backend: a hung handshake on one provider must not
-    // starve agy's pool, and vice versa.
-    const backendLimiter = new Semaphore(1);
-    // One cache file per backend keeps model lists from bleeding across agents.
-    const catalog = new AgyModelCatalog({
-      cacheDir: initial.cacheDir,
-      cacheFile: 'dsh-acp-bridge-catalog-' + detected.id + '.json',
-      getMaxContextWindow: () => settings().maxContextWindow,
-      listModels: driver.listModels.bind(driver),
-    });
-    const entry = (error?: string): LlmConfigurableProvider => ({
-      provider: providerId,
-      displayName: providerName,
-      settingsNs,
-      settingsPath: [],
-      declared: false,
-      nativeAuth: { env: [], oauth: true },
-      ...(error ? { error } : {}),
-    });
-    const directory = ctx.llm.registerConfigurableProviders([entry()]);
-    const extra = new AgyAcpAdapter({
-      getConfig: extraConfig,
-      driver,
-      limiter: backendLimiter,
-      catalog,
-      catalogDeadlineMs: 8000,
-      loadImage,
-      onCatalogError: (error) => {
-        if (disposed) return;
-        directory.replace([entry(error)]);
-      },
-    });
-    extraDirectories.push(directory);
-    extraAdapters.push(extra);
-    extraHandles.push(ctx.llm.registerAdapter([providerId], extra));
-    // Warm the catalog off the boot path, but only when there is no persisted
-    // snapshot: spawning an ACP child at boot for a list we already have on
-    // disk burns CPU and slows startup for no benefit.
-    if (!catalog.snapshot) {
-      setTimeout(() => {
-        void extra.listModels(providerId).catch(() => {});
-      }, 3000).unref?.();
-    }
-  };
-
-  const mountedBackends: string[] = [agyDriver.id + '-acp'];
-  const detectedAgents = detectAcpCapableAgents();
-  for (const detected of detectedAgents) {
-    if (detected.id === agyDriver.id) continue;
-    if (disabledBackends) continue;
-    if (!autoMount && !wantedAgents.has(detected.id)) continue;
+  const adapter = registerAcpProvider(ctx, { driver: agyDriver, getConfig: settings, limiter, loadImage });
+  const mountedBackends = new Map([[agyDriver.id, initial.providerId]]);
+  const wanted = new Set(initial.additionalAcpAgents.map((id) => id.toLowerCase()));
+  const detectedAgents = wanted.has('none') ? [] : detectAcpCapableAgents();
+  for (const agent of detectedAgents) {
+    if (agent.id === agyDriver.id || (wanted.size > 0 && !wanted.has(agent.id))) continue;
+    const providerId = agent.id + '-acp';
     try {
-      registerExtraBackend(detected);
-      mountedBackends.push(detected.id + '-acp');
+      const driver = createGenericAcpDriver({
+        id: agent.id,
+        displayName: agent.name,
+        binaryPath: agent.path,
+        argv: agent.acpArgv,
+        pluginVersion: agyDriver.clientInfo.version,
+      });
+      registerAcpProvider(ctx, {
+        driver, limiter, loadImage,
+        cacheFile: 'dsh-acp-bridge-catalog-' + agent.id + '.json',
+        getConfig: () => ({
+          ...settings(), providerId, providerName: agent.name + ' (ACP)',
+          agyPath: agent.path, defaultModel: undefined,
+        }),
+      });
+      mountedBackends.set(agent.id, providerId);
     } catch (error) {
-      ctx.logger?.warn?.(
-        'dsh-acp-bridge: skipped ACP backend ' + detected.id + ': ' + String(error),
-      );
+      ctx.logger?.warn?.('dsh-acp-bridge: skipped ACP backend ' + agent.id + ': ' + String(error));
     }
   }
-  ctx.logger?.info?.('dsh-acp-bridge: ACP provider routes: ' + mountedBackends.join(', '));
+  const routes = [...mountedBackends.values()].join(',');
+  ctx.logger?.info?.('dsh-acp-bridge: ACP provider routes: ' + routes);
   try {
-    // Mirror the catalog's fallback so the boot diagnostic lands even when the
-    // profile config omits cacheDir (the common case).
     const bootDir = initial.cacheDir ?? join(homedir(), '.dsh', 'cache');
     mkdirSync(bootDir, { recursive: true });
-    appendFileSync(
-      join(bootDir, 'dsh-acp-bridge-boot.log'),
-      new Date().toISOString() + ' mounted=' + mountedBackends.join(',') + ' detected=' +
-        detectedAgents.map((a) => a.id + ':' + a.path).join(',') + '\n',
-    );
+    appendFileSync(join(bootDir, 'dsh-acp-bridge-boot.log'),
+      new Date().toISOString() + ' mounted=' + routes + ' detected=' +
+      detectedAgents.map((agent) => agent.id + ':' + agent.path).join(',') + '\n');
   } catch {
     /* diagnostics are advisory */
   }
@@ -270,7 +143,7 @@ export function apply(ctx: Context, config: RawPluginConfig = {}): void {
   // optional in the same way the others are.
   // -------------------------------------------------------------------------
   try {
-    mountAgents(ctx);
+    mountAgents(ctx, mountedBackends);
   } catch (error) {
     ctx.logger?.warn?.('dsh-acp-bridge: agents half unavailable: ' + String(error));
   }
@@ -444,12 +317,7 @@ export function apply(ctx: Context, config: RawPluginConfig = {}): void {
     try { disposeReadImage?.(); } catch { /* already disposed */ }
     try { disposeImageRelay?.(); } catch { /* already disposed */ }
     try { disposeAgyImage?.(); } catch { /* already disposed */ }
-    for (const handle of extraHandles) {
-      try { handle(); } catch { /* already disposed */ }
-    }
     tracker.dispose();
-    void adapter.dispose().catch(() => { /* context is unwinding */ });
-    for (const extra of extraAdapters) void extra.dispose().catch(() => { /* context is unwinding */ });
   });
 }
 

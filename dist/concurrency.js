@@ -1,3 +1,19 @@
+/** Stop one caller waiting without cancelling shared work for other sessions. */
+export async function waitWithSignal(pending, signal) {
+    if (!signal)
+        return pending;
+    signal.throwIfAborted();
+    let onAbort;
+    try {
+        return await Promise.race([pending, new Promise((_, reject) => {
+                onAbort = () => reject(signal.reason);
+                signal.addEventListener('abort', onAbort, { once: true });
+            })]);
+    }
+    finally {
+        signal.removeEventListener('abort', onAbort);
+    }
+}
 function abortReason(signal) {
     return signal.reason instanceof Error ? signal.reason : new Error('Request aborted while waiting for an agy slot');
 }

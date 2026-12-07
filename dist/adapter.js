@@ -2,6 +2,7 @@ import { LlmAdapter, } from '@deepseek-ai/dsh-llm';
 import { AgyModelCatalog } from './catalog.js';
 import { agyDriver } from './drivers/agy.js';
 import { DEFAULT_PROVIDER_NAME } from './config.js';
+import { waitWithSignal } from './concurrency.js';
 import { LoopbackMcpBridge } from './mcp-bridge.js';
 import { AgyWorkerPool } from './worker-pool.js';
 /**
@@ -41,6 +42,9 @@ export class AgyAcpAdapter extends LlmAdapter {
     #catalogDeadlineMs;
     #lastTierName;
     #onCatalogError;
+    #onCatalogLoaded;
+    #discovery;
+    #retryAfter = 0;
     #onTierUpdated;
     constructor(opts) {
         super();
@@ -58,6 +62,7 @@ export class AgyAcpAdapter extends LlmAdapter {
         this.#catalogDeadlineMs = Math.max(0, opts.catalogDeadlineMs ?? 0);
         this.#mcpBridge = opts.mcpBridge ?? new LoopbackMcpBridge();
         this.#onCatalogError = opts.onCatalogError;
+        this.#onCatalogLoaded = opts.onCatalogLoaded;
         this.#onTierUpdated = opts.onTierUpdated;
         this.#pool = new AgyWorkerPool({
             getConfig: this.#getConfig,
@@ -120,30 +125,33 @@ export class AgyAcpAdapter extends LlmAdapter {
         };
     }
     async listModels(provider) {
-        try {
-            const probe = this.#pool.ensureCatalogLoaded();
+        if (!this.#catalog.snapshot && Date.now() >= this.#retryAfter) {
+            const probe = this.#discover();
             if (this.#catalogDeadlineMs > 0) {
-                // A timed-out probe keeps running; its failure is reported late rather
-                // than dropped, and its models land for the next menu open.
-                const settled = probe.catch((err) => {
-                    this.#onCatalogError?.(err instanceof Error ? err.message : String(err));
-                });
-                await withDeadline(settled, this.#catalogDeadlineMs);
-                if (!this.#catalog.snapshot)
-                    return [];
+                await withDeadline(probe, this.#catalogDeadlineMs);
             }
             else {
                 await probe;
             }
+        }
+        if (this.#catalog.snapshot) {
             this.#notifyTierIfChanged();
             this.#onCatalogError?.(undefined);
         }
-        catch (err) {
-            this.#onCatalogError?.(err instanceof Error ? err.message : String(err));
-            if (!this.#catalog.snapshot)
-                return [];
-        }
         return this.#catalog.toLlmModelInfos(provider);
+    }
+    #discover() {
+        return this.#discovery ??= this.#pool.ensureCatalogLoaded().then(() => {
+            if (!this.#catalog.snapshot)
+                throw new Error(this.#driver.id + ' returned no models');
+            this.#retryAfter = 0;
+            this.#notifyTierIfChanged();
+            this.#onCatalogError?.(undefined);
+            this.#onCatalogLoaded?.();
+        }).catch((error) => {
+            this.#retryAfter = Date.now() + 15_000;
+            this.#onCatalogError?.(error instanceof Error ? error.message : String(error));
+        }).finally(() => { this.#discovery = undefined; });
     }
     #notifyTierIfChanged() {
         const nextTier = this.#catalog.tier?.name;
@@ -157,24 +165,7 @@ export class AgyAcpAdapter extends LlmAdapter {
             throw signal.reason ?? new Error('Model resolution aborted');
         }
         if (!this.#catalog.snapshot) {
-            try {
-                await Promise.race([
-                    this.#pool.ensureCatalogLoaded(),
-                    ...(signal
-                        ? [
-                            new Promise((_, reject) => {
-                                signal.addEventListener('abort', () => reject(signal.reason ?? new Error('Model resolution aborted')), { once: true });
-                            }),
-                        ]
-                        : []),
-                ]);
-                this.#onCatalogError?.(undefined);
-            }
-            catch (err) {
-                if (signal?.aborted)
-                    throw err;
-                this.#onCatalogError?.(err instanceof Error ? err.message : String(err));
-            }
+            await waitWithSignal(this.#discover(), signal);
         }
         return this.#catalog.toResolvedModelInfo(provider, model);
     }

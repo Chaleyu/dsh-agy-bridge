@@ -63,12 +63,12 @@ export declare function buildIncrementalPromptParts(opts: {
 export declare const MAX_USER_INPUT_STEP_BYTES = 176000;
 export declare function truncateUtf8Middle(text: string, maxBytes: number): string;
 /**
- * Build prompt parts for the first turn of a brand-new session (no prior completed turns).
- * Multi-turn history is always hydrated natively into `agy`'s SQLite trajectory DB, never
- * flattened into an XML `<conversation_history>` text blob.
+ * Build a fresh session prompt. Where native trajectory hydration is unavailable,
+ * replay completed turns in order before presenting the current request.
  */
 export declare function buildInitialTurnPromptParts(opts: {
     messages: readonly RequestMessage[];
+    historyMessages?: readonly RequestMessage[];
     systemPrompt?: string;
     bridgeToolNames?: readonly string[] | boolean;
     loadImage?: ImageBytesLoader;

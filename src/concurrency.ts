@@ -19,6 +19,21 @@ interface Waiter {
   onAbort?: () => void;
 }
 
+/** Stop one caller waiting without cancelling shared work for other sessions. */
+export async function waitWithSignal<T>(pending: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return pending;
+  signal.throwIfAborted();
+  let onAbort!: () => void;
+  try {
+    return await Promise.race([pending, new Promise<never>((_, reject) => {
+      onAbort = () => reject(signal.reason);
+      signal.addEventListener('abort', onAbort, { once: true });
+    })]);
+  } finally {
+    signal.removeEventListener('abort', onAbort);
+  }
+}
+
 function abortReason(signal: AbortSignal): Error {
   return signal.reason instanceof Error ? signal.reason : new Error('Request aborted while waiting for an agy slot');
 }

@@ -11,6 +11,8 @@ export interface SemaphoreStats {
     inUse: number;
     queued: number;
 }
+/** Stop one caller waiting without cancelling shared work for other sessions. */
+export declare function waitWithSignal<T>(pending: Promise<T>, signal?: AbortSignal): Promise<T>;
 export declare class Semaphore {
     #private;
     constructor(limit: number);

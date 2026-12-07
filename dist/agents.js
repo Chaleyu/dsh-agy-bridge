@@ -46,7 +46,8 @@ export const CANDIDATES = [
         name: 'opencode',
         binaries: ['opencode'],
         native: ['opencode'],
-        note: 'opencode 自带 ACP 服务端。',
+        acpArgv: ['acp'],
+        note: 'opencode acp 启动 ACP 服务端。',
     },
     {
         id: 'cursor-agent',
@@ -131,7 +132,6 @@ export async function detectAgents(force = false) {
             path,
             version,
             note: candidate.note,
-            provider: native ? candidate.id + '-acp' : undefined,
         };
     }));
     cache = { at: Date.now(), agents };
@@ -167,7 +167,7 @@ function json(res, value, status = 200) {
  * Registers the discovery route. webServer is optional: a deployment without it
  * (a CLI-only host) simply never serves the list.
  */
-export function mountAgents(ctx) {
+export function mountAgents(ctx, mounted = new Map()) {
     try {
         ctx.inject(['webServer'], (scope) => {
             const webServer = scope?.webServer;
@@ -180,7 +180,8 @@ export function mountAgents(ctx) {
                     const url = typeof req?.url === 'string' ? req.url : '';
                     const force = /[?&]force=1(&|$)/.test(url);
                     try {
-                        const agents = await detectAgents(force);
+                        const inventory = await detectAgents(force);
+                        const agents = inventory.map((agent) => ({ ...agent, provider: mounted.get(agent.id) }));
                         json(res, { ok: true, agents, scannedAt: Date.now() });
                     }
                     catch (error) {

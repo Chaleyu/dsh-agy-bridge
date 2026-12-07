@@ -1,6 +1,7 @@
 import { buildCatalogEntries } from '../catalog.js';
 import { checkAgyStateDirectory, createSanitizedAgyEnv, probeAgyVersion, resolveAgyBinary, supportsProcessPerSession, } from '../binary.js';
 import { classifyInBandAgyApiError, isInBandStreamInterruptedNotice, } from '../acp-client.js';
+import manifest from '../../package.json' with { type: 'json' };
 /**
  * The official Antigravity CLI (`agy`) driver. Every method delegates to the
  * existing binary/ACP/catalog modules so the driver seam changes no behavior;
@@ -8,7 +9,7 @@ import { classifyInBandAgyApiError, isInBandStreamInterruptedNotice, } from '../
  */
 export const agyDriver = {
     id: 'agy',
-    clientInfo: { name: 'dsh-acp-bridge', version: '0.2.1' },
+    clientInfo: { name: manifest.name, version: manifest.version },
     tempDirPrefix: 'dsh-acp-bridge-',
     discoverBinary: resolveAgyBinary,
     sanitizeEnv: createSanitizedAgyEnv,

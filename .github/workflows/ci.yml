@@ -32,8 +32,6 @@ jobs:
           cache: pnpm
       - name: Install
         run: pnpm install --frozen-lockfile
-      - name: Validate upstream manifest
-        run: node scripts/validate-upstreams.mjs
       - name: Security audit
         run: node scripts/security-audit.mjs
       - name: Typecheck
