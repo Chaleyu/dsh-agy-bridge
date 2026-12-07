@@ -302,9 +302,12 @@ magic bytes（PNG/JPEG/WebP/GIF/BMP）、真实尺寸、请求宽高比（3% 容
 
 ```bash
 pnpm typecheck   # tsc --noEmit
-pnpm build       # tsc → dist/
+pnpm build       # tsc → dist/ → 会话客户端 → 设置 UI → 合并 client.js
 pnpm test        # 构建后跑 node:test 单元测试
+node scripts/install-local.mjs <profile-dir> <tarball>   # 装入 dsh profile，并对齐依赖、bundle 顺序与锁文件
 ```
+
+代理在本仓库工作时须遵守 [AGENTS.md](./AGENTS.md)。
 
 ## 许可
 

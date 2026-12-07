@@ -1,0 +1,33 @@
+# Compatibility
+
+Single source of truth for the host and client contracts of dsh-acp-bridge. Keep it minimal: decisions and declared limitations only, with evidence pointers into the dsh source tree.
+
+## Supported dsh
+
+- `engines.dsh` is `>=0.2.3-alpha.2 <0.3.0-0`.
+- Verified against the installed desktop profile (0.2.3-alpha.2) and the source clone `~/dev/deepseek-harness` (0.2.3-alpha.4).
+
+## Client slot contracts
+
+- `conversation.input.model` children (`.label` single, `.options` list, `.pane` keyed) are owned by `@deepseek-ai/dsh-client-ui-model-selection` (see its `src/client/index.ts` and `slots.ts`). This package projects foreign registrations into its own popover and never redeclares those children: `SlotCore.register` throws on a second declaration (`scoped-slots.tsx`).
+- The unified settings page registers `settings.section` plus `settings.section.icon`; the sidebar quota card rides `shell.overlay` and portals to the workspace header (`[data-sidebar-workspace-header]`).
+- The config form namespace equals the loader entry id from `cordis.patch.yml`: `acp-bridge`. `configForms.get` with a wrong namespace renders the unavailable state forever (`dsh-client-ui-settings/src/client/config-form.ts`).
+
+## Vendored provenance
+
+- dsh-zui: main @ `3f9df3de4ea5f4b289b9116258e0f198613665d6` (0.7.2).
+- dsh-sessions-manager: tag v3.8.2 @ `494a27d399e1b665c30eab4c55eca8dd00f754b9`.
+- dsh-islands-ui: tag v1.3.0 @ `f1bc5f9f44c5d02cb74b1b3eb6a1650c206f3d11`.
+- The copies iterate in this repo; upstreams stay reference for diffs only.
+
+## ACP backends
+
+- agy: native ACP server over `agy acp --stdio`.
+- claude: `@zed-industries/claude-code-acp` adapter binary.
+- codex: `@agentclientprotocol/codex-acp` (homebrew).
+- `additionalAcpAgents`: empty mounts every detected agent, `none` mounts agy only.
+
+## Verification gates
+
+- `node --test --test-force-exit test/*.test.mjs` holds the behavior pins; `test/ui.test.mjs` mounts the merged client bundle against stubbed slots and primitives.
+- Live: `scripts/install-local.mjs` plus a bundle toggle, then a GUI pass over settings, model popover and sidebar quota.
