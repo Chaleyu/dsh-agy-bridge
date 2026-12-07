@@ -1,6 +1,8 @@
 import type { Context } from '@deepseek-ai/cordis';
 import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment';
 import type { AdapterRegistrationHandle, LlmConfigurableProvider } from '@deepseek-ai/dsh-llm';
+import { join } from 'node:path';
+import { appendFileSync } from 'node:fs';
 import { AgyAcpAdapter } from './adapter.js';
 import { AgyModelCatalog } from './catalog.js';
 import { Config, DEFAULT_PROVIDER_NAME, resolveBridgeConfig, type RawPluginConfig } from './config.js';
@@ -178,7 +180,7 @@ export function apply(ctx: Context, config: RawPluginConfig = {}): void {
       driver,
       limiter: backendLimiter,
       catalog,
-      catalogDeadlineMs: 1500,
+      catalogDeadlineMs: 8000,
       loadImage,
       onCatalogError: (error) => {
         if (disposed) return;
@@ -188,6 +190,11 @@ export function apply(ctx: Context, config: RawPluginConfig = {}): void {
     extraDirectories.push(directory);
     extraAdapters.push(extra);
     extraHandles.push(ctx.llm.registerAdapter([providerId], extra));
+    // Warm the catalog off the boot path: the first picker open should find a
+    // snapshot instead of waiting on a cold ACP handshake.
+    setTimeout(() => {
+      void extra.listModels(providerId).catch(() => {});
+    }, 3000).unref?.();
   };
 
   const mountedBackends: string[] = [agyDriver.id + '-acp'];
@@ -205,6 +212,15 @@ export function apply(ctx: Context, config: RawPluginConfig = {}): void {
     }
   }
   ctx.logger?.info?.('dsh-acp-bridge: ACP provider routes: ' + mountedBackends.join(', '));
+  try {
+    if (initial.cacheDir) appendFileSync(
+      join(initial.cacheDir, 'dsh-acp-bridge-boot.log'),
+      new Date().toISOString() + ' mounted=' + mountedBackends.join(',') + ' detected=' +
+        detectAcpCapableAgents().map((a) => a.id + ':' + a.path).join(',') + '\n',
+    );
+  } catch {
+    /* diagnostics are advisory */
+  }
   // -------------------------------------------------------------------------
   // Tool layer: every entry point funnels back into the shared pool.
   // -------------------------------------------------------------------------
