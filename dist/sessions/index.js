@@ -378,10 +378,14 @@ export function apply(ctx) {
   // 绝不独占宿主主线程；结果写 metaCache + 持久标题索引。stat 是入队时刻的
   // 快照——若日志在预热期间又变了，下次请求的指纹比对会再次判未命中并重新
   // 入队，天然自愈。
-  const WARM_CHUNK = 4
+  const WARM_CHUNK = 2
   const warmQueue = new Map()
   let warmRunning = false
   let warmKickTimer = null
+  // Boot grace: the first sidebar list lands during startup, exactly when the
+  // model directory and provider handshakes need the host loop. Hold the
+  // decompress warm until the boot critical path has passed.
+  const warmReadyAt = Date.now() + 2500
 
   // v3.6.2 #1：投影失败的三态处理（issue #8 审计）。旧实现把「投影失败」和
   // 「会话真没标题」混为同一个 null → 失败被写进缓存/持久索引，跨重启固化成
@@ -452,7 +456,8 @@ export function apply(ctx) {
 
   function scheduleWarm() {
     if (warmKickTimer || warmRunning) return
-    warmKickTimer = setTimeout(() => { warmKickTimer = null; runWarm() }, 25)
+    const delay = Math.max(25, warmReadyAt - Date.now())
+    warmKickTimer = setTimeout(() => { warmKickTimer = null; runWarm() }, delay)
     // unref：预热绝不反过来把宿主进程钉住（与 autoArchive「无定时器」同一原则）。
     if (typeof warmKickTimer.unref === 'function') warmKickTimer.unref()
   }

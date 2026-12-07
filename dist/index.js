@@ -168,14 +168,18 @@ export function apply(ctx, config = {}) {
         extraDirectories.push(directory);
         extraAdapters.push(extra);
         extraHandles.push(ctx.llm.registerAdapter([providerId], extra));
-        // Warm the catalog off the boot path: the first picker open should find a
-        // snapshot instead of waiting on a cold ACP handshake.
-        setTimeout(() => {
-            void extra.listModels(providerId).catch(() => { });
-        }, 3000).unref?.();
+        // Warm the catalog off the boot path, but only when there is no persisted
+        // snapshot: spawning an ACP child at boot for a list we already have on
+        // disk burns CPU and slows startup for no benefit.
+        if (!catalog.snapshot) {
+            setTimeout(() => {
+                void extra.listModels(providerId).catch(() => { });
+            }, 3000).unref?.();
+        }
     };
     const mountedBackends = [agyDriver.id + '-acp'];
-    for (const detected of detectAcpCapableAgents()) {
+    const detectedAgents = detectAcpCapableAgents();
+    for (const detected of detectedAgents) {
         if (detected.id === agyDriver.id)
             continue;
         if (disabledBackends)
@@ -197,7 +201,7 @@ export function apply(ctx, config = {}) {
         const bootDir = initial.cacheDir ?? join(homedir(), '.dsh', 'cache');
         mkdirSync(bootDir, { recursive: true });
         appendFileSync(join(bootDir, 'dsh-acp-bridge-boot.log'), new Date().toISOString() + ' mounted=' + mountedBackends.join(',') + ' detected=' +
-            detectAcpCapableAgents().map((a) => a.id + ':' + a.path).join(',') + '\n');
+            detectedAgents.map((a) => a.id + ':' + a.path).join(',') + '\n');
     }
     catch {
         /* diagnostics are advisory */
