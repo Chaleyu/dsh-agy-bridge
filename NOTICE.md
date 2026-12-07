@@ -94,9 +94,9 @@ guarded 档用 icon-blue），色值为 ZCode `theme-zai-light` / `theme-zai-dar
 上游若把 key 回显进 data / msg / 错误文本，一律脱敏为 `[redacted]`；错误文本截断到 200 字。
 没有移植原版的 `model-usage` 请求、下发给客户端的轮询参数和自更新（pnpm）路由。
 
-浏览器半边（`client.js` 的 `useQuota` / `QuotaRing`）另有两处与它保持一致：面板里「打开官方用量页」的地址
-`https://bigmodel.cn/coding-plan/personal/usage` 与打开方式（新标签页 + `rel="noopener"`）；以及把它注册的
-`/api/glm-quota` 作为本插件路由缺席时的回退——两条路由的 payload 同形，所以同一个解析器都能消费。
+浏览器半边的额度卡片（`useQuota` / `QuotaPanel`）另有一处与它保持一致：「打开官方用量页」的地址
+`https://bigmodel.cn/coding-plan/personal/usage` 与打开方式（新标签页 + `rel="noopener"`）。
+它注册的 `/api/glm-quota` 不再被本插件消费：额度数据只走本插件自有的 `/api/dsh-zui/quota`。
 
 ### 许可证全文
 

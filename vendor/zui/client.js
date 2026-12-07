@@ -105,8 +105,6 @@
       'directory.workflow': '工作流目录',
       'directory.commands': '命令目录',
       'quota.title': 'GLM 额度',
-      'quota.aria': 'GLM 额度：5 小时窗口已用 {pct}%',
-      'quota.ariaPlain': 'GLM 额度',
       'quota.updatedAt': '更新于 {time}',
       'quota.staleSince': '数据可能过期 · 缓存于 {time}',
       'quota.refresh': '刷新',
@@ -206,8 +204,6 @@
       'directory.workflow': 'Workflow directory',
       'directory.commands': 'Command directory',
       'quota.title': 'GLM quota',
-      'quota.aria': 'GLM quota: {pct}% of the 5-hour window used',
-      'quota.ariaPlain': 'GLM quota',
       'quota.updatedAt': 'Updated {time}',
       'quota.staleSince': 'May be out of date · cached {time}',
       'quota.refresh': 'Refresh',
@@ -469,9 +465,9 @@
     '.dsc-modelpop-error{flex:none;margin-top:4px;padding:5px 8px;border-radius:var(--dsw-radius-md);background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-state-error-primary);font-size:12px;line-height:18px}',
     // 触发器里的档位名紧跟模型名，不占固定宽度（用户反馈：定宽槽在「GLM-5.4」和「Max」之间空出一大截）。
     // 代价是换档位时触发器宽度会变：宿主把它钉在发送按钮左边（贴右），宽度一变左沿就动。
-    // 用一次 FLIP 过渡（见 ModelSeat）让宽度平滑变化，贴在左边的额度圆环跟着滑动而不是跳。
+    // 用一次 FLIP 过渡（见 ModelSeat）让宽度平滑变化，贴右布局的左沿跟着滑动而不是跳。
     '.dsc-modelseat-effort{flex:none;color:var(--dsw-alias-label-tertiary);font-size:12px;white-space:nowrap}',
-    // 座位根节点是横排：[额度圆环] [触发器]（浮层 portal 到 body，不占位）。根节点可收缩，长模型名在触发器里省略。
+    // 座位根节点是横排：[触发器]（浮层 portal 到 body，不占位）。根节点可收缩，长模型名在触发器里省略。
     '.dsc-modelseat{display:flex;align-items:center;gap:2px;min-width:0;max-width:100%}',
     // 裸文本模型触发器：无边框无底色无图标，只有「模型名 档位 ⌄」，悬停微底色。
     // overflow:hidden：换档位的宽度过渡动画期间，内容不越出正在变宽的盒子。
@@ -482,30 +478,6 @@
     '.dsc-modeltrigger .dsc-mrow-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
     // 触发器尾部的字形槽：定宽 16px，chevron ↔ 提交中的 spinner 互换不改变触发器宽度（不依赖宿主对 svg 的全局样式）。
     '.dsc-trigger-glyph{flex:none;display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px}',
-    // ---- GLM Coding Plan 额度圆环（模型触发器左侧）：固定的 ghost 按钮，盒子的宽高不随数字 / 状态变 ----
-    // 环的几何借 ZCode 的 context 环（ai-elements/context.tsx）：viewBox 24、r 10、stroke 4、轨道 opacity .25、
-    // 弧 opacity .7、圆头端点、从 12 点方向起画（rotate −90°）；这里缩到 18px，弧长 = 已用比例。
-    // 色彩阈值为本插件自定：<60 绿、60–85 黄、≥85 红，取 DSH 的 state token。
-    // 数字槽是 inline-grid：占位文本「100%」与实际数字叠在同一格 → 槽宽恒等于最宽的「100%」。
-    // 个位数 / 两位数 / 三位数 / 加载中（无数字）/ 出错（感叹号）之间，盒子宽度一个像素都不动。
-    // 宿主 composer 底行是尺寸容器（InputBar.module.css 的 .row{container-type:inline-size}）：行宽 ≤ 420px 时只留环。
-    '.dsc-quota{flex:none;display:inline-flex;align-items:center;gap:4px;height:28px;box-sizing:border-box;margin:0;padding:0 5px 0 4px;border:0;border-radius:var(--dsw-radius-md);background:none;color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;line-height:16px;font-variant-numeric:tabular-nums;white-space:nowrap;cursor:pointer}',
-    '@media(hover:hover){.dsc-quota:hover{background:var(--dsw-alias-interactive-bg-hover)}}',
-    '.dsc-quota[aria-expanded=true]{background:var(--dsw-alias-interactive-bg-hover)}',
-    '.dsc-quota[data-tone=ok]{color:var(--dsw-alias-state-success-primary)}',
-    '.dsc-quota[data-tone=warn]{color:var(--dsw-alias-state-warn-primary)}',
-    '.dsc-quota[data-tone=error]{color:var(--dsw-alias-state-error-primary)}',
-    '.dsc-quota-ring{display:block;flex:none;width:18px;height:18px}',
-    // 没有快照（首次加载 / 出错）时环变暗；数字 / 感叹号不跟着暗。
-    '.dsc-quota[data-dim=true] .dsc-quota-ring{opacity:.45}',
-    '.dsc-quota-arc{transition:stroke-dashoffset 300ms ease}',
-    '.dsc-quota-num{display:inline-grid;justify-items:start;min-width:0;color:var(--dsw-alias-label-secondary)}',
-    '.dsc-quota-num>span{grid-area:1/1}',
-    '.dsc-quota-num-ghost{visibility:hidden}',
-    // 数字平时中性色，到了黄 / 红档才跟着环变色。
-    '.dsc-quota[data-tone=warn] .dsc-quota-num,.dsc-quota[data-tone=error] .dsc-quota-num{color:inherit}',
-    '.dsc-quota[data-state=error] .dsc-quota-num{color:var(--dsw-alias-state-error-primary)}',
-    '@container (max-width:420px){.dsc-quota-num{display:none}}',
     // ---- 额度面板：标题行（标题 · 套餐档位 · 刷新）/ 状态行 / 每个存在的窗口一行 / 底部「打开官方用量页」 ----
     '.dsc-quota-pop{box-sizing:border-box;display:flex;flex-direction:column;width:264px;padding:2px}',
     '.dsc-quota-head{display:flex;align-items:center;gap:6px;min-height:28px}',
@@ -609,7 +581,7 @@
     '.dsc-cmd-glyph{flex:none;display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border-radius:4px;background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-secondary);font:600 9px/16px ui-monospace,SFMono-Regular,Consolas,monospace;text-align:center}',
     // ---- 焦点 ----
     '.dsc-capsule:focus-visible,.dsc-item-hit:focus-visible,.dsc-item--clickable:focus-visible,.dsc-back:focus-visible,.dsc-stop:focus-visible,.dsc-chevron:focus-visible{outline:1.5px solid var(--dsw-alias-brand-primary);outline-offset:1px}',
-    '.dsc-quota:focus-visible,.dsc-quota-refresh:focus-visible,.dsc-quota-link:focus-visible{outline:1.5px solid var(--dsw-alias-brand-primary);outline-offset:1px}',
+    '.dsc-quota-refresh:focus-visible,.dsc-quota-link:focus-visible{outline:1.5px solid var(--dsw-alias-brand-primary);outline-offset:1px}',
   ].join('');
 
   window.__ModuleLoader__.load({
@@ -1756,10 +1728,8 @@
        * 换模型、提交 busy 都不会让已打开的面板挪动；内容变高时底边仍贴着触发器。
        * `align` 是触发器在布局里不动的参考边（居中的胶囊省略 = 'center'；贴右的模型触发器传 'right'）。
        * 用户外点或 Escape 关闭。Escape 在这里被吃掉，不会成为「Esc Esc 停止」序列的第一击。
-       * `focusPanel` 传 false 时完全不碰焦点（打开不移进去、关闭也不还给触发器）：给悬停 / 聚焦打开的
-       * 面板用（额度圆环），那种打开方式不该抢走用户当前的焦点。
        */
-      function Popover({ open, anchorRef, onClose, label, wide, align, focusPanel, children }) {
+      function Popover({ open, anchorRef, onClose, label, wide, align, children }) {
         const panelRef = useRef(null);
         const placed = useAnchoredPosition({ open, anchorRef, panelRef, enabled: open, freeze: true, align });
         useEffect(() => {
@@ -1788,7 +1758,6 @@
             focusMoved.current = false;
             return undefined;
           }
-          if (focusPanel === false) return undefined;
           const opener = anchorRef.current;
           const panel = panelRef.current;
           if (placed && !focusMoved.current && panel && opener && opener.contains(document.activeElement)) {
@@ -1796,17 +1765,17 @@
             panel.focus();
           }
           return undefined;
-        }, [open, placed, anchorRef, focusPanel]);
+        }, [open, placed, anchorRef]);
         // ② 关闭时只要焦点还在面板里（或落回 body），还给触发器。只跟随 open，不跟随 placed——
         //    否则落位状态一变就会把焦点从面板里的条目上抢走。
         useEffect(() => {
-          if (!open || focusPanel === false) return undefined;
+          if (!open) return undefined;
           const opener = anchorRef.current;
           return () => {
             const active = document.activeElement;
             if (opener && typeof opener.focus === 'function' && (!active || active === document.body || panelRef.current?.contains(active))) opener.focus();
           };
-        }, [open, anchorRef, focusPanel]);
+        }, [open, anchorRef]);
         if (!open) return null;
         // left / top / width 只由 useAnchoredPosition 写（不经 React），React 这边只管首次落位前的隐藏。
         return ReactDOM.createPortal(
@@ -2130,7 +2099,7 @@
       }
 
       // ------------------------------------------------------------------
-      // GLM Coding Plan 额度：数据层（useQuota）+ 模型触发器左侧的圆环（QuotaRing）+ 悬浮面板（QuotaPanel）
+      // GLM Coding Plan 额度：数据层（useQuota）+ 侧栏额度卡片（QuotaPanel）
       // ------------------------------------------------------------------
 
       const QUOTA_ROUTE = '/api/dsh-zui/quota';
@@ -2143,11 +2112,6 @@
       /** 连续失败后的退避：30s → 60s → 120s → 300s（之后维持 300s），成功即清零。 */
       const QUOTA_BACKOFF_MS = [30_000, 60_000, 120_000, 300_000];
       const QUOTA_INITIAL = { snap: null, error: null, absent: null, loading: false };
-      /** ZCode context 环的几何（ai-elements/context.tsx）：viewBox 24、r 10、stroke 4，圆心在 12,12；这里缩到 18px。 */
-      const QUOTA_RING = { size: 18, center: 12, radius: 10, stroke: 4 };
-      const QUOTA_RING_LENGTH = 2 * Math.PI * QUOTA_RING.radius;
-      /** 悬停手感（用户定的）：一放上去就开；移开 100ms 内收，不管在面板里点没点过。 */
-      const QUOTA_HOVER_CLOSE_MS = 100;
 
       /** 已用比例的色彩阈值（本插件自定，不是 ZCode 的）：<60 绿、60–85 黄、≥85 红。 */
       function quotaTone(used) {
@@ -2352,32 +2316,6 @@
         return useMemo(() => ({ ...view, enabled, refresh }), [view, enabled, refresh]);
       }
 
-      /** 圆环本体：轨道（opacity .25）+ 弧（opacity .7、圆头、dashoffset = 周长 × 未用比例）；已用为 0 时不画弧（圆头会留一个点）。 */
-      function quotaRingSvg(used) {
-        const { center, radius, stroke } = QUOTA_RING;
-        return h(
-          'svg',
-          { className: 'dsc-quota-ring', viewBox: '0 0 24 24', width: QUOTA_RING.size, height: QUOTA_RING.size, 'aria-hidden': true, focusable: false, 'data-used': used === null ? undefined : used },
-          h('circle', { key: 'track', cx: center, cy: center, r: radius, fill: 'none', stroke: 'currentColor', strokeWidth: stroke, opacity: 0.25 }),
-          used > 0
-            ? h('circle', {
-                key: 'arc',
-                className: 'dsc-quota-arc',
-                cx: center,
-                cy: center,
-                r: radius,
-                fill: 'none',
-                stroke: 'currentColor',
-                strokeWidth: stroke,
-                opacity: 0.7,
-                strokeLinecap: 'round',
-                strokeDasharray: QUOTA_RING_LENGTH + ' ' + QUOTA_RING_LENGTH,
-                strokeDashoffset: QUOTA_RING_LENGTH * (1 - used / 100),
-                transform: 'rotate(-90 ' + center + ' ' + center + ')',
-              })
-            : null,
-        );
-      }
 
       /** 面板里的一行：标签 | 大号已用百分比，细进度条，重置时间（5 小时给 HH:mm，周 / 工具给「M月D日」）。 */
       function quotaRow({ id, label, usage, when, t }) {
@@ -2460,145 +2398,6 @@
       }
 
       /**
-       * 额度圆环（模型触发器左侧）：固定的 ghost 按钮，盒子的宽高不随数字 / 状态变（见 CSS 的 .dsc-quota）。
-       * 鼠标一放上去面板就出来；从圆环或面板移开 100ms 后收起，点没点过面板里的内容都一样（用户定的手感）。
-       * 点圆环只切换开 / 关（给触屏用）；键盘 Tab 聚焦打开、切走关闭；点击打开的把焦点移进面板，悬停 / 聚焦打开的不动焦点。
-       * 数字与弧长都是 5 小时窗口的已用百分比；状态：加载中（环变暗、无数字）、stale（照常显示，面板里标过期）、
-       * 没有快照的错误（环变暗 + 感叹号，title 是错误信息）、两条路由都不在 / 未配置 / 没有任何窗口（不渲染）。
-       */
-      function QuotaRing({ quota, t, lang }) {
-        const anchorRef = useRef(null);
-        const [reason, setReason] = useState(null);
-        const reasonRef = useRef(null);
-        const hoverTimer = useRef(null);
-        const tabbing = useRef(false);
-        const open = reason !== null;
-        const set = useCallback((next) => {
-          reasonRef.current = next;
-          setReason(next);
-        }, []);
-        const close = useCallback(() => {
-          clearTimeout(hoverTimer.current);
-          set(null);
-        }, [set]);
-        // 只认「Tab 键挪过来的焦点」：面板关闭时 Popover 会把焦点还给圆环（Escape、点外面之后），那一次聚焦不能再打开。
-        useEffect(() => {
-          const onKey = (event) => {
-            if (event.key === 'Tab') tabbing.current = true;
-          };
-          const onPointer = () => {
-            tabbing.current = false;
-          };
-          document.addEventListener('keydown', onKey);
-          document.addEventListener('pointerdown', onPointer, true);
-          return () => {
-            document.removeEventListener('keydown', onKey);
-            document.removeEventListener('pointerdown', onPointer, true);
-          };
-        }, []);
-
-        const snap = quota.snap;
-        const used = snap && snap.fiveHour ? snap.fiveHour.usedPct : null;
-        const tone = used === null ? null : quotaTone(used);
-        const nothingToShow = snap !== null && !snap.fiveHour && !snap.weekly && !snap.tool;
-        const hidden = !quota.enabled || quota.absent !== null || nothingToShow || (!snap && !quota.error && !quota.loading);
-        useEffect(() => {
-          if (hidden && reasonRef.current !== null) close();
-        }, [hidden, close]);
-        // 打开面板立即请求一次（不带 force：Host 那边新鲜就直接回缓存）。
-        useEffect(() => {
-          if (open) void quota.refresh(false);
-        }, [open, quota.refresh]);
-        // 下面的 return 之前的 hook 顺序固定；隐藏时不画（也没有请求在跑）。
-        if (hidden) return null;
-
-        const state = !snap ? (quota.error ? 'error' : 'loading') : 'ok';
-        const shown = !snap ? (quota.error ? '!' : '') : used === null ? '' : used + '%';
-        const aria = used === null ? t('quota.ariaPlain') : t('quota.aria', { pct: used });
-        const setIfOpen = (next) => {
-          clearTimeout(hoverTimer.current);
-          if (reasonRef.current === null) set(next);
-        };
-        // 悬停打开的：圆环和面板任一处移开 100ms 后收（进面板就取消）；在面板里点过也照收——用户明确
-        // 要的是「移出去 0.1s 就消失，不论点不点击里面的内容」。点圆环本身不再钉住，只切换开 / 关。
-        const armClose = () => {
-          if (reasonRef.current !== 'hover') return;
-          clearTimeout(hoverTimer.current);
-          hoverTimer.current = setTimeout(close, QUOTA_HOVER_CLOSE_MS);
-        };
-        const cancelClose = () => clearTimeout(hoverTimer.current);
-        return h(
-          React.Fragment,
-          null,
-          h(
-            'button',
-            {
-              key: 'ring',
-              ref: anchorRef,
-              type: 'button',
-              className: 'dsc-quota',
-              'aria-haspopup': 'dialog',
-              'aria-expanded': open,
-              'aria-label': aria,
-              title: !snap && quota.error ? t('quota.failed', { message: quota.error }) : undefined,
-              'data-tone': tone === null ? undefined : tone,
-              'data-state': state,
-              'data-dim': snap ? undefined : 'true',
-              onMouseEnter: () => {
-                cancelClose();
-                // 鼠标回到圆环上：点开的那种也回到悬停态，移开照样 0.1s 收。
-                if (reasonRef.current === null) set('hover');
-                else if (reasonRef.current === 'click') set('hover');
-              },
-              onMouseLeave: armClose,
-              onFocus: () => {
-                const viaTab = tabbing.current;
-                tabbing.current = false;
-                if (viaTab) setIfOpen('focus');
-              },
-              onBlur: () => {
-                if (reasonRef.current === 'focus') close();
-              },
-              onClick: () => {
-                // 点圆环只切换：悬停态下点一下收起；已收起（比如移开后 100ms 内又点回来）再打开并钉住，
-                // 这样键盘和触屏用户仍然有稳定的打开方式。指针一旦回到圆环或面板上，就恢复成悬停态。
-                if (reasonRef.current !== null) close();
-                else {
-                  cancelClose();
-                  set('click');
-                }
-              },
-            },
-            quotaRingSvg(used),
-            h(
-              'span',
-              { key: 'num', className: 'dsc-quota-num', 'aria-hidden': true },
-              h('span', { key: 'ghost', className: 'dsc-quota-num-ghost' }, '100%'),
-              shown === '' ? null : h('span', { key: 'now' }, shown),
-            ),
-          ),
-          h(
-            Popover,
-            // 圆环在贴右布局里跟着触发器走：只跟右沿的平移，数字位数变化不带着面板走。
-            { key: 'pop', open, anchorRef, onClose: close, label: t('quota.title'), align: 'right', focusPanel: reason === 'click' },
-            h(QuotaPanel, {
-              quota,
-              t,
-              lang,
-              onRefresh: () => {
-                void quota.refresh(true);
-              },
-              onClose: close,
-              onEnter: () => {
-                cancelClose();
-                // 指针从圆环挪进面板（中间隔着 8px）：按悬停态继续，移开照收。
-                if (reasonRef.current === null || reasonRef.current === 'click') set('hover');
-              },
-              onLeave: armClose,
-            }),
-          ),
-        );
-      }
 
       // ------------------------------------------------------------------
       // 模型选择座位：替换 composer 自带的「选择模型」条目。
@@ -3037,7 +2836,7 @@
             setSwitchToast({ key: Date.now(), text: t('model.switched', { from: previous, to: currentModelLabel }) });
           }
         }, [currentModelLabel, t]);
-        // 档位名紧跟模型名 → 换档位时触发器宽度会变，贴在左边的额度圆环会横跳。这里做一次 FLIP：
+        // 档位名紧跟模型名 → 换档位时触发器宽度会变，贴右布局下左沿会横跳。这里做一次 FLIP：
         // 每次提交后记下触发器的宽度；档位名变了，就从上一帧的宽度平滑过渡到当前宽度。
         // 模型名变化不在此列（那本来就是另一次切换）；系统「减少动效」时直接落位。
         const trigWidth = useRef(null);
