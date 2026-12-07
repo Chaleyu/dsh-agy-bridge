@@ -1,5 +1,6 @@
 import { join } from 'node:path';
-import { appendFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { AgyAcpAdapter } from './adapter.js';
 import { AgyModelCatalog } from './catalog.js';
 import { Config, DEFAULT_PROVIDER_NAME, resolveBridgeConfig } from './config.js';
@@ -191,9 +192,12 @@ export function apply(ctx, config = {}) {
     }
     ctx.logger?.info?.('dsh-acp-bridge: ACP provider routes: ' + mountedBackends.join(', '));
     try {
-        if (initial.cacheDir)
-            appendFileSync(join(initial.cacheDir, 'dsh-acp-bridge-boot.log'), new Date().toISOString() + ' mounted=' + mountedBackends.join(',') + ' detected=' +
-                detectAcpCapableAgents().map((a) => a.id + ':' + a.path).join(',') + '\n');
+        // Mirror the catalog's fallback so the boot diagnostic lands even when the
+        // profile config omits cacheDir (the common case).
+        const bootDir = initial.cacheDir ?? join(homedir(), '.dsh', 'cache');
+        mkdirSync(bootDir, { recursive: true });
+        appendFileSync(join(bootDir, 'dsh-acp-bridge-boot.log'), new Date().toISOString() + ' mounted=' + mountedBackends.join(',') + ' detected=' +
+            detectAcpCapableAgents().map((a) => a.id + ':' + a.path).join(',') + '\n');
     }
     catch {
         /* diagnostics are advisory */
