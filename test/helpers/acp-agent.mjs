@@ -1,11 +1,13 @@
 // Stdio-only ACP peer for exercising the adapter without network or credentials.
-import { appendFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { setTimeout as delay } from 'node:timers/promises';
 
 const args = process.argv.slice(2);
 const fixed = args.includes('--fixed');
 const agy = args.includes('acp');
+const staleWorkerFlag = args.find((a) => a === '--stale-worker' || a.startsWith('--stale-worker='));
+const staleWorkerAt = staleWorkerFlag ? Number(staleWorkerFlag.split('=')[1] ?? 1) : 0;
 if (args.includes('--version') || args.includes('--help')) {
   console.log('fixture 1.0');
   process.exit(0);
@@ -32,6 +34,14 @@ for await (const line of createInterface({ input: process.stdin })) {
       result = { protocolVersion: 1, agentCapabilities: { loadSession: !fixed } };
       break;
     case 'session/new':
+      if (staleWorkerAt > 0) {
+        const seen = existsSync('stale-worker.count') ? Number(readFileSync('stale-worker.count', 'utf8')) : 0;
+        writeFileSync('stale-worker.count', String(seen + 1));
+        if (seen + 1 === staleWorkerAt) {
+          send({ id, error: { code: -32603, message: 'Failed to start a Antigravity process for the session: starting worker: fork/exec /opt/homebrew/Caskroom/antigravity-cli/1.5.25,4542227695927296/antigravity: no such file or directory' } });
+          continue;
+        }
+      }
       if (args.includes('--slow')) await delay(450);
       result = { sessionId: 'fixture-' + ++nextId, ...state };
       break;

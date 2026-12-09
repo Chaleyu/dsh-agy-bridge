@@ -436,6 +436,15 @@ export function reconcileFinalStepUsage(
   };
 }
 
+function isStaleWorkerSpawnError(err: unknown): boolean {
+  const message = err instanceof Error ? err.message : String(err);
+  return (
+    /starting worker/i.test(message) &&
+    /fork\/exec/i.test(message) &&
+    /no such file or directory|ENOENT/i.test(message)
+  );
+}
+
 /** Owns one ACP transport, including its initialization and crash replacement. */
 class SharedTransport {
   readonly #driver: AgentDriver;
@@ -476,6 +485,13 @@ class SharedTransport {
       await client.dispose();
       throw error;
     }
+  }
+
+  async recycle(stale: AcpWorkerClient): Promise<void> {
+    if (this.#closed) return;
+    if (this.#client === stale) this.#client = undefined;
+    await stale.dispose();
+    await this.#opening?.catch(() => {});
   }
 
   async dispose(): Promise<void> {
@@ -560,10 +576,15 @@ export class SessionRuntime {
   /** Ensure `agy` is started and fetch catalog models via a lightweight probe session if needed. */
   async probeCatalog(): Promise<AcpAgentCapabilitiesSummary> {
     const cfg = this.#getConfig();
-    const client = await this.#ensureClient(cfg);
-    const caps = await client.start();
+    let client = await this.#ensureClient(cfg);
+    let caps = await client.start();
     if (!this.#catalog.snapshot) {
-      const sess = await client.createSession({ cwd: cfg.workingDirectory });
+      const opened = await this.#createSession(client, cfg, { cwd: cfg.workingDirectory });
+      if (opened.client !== client) {
+        client = opened.client;
+        caps = client.capabilities ?? caps;
+      }
+      const sess = opened.created;
       if (sess.availableModels.length > 0) {
         this.#catalog.update(sess.availableModels, sess.tier);
       } else if (sess.currentModelId) {
@@ -605,7 +626,7 @@ export class SessionRuntime {
     const systemPrompt = extractSystemPrompt(options.messages, options.system);
 
     try {
-      const client = await this.#ensureClient(cfg);
+      let client = await this.#ensureClient(cfg);
 
       const pendingIds = this.#endpoint?.getDispatchedCallIds() ?? new Set<string>();
       const syncPlan = planSessionSync({
@@ -784,7 +805,9 @@ export class SessionRuntime {
               if (routing) promptParts.unshift({ type: 'text', text: routing });
             }
           } else {
-            targetRawModelId = await this.#openFreshSession(client, endpoint, options, cfg);
+            const opened = await this.#openFreshSession(client, endpoint, options, cfg);
+            targetRawModelId = opened.rawModelId;
+            client = opened.client;
             const split = splitMessagesForTrajectorySync(options.messages);
             const freshSessionId = this.#activeAcpSessionId!;
             const dbPath = split.hasPriorTurns && this.#driver.id === 'agy' && client.capabilities?.loadSession
@@ -1216,7 +1239,7 @@ export class SessionRuntime {
       throw opts.signal.reason ?? new Error('Request aborted before start');
     }
     const cfg = this.#getConfig();
-    const client = await this.#ensureClient(cfg);
+    let client = await this.#ensureClient(cfg);
     const family = opts.model?.trim() || cfg.defaultModel || this.#catalog.defaultModelId();
     if (!family) {
       throw new Error(
@@ -1224,13 +1247,15 @@ export class SessionRuntime {
       );
     }
     const rawModelId = this.#catalog.resolveRawModelId(family, opts.reasoningEffort ?? cfg.defaultEffort);
-    const created = await client.createSession({
+    const opened = await this.#createSession(client, cfg, {
       cwd: cfg.workingDirectory,
       enabledTools: opts.builtinTools ?? [],
       ...((opts.allowedBuiltinTools ?? opts.builtinTools)
         ? { allowedBuiltinTools: opts.allowedBuiltinTools ?? opts.builtinTools }
         : {}),
     });
+    client = opened.client;
+    const created = opened.created;
     try {
       if (created.availableModels.length > 0) {
         this.#catalog.update(created.availableModels, created.tier);
@@ -1302,6 +1327,22 @@ export class SessionRuntime {
     return client;
   }
 
+  async #createSession(
+    client: AcpWorkerClient,
+    cfg: ResolvedBridgeConfig,
+    opts: Parameters<AcpWorkerClient['createSession']>[0],
+  ): Promise<{ client: AcpWorkerClient; created: Awaited<ReturnType<AcpWorkerClient['createSession']>> }> {
+    try {
+      return { client, created: await client.createSession(opts) };
+    } catch (err) {
+      if (!isStaleWorkerSpawnError(err)) throw err;
+      await this.#transport.recycle(client);
+      const fresh = await this.#transport.get(cfg);
+      this.#client = fresh;
+      return { client: fresh, created: await fresh.createSession(opts) };
+    }
+  }
+
   async #ensureEndpoint(cfg: ResolvedBridgeConfig, options: GenerateOptions<string>): Promise<McpSessionEndpoint | undefined> {
     if (!this.#endpoint && !options.tools?.some((tool) => !tool.deferLoading)) return;
     this.#endpoint ??= await this.#mcpBridge.createSessionEndpoint({
@@ -1317,16 +1358,18 @@ export class SessionRuntime {
     endpoint: McpSessionEndpoint | undefined,
     options: Pick<GenerateOptions<string>, 'model' | 'reasoningEffort'>,
     cfg: ResolvedBridgeConfig,
-  ): Promise<string> {
+  ): Promise<{ rawModelId: string; client: AcpWorkerClient }> {
     if (this.#activeAcpSessionId) {
       await client.closeSession(this.#activeAcpSessionId);
       this.#clearActiveSessionState();
     }
 
-    const created = await client.createSession({
+    const opened = await this.#createSession(client, cfg, {
       endpoint,
       cwd: cfg.workingDirectory,
     });
+    client = opened.client;
+    const created = opened.created;
 
     this.#activeAcpSessionId = created.sessionId;
     if (created.availableModels.length > 0) {
@@ -1352,7 +1395,7 @@ export class SessionRuntime {
     }
 
     this.#activeRawModelId = targetRawModelId;
-    return targetRawModelId;
+    return { rawModelId: targetRawModelId, client };
   }
 
   async #abortInFlightTurn(closeExistingSession: boolean): Promise<void> {

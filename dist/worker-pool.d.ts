@@ -57,6 +57,7 @@ declare class SharedTransport {
     #private;
     constructor(driver?: AgentDriver);
     get(cfg: ResolvedBridgeConfig): Promise<AcpWorkerClient>;
+    recycle(stale: AcpWorkerClient): Promise<void>;
     dispose(): Promise<void>;
 }
 /** Session-local stream, bridge and replay state. */

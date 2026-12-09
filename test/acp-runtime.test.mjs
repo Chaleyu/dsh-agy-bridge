@@ -91,3 +91,21 @@ test('an ACP peer without model controls can stream on its default route', async
   await turn(adapter, 'default', [user('test')]);
   assert.ok(!(await calls()).some((c) => c.method.startsWith('session/set_')));
 });
+
+test('a stale worker spawn recycles the master and retries once', async (t) => {
+  const { opts, calls } = await setup(t, ['--stale-worker']);
+  const adapter = new AgyAcpAdapter(opts);
+  t.after(() => adapter.dispose());
+  await turn(adapter, 'large', [user('hello')]);
+  assert.equal((await calls()).filter((c) => c.method === 'initialize').length, 2);
+});
+
+test('a stale worker hit on the turn path swaps the master and keeps streaming', async (t) => {
+  const { opts, calls } = await setup(t, ['--stale-worker=2']);
+  const adapter = new AgyAcpAdapter(opts);
+  t.after(() => adapter.dispose());
+  await turn(adapter, 'large', [user('hello')]);
+  const rpc = await calls();
+  assert.equal(rpc.filter((c) => c.method === 'initialize').length, 2);
+  assert.equal(rpc.filter((c) => c.method === 'session/new').length, 3);
+});
