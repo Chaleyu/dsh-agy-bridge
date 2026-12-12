@@ -32,7 +32,7 @@ import { pathOwnsSession } from './path-guard.js'
 // 所以这里也必须收 v0，否则「只有 v0 代」的会话会被误判为不可定位
 // （移动/彻底删除静默禁用）。临时备份名（`.move-backup-…`）不以
 // `.jsonl`/`.zstd` 结尾，天然不匹配。
-const GENERATION_LOG_RE = /^session(\.v\d+)?\.jsonl(\.zst(d)?)?$/
+export const GENERATION_LOG_RE = /^session(\.v\d+)?\.jsonl(\.zst(d)?)?$/
 
 function isSafeChar(ch) {
   return ch !== '~' && /^[A-Za-z0-9._-]$/.test(ch)

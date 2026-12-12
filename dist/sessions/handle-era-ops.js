@@ -24,36 +24,13 @@
 // FIRST"）并持有到 agent 卸载，于是「在 DSH 里点开过的会话」一律处于占用态。
 // 这是宿主机制决定的硬约束，不是插件能绕开的判定，提示必须如实说明。
 
-import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, readdir, rename, rm, rmdir, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { rewriteFrame0CwdInMemory, scanZstdFrames } from './zstd-frame.js'
-import { deriveSessionDir, encodeSegmentFor, generationVersionOf, locateSessionArtifacts } from './handle-era-paths.js'
+import { GENERATION_LOG_RE, deriveSessionDir, encodeSegmentFor, generationVersionOf, locateSessionArtifacts } from './handle-era-paths.js'
 
 const MOVE_BATCH = 400
 
-// 真实日志判定：官方命名是 session.vN.jsonl[.zstd]，legacy 时代是
-// session.jsonl[.zstd]——锚定结尾，其他后缀（如测试残渣 *.jsonl.zstd.test）
-// 不算真日志；只有本插件移动过程的临时名（.move-backup- / .move-stage-）
-// 也不算。
-const REAL_LOG_RE = /^session.*\.jsonl(\.zst(d)?)?$/
-const MOVE_TEMP_RE = /\.move-(backup|stage)-/
-// 会话目录里"本会话自己的"非日志文件（lease / flock / 官方临时产物）。用于判定
-// 一个仅剩旧代的目录是不是可以安全回收——夹带别的文件就交人工裁决。
-const SESSION_LOCAL_JUNK_RE = /^(\.?session\.lock.*|\.lock.*|.*\.lock|.*\.tmp|.*\.stage|.*\.bak|\.DS_Store)$/
-
-// 同 id 跨目录残留处理。后端在 create/list 时扫全盘：同一会话 id 出现在多个
-// 项目目录即报 “duplicate JSONL session id ... appears in multiple project
-// directories”。三类残留区别对待（判定顺序即风险从低到高）：
-//
-//   1) 空壳：目录里没有任何真实日志 → 纯垃圾，直接删。
-//   2) 只含**被取代的旧代**日志（最高代版本号严格低于当前目录的最高代）→ 也删。
-//      0.1.5 起官方「发布新代但不删旧代」（实测同一目录里 session.v2 与
-//      session.v3 并存），而历史版本的插件移动时只搬走当前代，留下的旧代会让该
-//      id 永远处于"跨目录重复"状态，之后所有移动/彻底删除都被拒。旧代内容已被
-//      新代取代（官方读取恒定取最高代），删除不丢数据，且会以 note 如实回报。
-//      为稳妥只删"纯日志目录"（除日志外只允许 lock/临时文件），夹带未知文件时
-//      降级为第 3 类人工裁决。
-//   3) 版本相同或更高 → 真重复，无法判断哪份权威 → 拒绝移动并给出清单。
 async function cleanSiblingCopies(root, sid, keepDir, keepVersion) {
   let projects
   try { projects = await readdir(root, { withFileTypes: true }) } catch (e) { return { removed: 0, superseded: [], real: [] } }
@@ -72,15 +49,16 @@ async function cleanSiblingCopies(root, sid, keepDir, keepVersion) {
       if (!st.isDirectory()) continue
       entries = await readdir(candidate)
     } catch (e) { continue }
-    const logs = entries.filter((name) => REAL_LOG_RE.test(name) && !MOVE_TEMP_RE.test(name))
+    const logs = entries.filter(name => GENERATION_LOG_RE.test(name))
     if (logs.length === 0) {
-      try { await rm(candidate, { recursive: true, force: true }); removed++ } catch (e) { /* 清不掉的壳由真重复检查兜底 */ }
+      if (entries.length) real.push(candidate)
+      else {
+        try { await rmdir(candidate); removed++ } catch { real.push(candidate) }
+      }
       continue
     }
     const highest = Math.max(...logs.map(generationVersionOf))
-    const onlyLogsAndLocalJunk = entries.every((name) =>
-      (REAL_LOG_RE.test(name) && !MOVE_TEMP_RE.test(name)) || SESSION_LOCAL_JUNK_RE.test(name))
-    if (Number.isSafeInteger(keepVersion) && highest < keepVersion && onlyLogsAndLocalJunk) {
+    if (Number.isSafeInteger(keepVersion) && highest < keepVersion && logs.length === entries.length) {
       try {
         await rm(candidate, { recursive: true, force: true })
         superseded.push(candidate)
@@ -118,10 +96,14 @@ async function removeSourceDir(sessionDir) {
 const BUSY_MOVE_MESSAGE = '会话正被 DSH 打开，暂时无法移动；请重启 DSH 后再试。'
 const BUSY_PURGE_MESSAGE = '会话正被 DSH 打开，暂时无法彻底删除；请重启 DSH 后再试。'
 
-function conflictError(message) {
+function checkSessionId(header, sid) {
+  if (header?.id !== sid) throw conflictError('Session ID mismatch / 会话 ID 不匹配', 'DSM_SESSION_ID_MISMATCH')
+}
+
+function conflictError(message, code = 'DSM_SESSION_BUSY') {
   const error = new Error(message)
   error.status = 409
-  error.code = 'DSM_SESSION_BUSY'
+  error.code = code
   return error
 }
 
@@ -189,6 +171,7 @@ export async function ensureNoActiveWriter(sp, sid) {
 // 彻底删除一个会话的全部物理产物。header 必须来自官方 list/stat（携带真实 cwd）。
 // 返回被删除的 artifacts（供上层记录 originalPath 等）。
 export async function purgeSessionArtifacts(sp, sid, header) {
+  checkSessionId(header, sid)
   const artifacts = await locateSessionArtifacts(sp, header)
   if (!artifacts) {
     const error = new Error('无法定位该会话的物理日志目录，已停止永久删除')
@@ -259,6 +242,7 @@ async function relocateRewrittenBackup({ sid, canonical, backupLogPath, artifact
 //   → **把整个源会话目录改名移开**（对官方彻底不可见，而不是只搬单个文件）
 //   → 目标侧 create+append+校验 → 成功则删除移开的源目录，失败则整体改回。
 export async function moveSessionToCwd({ sp, sid, header, canonical, events = [], inheritedEventCount = 0 }) {
+  checkSessionId(header, sid)
   // 1) 写所有权探测放最前：它可能发布新代，之后定位到的才是权威路径。
   // 非「已被占用」的探测失败（后端异常等）不在此处立即上抛——先看能否定位，
   // 定位也失败时如实回报定位错误（提示更可操作），能定位时才报告写状态未知。
@@ -302,7 +286,7 @@ export async function moveSessionToCwd({ sp, sid, header, canonical, events = []
   const siblings = await cleanSiblingCopies(artifacts.root, sid, artifacts.sessionDir, artifacts.generationVersion)
   if (siblings.real.length > 0) {
     const error = new Error(
-      '无法移动：在其他工作区目录发现同一会话的日志副本，请先确认保留哪一份：\n' +
+      'Move blocked by existing session files / 其他工作区存在同名会话文件，请先检查：\n' +
       siblings.real.map((p) => '· ' + p).join('\n')
     )
     error.status = 409

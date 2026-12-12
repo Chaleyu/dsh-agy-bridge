@@ -62,3 +62,42 @@ test('sessionsEnabled defaults on and can be switched off', () => {
   assert.equal(resolveBridgeConfig({}).sessionsEnabled, true);
   assert.equal(resolveBridgeConfig({ sessionsEnabled: false }).sessionsEnabled, false);
 });
+test('move and purge preserve other sessions, unknown files, busy logs and failed moves', async t => {
+  const { mkdir, mkdtemp, rm, writeFile } = await import('node:fs/promises');
+  const { join } = await import('node:path');
+  const { deriveSessionDir } = await import('../dist/sessions/handle-era-paths.js');
+  const { moveSessionToCwd, purgeSessionArtifacts } = await import('../dist/sessions/handle-era-ops.js');
+  await mkdir('.tmp', { recursive: true });
+  const dir = await mkdtemp(join(process.cwd(), '.tmp', 'session-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const root = join(dir, 'sessions');
+  const sid = 'session-abc';
+  const header = { id: sid, cwd: '/source' };
+  const canonical = '/target';
+  const source = deriveSessionDir(root, header.cwd, sid);
+  const target = deriveSessionDir(root, canonical, sid);
+  const log = join(source, 'session.v4.jsonl');
+  await mkdir(source, { recursive: true });
+  await mkdir(target, { recursive: true });
+  await writeFile(log, 'original');
+  const sp = { root, open: async () => { throw new Error('already owned'); } };
+  const move = () => moveSessionToCwd({ sp, sid, header, canonical });
+  await assert.rejects(purgeSessionArtifacts(sp, 'other', header), /mismatch/);
+  await assert.rejects(purgeSessionArtifacts(sp, sid, header), { status: 409 });
+  await assert.rejects(move(), { status: 409 });
+  sp.open = async () => ({ close() {} });
+  for (const names of [['notes'], ['session-notes.jsonl'], ['session.v3.jsonl', 'notes.bak']]) {
+    for (const name of names) await writeFile(join(target, name), 'keep');
+    await assert.rejects(move(), { code: 'DSM_SESSION_DUP_LOG' });
+    for (const name of names) {
+      const extra = join(target, name);
+      assert.equal(await readFile(extra, 'utf8'), 'keep');
+      await rm(extra);
+    }
+  }
+  sp.create = async () => { throw new Error('write failed'); };
+  await assert.rejects(move(), /write failed/);
+  assert.equal(await readFile(log, 'utf8'), 'original');
+  await purgeSessionArtifacts(sp, sid, header);
+  await assert.rejects(readFile(log), { code: 'ENOENT' });
+});
