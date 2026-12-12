@@ -1,42 +1,48 @@
 import assert from 'node:assert/strict';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { delimiter, join, resolve } from 'node:path';
 import test from 'node:test';
 
-const STATUSES = new Set(['ready', 'adapter', 'missing']);
-
-test('detectAgents reports a well-formed inventory', async () => {
-  const { detectAgents } = await import('../dist/agents.js');
-  const agents = await detectAgents(true);
-  assert.ok(Array.isArray(agents) && agents.length > 0);
-  const ids = new Set();
+test('only ACP-capable commands participate in discovery', async t => {
+  const { detectAcpCapableAgents } = await import('../dist/agents.js');
+  await mkdir('.tmp', { recursive: true });
+  const dir = await mkdtemp('.tmp/agents-');
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  await mkdir(join(dir, 'codex-acp'));
+  await mkdir(join(dir, 'bin'));
+  const binary = join(dir, 'bin', 'codex-acp');
+  await writeFile(binary, '', { mode: 0o755 });
+  const previous = process.env.PATH;
+  t.after(() => {
+    if (previous === undefined) delete process.env.PATH;
+    else process.env.PATH = previous;
+  });
+  process.env.PATH = [dir, join(dir, 'bin')].join(delimiter);
+  const agents = detectAcpCapableAgents();
+  assert.equal(agents.find(agent => agent.id === 'codex')?.path, resolve(binary));
+  assert.equal(new Set(agents.map(agent => agent.id)).size, agents.length);
   for (const agent of agents) {
-    assert.equal(typeof agent.id, 'string');
-    assert.equal(typeof agent.name, 'string');
-    assert.ok(STATUSES.has(agent.status), 'status is one of ready/adapter/missing');
-    assert.ok(ids.size === 0 || !ids.has(agent.id), 'ids are unique');
-    ids.add(agent.id);
-    if (agent.status === 'missing') {
-      assert.equal(agent.path, null);
-      assert.equal(agent.binary, null);
-    } else {
-      assert.equal(typeof agent.path, 'string');
-      assert.equal(typeof agent.binary, 'string');
-    }
+    assert.ok(['agy', 'gemini', 'claude-code-acp', 'claude-agent-acp', 'codex-acp', 'opencode'].includes(agent.binary));
+    assert.ok(agent.path.endsWith(agent.binary));
   }
-  const agy = agents.find((agent) => agent.id === 'agy');
-  assert.ok(agy, 'the bundled AGY backend is always listed');
-  assert.notEqual(agy.status, 'adapter', 'agy speaks ACP natively');
 });
 
-test('the discovery route is optional and returns a json envelope', async () => {
+test('the settings route lists only mounted providers and honors custom route IDs', async () => {
   const { mountAgents } = await import('../dist/agents.js');
   const routes = [];
+  let dispose;
   const ctx = {
     inject: (services, callback) => {
       assert.deepEqual(services, ['webServer']);
-      callback({ webServer: { register: (route) => { routes.push(route); return () => {}; } } });
+      dispose = callback({ webServer: { register(route) {
+        assert.equal(routes.length, 0);
+        routes.push(route);
+        return () => routes.pop();
+      } } });
     },
   };
-  mountAgents(ctx);
+  const mounted = new Map([['agy', 'custom-route'], ['codex', 'codex-acp']]);
+  mountAgents(ctx, mounted);
   assert.equal(routes.length, 1);
   assert.equal(routes[0].kind, 'exact');
   assert.equal(routes[0].path, '/api/dsh-acp-bridge/agents');
@@ -49,11 +55,22 @@ test('the discovery route is optional and returns a json envelope', async () => 
   assert.equal(status, 200);
   const payload = JSON.parse(body);
   assert.equal(payload.ok, true);
-  assert.ok(Array.isArray(payload.agents));
+  assert.deepEqual(payload.agents, [
+    { id: 'agy', name: 'Antigravity', provider: 'custom-route' },
+    { id: 'codex', name: 'Codex CLI', provider: 'codex-acp' },
+  ]);
+  mounted.clear();
+  await routes[0].handler({}, { writeHead() {}, end: value => { body = value; } });
+  assert.deepEqual(JSON.parse(body).agents, []);
+  dispose();
+  assert.equal(routes.length, 0);
+  mountAgents(ctx, mounted);
+  assert.equal(routes.length, 1);
+  dispose();
 });
 
 test('a deployment without webServer simply never serves the route', async () => {
   const { mountAgents } = await import('../dist/agents.js');
   const ctx = { inject: (_services, callback) => callback({ webServer: undefined }) };
-  assert.doesNotThrow(() => mountAgents(ctx));
+  assert.doesNotThrow(() => mountAgents(ctx, new Map()));
 });
