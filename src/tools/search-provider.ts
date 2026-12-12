@@ -1,7 +1,6 @@
 import type { WebSearchProvider, WebSearchRequest, WebSearchResult, WebSearchSource } from '@deepseek-ai/dsh-web';
 import type { AgyAcpAdapter } from '../adapter.js';
 
-/** Registered web-search provider id. */
 export const AGY_SEARCH_PROVIDER_ID = 'agy';
 
 const URL_RE = /https?:\/\/[^\s\)\]\}<>"']+/g;
@@ -33,18 +32,12 @@ function extractSources(text: string): WebSearchSource[] {
   return sources;
 }
 
-/**
- * AGY deep-search provider. Every search is one auxiliary ACP turn executed
- * through `AgyWorkerPool`, so it shares the global `poolSize` limit and the
- * official `agy acp --stdio` transport (no private Google API is ever called).
- */
 export class AgySearchProvider implements WebSearchProvider {
   readonly id = AGY_SEARCH_PROVIDER_ID;
   readonly title = 'Antigravity (AGY deep search)';
 
   constructor(private readonly getAdapter: () => AgyAcpAdapter) {}
 
-  /** Cheap local check only: the official `agy` binary exists. */
   available(): boolean {
     try {
       const adapter = this.getAdapter();
@@ -65,8 +58,6 @@ export class AgySearchProvider implements WebSearchProvider {
     ].join('\n');
     const text = await this.getAdapter().runText({
       prompt,
-      // Official, read-only built-ins only. File/terminal actions never run in
-      // the auxiliary session; those stay behind the DSH MCP bridge.
       builtinTools: ['search_web'],
       allowedBuiltinTools: ['search_web', 'read_url_content'],
       ...(signal ? { signal } : {}),

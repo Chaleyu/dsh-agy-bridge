@@ -51,13 +51,7 @@
     },
     "client": {
       "platform": "web",
-      "immediately": true,
-      "inject": [
-        "@deepseek-ai/dsh-client-ui-conversation",
-        "@deepseek-ai/dsh-client-ui-settings",
-        "@deepseek-ai/dsh-client-ui-layout",
-        "@deepseek-ai/dsh-client-locale"
-      ]
+      "immediately": true
     }
   },
   "packageManager": "pnpm@10.20.0",
@@ -68,7 +62,8 @@
     "doctor": "pnpm build && node dist/cli.js doctor",
     "prepack": "pnpm build >&2",
     "check": "node --experimental-strip-types scripts/security-audit.ts && pnpm typecheck && pnpm test && node --experimental-strip-types scripts/verify-pack.ts",
-    "check:hosts": "pnpm build && node --experimental-strip-types scripts/check-host.ts"
+    "check:hosts": "pnpm build && node --experimental-strip-types scripts/check-host.ts",
+    "coverage": "pnpm build && node --experimental-strip-types --experimental-test-coverage --test-coverage-include='dist/**/*.js' --test --test-force-exit test/*.test.ts"
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": "^4.2.0-alpha.1",

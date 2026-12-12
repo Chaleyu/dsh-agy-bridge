@@ -12,7 +12,6 @@ function isStaleWorkerSpawnError(err: unknown): boolean {
   );
 }
 
-/** Owns one ACP transport, including its initialization and crash replacement. */
 export class SharedTransport {
   readonly #driver: AgentDriver;
   #client?: AcpWorkerClient;

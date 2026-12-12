@@ -10,7 +10,7 @@ A DeepSeek Harness plugin: one package bridging local ACP agents (Antigravity, C
   - NPM: @deepseek-ai/dsh
   - MUST ensure the full clone of the DeepSeek Harness repository is available locally. Otherwise, stop all the work and refuse to continue any question or task.
   - MUST always dive deep into the details and full diffs of dsh source code and dependencies, for its mechanisms, lifecycles, and modules. Ensure every decision is based on the full and actual truth of the dsh source code.
-  - Local clone at `~/dev/deepseek-harness`: `git pull` on `master` to update, and run `pnpm install` after pulling or switching commit/tag. Commits and version tags are available for reference and diff.
+  - Local clone at `~/Git/deepseek-harness`: `git pull` on `master` to update, and run `pnpm install` after pulling or switching commit/tag. Commits and version tags are available for reference and diff.
 - This package vendors code from dsh-zui (provenance in docs/compatibility.md). The upstream is for reference only.
 
 ## Coding Standard
@@ -89,9 +89,10 @@ Complete ALL of these before ANY commit:
 
 ## Build & run
 
-- Build: `pnpm build` emits `dist/`, the settings UI and the merged `client.js`.
+- Build: `pnpm build` rebuilds `dist/` and emits one minified `client.js` including settings.
 - Node: use `/Users/chale/.dsh/dsh-runtimes/dsh-primary-runtime/dependencies/node/bin/node`; the homebrew node on this machine aborts on startup (llhttp mismatch).
 - Install into a profile: `node --experimental-strip-types scripts/install-local.ts <profile-dir> <tarball>`; it reconciles dependencies, bundle order and the pnpm lockfile.
+- Coverage: `pnpm coverage` reports loaded host modules. The browser bundle is tested separately.
 - Hot reload: flipping the bundle enabled flag re-runs the host apply without an app restart; client changes need a renderer reload.
 - Web GUI: reuse the running tokenized URL of the harness; never start a second server for the session.
 

@@ -30,7 +30,9 @@ config:
 | `proxy` | `''` | 子进程代理，留空时 agy 直连。 / Child process proxy. Empty means direct access for agy. |
 | `batchWindowMs` | 25 | MCP 工具合批窗口。 / MCP batch interval in ms. |
 | `startupTimeoutMs` | 30000 | ACP 启动超时。 / ACP startup timeout in ms. |
-| `requestTimeoutMs` | 0 | 单轮超时，0 由宿主取消。 / Turn timeout in ms, 0 leaves cancellation to DSH. |
+| `queueLimit` | 128 | 共享队列和各会话队列分别计数，范围 0–4096，0 表示忙时立即拒绝。 / Waiting requests per shared or per-session queue, 0–4096. Zero rejects when busy. |
+| `queueTimeoutMs` | 120000 | 每次排队的等待上限，1–3600000 毫秒。 / Wait limit per queue in ms, 1–3600000. |
+| `requestTimeoutMs` | 1800000 | ACP 提示请求默认 30 分钟，包含等待工具的时间。设为 0 恢复由宿主取消。 / ACP prompts default to 30 minutes including tool waits. Set 0 to restore host-only cancellation. |
 | `maxToolOutputBytes` | 0 | 工具输出上限，0 不限。 / Tool output limit in bytes, 0 is unlimited. |
 | `maxContextWindow` | 500000 | 向 DSH 声明的上下文上限。 / Context window cap advertised to DSH. |
 | `resumeSessions` | `true` | 允许 ACP 协议恢复上下文。 / Allow ACP context recovery via `session/load`. |

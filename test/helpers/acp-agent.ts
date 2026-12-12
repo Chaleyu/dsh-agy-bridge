@@ -48,6 +48,7 @@ async function prompt(id: number, params: Params) {
         body: JSON.stringify({ jsonrpc: '2.0', id: step, method: 'tools/call', params: { name: 'lookup' } }),
       });
       const response = await result.json();
+      if (response.error?.code === -32800) return;
       if (response.result?.content[0].text !== 'ok') throw new Error('missing tool result');
     }
   }

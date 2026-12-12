@@ -9,14 +9,10 @@ import { buildCatalogEntries } from '../catalog.js';
 import type { AgentDriver } from '../driver.js';
 
 export interface GenericAcpSpec {
-  /** Discovery id, also the provider id prefix (`<id>-acp`). */
   id: string;
   displayName: string;
-  /** Absolute path resolved during discovery. */
   binaryPath: string;
-  /** argv that puts the binary into ACP stdio mode. */
   argv: readonly string[];
-  /** Directory that holds the agent's credentials, used by doctor. */
   stateDir?: string;
   pluginVersion: string;
 }
@@ -49,7 +45,6 @@ export function createGenericAcpDriver(spec: GenericAcpSpec): AgentDriver {
       }
       return env;
     },
-    // Third-party ACP servers report failures as ACP errors, not agy banners.
     classifyInBandError: (_chunkText: string): HarnessError | undefined => undefined,
     isInterruptedNotice: (): boolean => false,
     checkStateDirectory: (): { stateDir: string; writable: boolean } => {

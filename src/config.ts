@@ -1,19 +1,15 @@
+import { DEFAULT_QUEUE_LIMIT, DEFAULT_QUEUE_TIMEOUT_MS } from './concurrency.js';
 import z from '@deepseek-ai/schemastery';
 import { isVolatile } from '@deepseek-ai/cosmokit';
 import type { AgyEffortSlug, ResolvedBridgeConfig } from './types.js';
 
 export const DEFAULT_PROVIDER_ID = 'agy-acp';
 export const DEFAULT_PROVIDER_NAME = 'Antigravity (AGY ACP)';
-/**
- * Cap advertised DSH `contextWindow` at 500k by default so DSH's visible compaction
- * (`thresholdRatio = 0.8` -> 400k) preempts `agy`'s silent ~500k internal `CHECKPOINT` freeze.
- */
 export const DEFAULT_MAX_CONTEXT_WINDOW = 500_000;
-/** Shared limit for every local `agy` call: chat, search, subagents and images. */
 export const DEFAULT_POOL_SIZE = 2;
 export const MAX_POOL_SIZE = 8;
+const DEFAULT_REQUEST_TIMEOUT_MS = 1_800_000;
 
-/** Reasoning levels exposed by the Antigravity catalog. */
 export const BRIDGE_EFFORT_SLUGS = ['low', 'medium', 'high', 'xhigh'] as const;
 
 export const Config = z.object({
@@ -21,14 +17,6 @@ export const Config = z.object({
     .string()
     .default(DEFAULT_PROVIDER_ID)
     .description('Provider route ID registered in DeepSeek Harness (e.g. agy-acp).'),
-  /**
-   * Which ACP backends to mount next to agy. Each mounted backend registers its
-   * own provider route <id>-acp, so agy, codex, claude, … show up side by side
-   * in the model picker. Empty means "every ACP agent detected on this machine";
-   * listing ids narrows the set; `none` mounts only agy. Catalog discovery for
-   * an extra backend is lazy and time-boxed, so a slow or logged-out agent
-   * cannot stall boot or the model menu.
-   */
   additionalAcpAgents: z
     .array(z.string())
     .default([])
@@ -55,6 +43,10 @@ export const Config = z.object({
     .default(DEFAULT_POOL_SIZE)
     .volatile()
     .description('Concurrency limit shared by local ACP providers, search, subagents and image tools.'),
+  queueLimit: z.natural().min(0).max(4096).default(DEFAULT_QUEUE_LIMIT).volatile()
+    .description('Maximum waiting requests per queue. Zero rejects requests when busy. / 每个队列的等待上限，0 表示忙时立即拒绝。'),
+  queueTimeoutMs: z.natural().min(1).max(3600000).default(DEFAULT_QUEUE_TIMEOUT_MS).volatile()
+    .description('Maximum wait per queue in milliseconds. / 每个队列的最长等待毫秒数。'),
   defaultModel: z
     .string()
     .default('')
@@ -90,9 +82,9 @@ export const Config = z.object({
     .natural()
     .min(0)
     .max(3600000)
-    .default(0)
+    .default(DEFAULT_REQUEST_TIMEOUT_MS)
     .volatile()
-    .description('Optional per-turn prompt timeout in milliseconds (0 = no adapter-imposed timeout; defer to DSH cancellation).'),
+    .description('Prompt timeout in ms, 0 leaves cancellation to DSH. / 提示词超时毫秒数，0 由宿主取消。'),
   maxToolOutputBytes: z
     .natural()
     .min(0)
@@ -241,7 +233,7 @@ export function resolveBridgeConfig(raw: RawPluginConfig = {}): ResolvedBridgeCo
   const idleTtlMs = Number.isFinite(idleMinutes) ? Math.round(idleMinutes * 60_000) : 3_600_000;
   const batchWindowMs = clampNatural(plain.batchWindowMs, 25, 0, 500);
   const startupTimeoutMs = clampNatural(plain.startupTimeoutMs, 30_000, 3_000, 120_000);
-  const requestTimeoutMs = clampNatural(plain.requestTimeoutMs, 0, 0, 3_600_000);
+  const requestTimeoutMs = clampNatural(plain.requestTimeoutMs, DEFAULT_REQUEST_TIMEOUT_MS, 0, 3_600_000);
   const maxToolOutputBytesRaw = clampNatural(plain.maxToolOutputBytes, 0, 0, 67_108_864);
   const maxToolOutputBytes = maxToolOutputBytesRaw > 0 ? maxToolOutputBytesRaw : 0;
   const maxContextWindow = clampNatural(
@@ -262,6 +254,8 @@ export function resolveBridgeConfig(raw: RawPluginConfig = {}): ResolvedBridgeCo
       : [],
     agyPath,
     workingDirectory,
+    queueLimit: clampNatural(plain.queueLimit, DEFAULT_QUEUE_LIMIT, 0, 4096),
+    queueTimeoutMs: clampNatural(plain.queueTimeoutMs, DEFAULT_QUEUE_TIMEOUT_MS, 1, 3_600_000),
     poolSize: clampNatural(plain.poolSize, DEFAULT_POOL_SIZE, 1, MAX_POOL_SIZE),
     defaultModel: text(plain.defaultModel),
     defaultEffort: normalizeEffort(plain.defaultEffort),

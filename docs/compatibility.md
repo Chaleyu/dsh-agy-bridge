@@ -55,6 +55,8 @@ Single source of truth for the host and client contracts of dsh-acp-bridge. Keep
 - Only the agy driver opens local trajectory databases. Resume repairs inspect the suffix under a single transaction. History import targets a newly created session after closing it. Other drivers receive history through ACP prompts.
 - 只有 agy 驱动访问本地轨迹数据库。恢复时在同一事务中检查并修复尾部。历史导入只针对刚创建后关闭的会话。其他驱动通过 ACP 提示词接收历史。
 - Each backend owns a transport, catalog and refresh timer. All inference paths share the configured semaphore. A suspended MCP tool call releases its permit before the host runs the tool.
+- Queued requests have a separate limit and deadline at each semaphore. Aborts remove only the waiting caller. ACP prompts default to 30 minutes including tool waits. Set `requestTimeoutMs` to 0 to keep the previous behavior.
+- 每个信号量分别限制排队人数与等待时间，取消只移除对应请求。ACP 提示请求默认 30 分钟，包含等待工具的时间，设 `requestTimeoutMs` 为 0 可恢复旧行为。
 - The menu returns cached entries immediately or waits up to 250 ms for a cold catalog. Fresh entries expire after five minutes. Failed probes retry after 15 seconds with exponential backoff capped at five minutes. Transport failures preserve cached entries. An explicit empty catalog clears models and tier.
 - Model selection merges legacy `models` with grouped or flat `configOptions`. A shared ID uses `session/set_model`. Selector-only IDs use `session/set_config_option`. For duplicate effort spellings, `x[high]` owns the High choice and `x-high` stays selectable.
 - `config_option_update` refreshes session controls even between prompts. Image input follows the ACP handshake. See the host's `packages/acp/acp/src/session.ts` and `index.ts`. Changed catalogs notify `llm/models-updated` consumed by `packages/client/ui-model-selection/src/client/service.ts`.

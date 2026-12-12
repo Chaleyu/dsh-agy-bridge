@@ -1,13 +1,9 @@
 import type { Context } from '@deepseek-ai/cordis';
 
-/** Provider id registered by this plugin. */
 export const AGY_SEARCH_PROVIDER_ID = 'agy';
-/** Base-bundle row that owns `searchProvider`. */
 export const WEB_SEARCH_ENTRY_ID = 'web';
-/** Base-bundle row that owns the web_search timeout budget. */
 export const TOOL_WEB_ENTRY_ID = 'tool-web';
 export const SEARCH_TIMEOUT_FIELD = 'searchTimeoutMs';
-/** Deep research routinely exceeds the 60s base budget; keep ~2x headroom. */
 export const AGY_SEARCH_TIMEOUT_MS = 300_000;
 
 export interface ConfigEntryLike {
@@ -28,7 +24,6 @@ export interface ProviderSelectionEditor {
   ): Promise<void>;
 }
 
-/** Resolve the optional host `configEditor`; deployments without it simply skip takeover. */
 export function providerSelectionEditor(ctx: Context): ProviderSelectionEditor | undefined {
   const service = ctx.get('configEditor') as ProviderSelectionEditor | undefined;
   if (service === undefined) return undefined;
@@ -55,12 +50,6 @@ async function writeField(
   return true;
 }
 
-/**
- * Apply (or revert) the global web_search takeover: select the AGY provider and
- * raise the tool-web budget to 300000ms. Only the two dedicated fields are
- * touched; user-authored larger budgets are preserved. Failures are reported by
- * the caller and never break provider registration.
- */
 export async function applySearchTakeover(
   editor: ProviderSelectionEditor | undefined,
   enabled: boolean,

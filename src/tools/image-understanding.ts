@@ -12,13 +12,11 @@ import type {
 } from '@deepseek-ai/dsh-llm';
 import type { AgyAcpAdapter } from '../adapter.js';
 
-/** Minimal read/write face of the optional attachment service. */
 export interface AttachmentsFace {
   readImage?(ref: ImageAttachmentRef, signal?: AbortSignal): Promise<{ ref: ImageAttachmentRef; data: Uint8Array }>;
   saveImage?(input: { data: Uint8Array; mediaType: ImageMediaType; name?: string }): Promise<ImageAttachmentRef>;
 }
 
-/** Capture the attachment service via cordis injection (hot-swappable). */
 export function captureAttachments(ctx: Context): () => AttachmentsFace | undefined {
   const holder: { current?: AttachmentsFace } = {};
   try {
@@ -31,16 +29,13 @@ export function captureAttachments(ctx: Context): () => AttachmentsFace | undefi
         return () => { holder.current = undefined; };
       });
       if (fiber !== undefined && typeof (fiber as { catch?: unknown }).catch === 'function') {
-        (fiber as Promise<unknown>).catch(() => { /* optional service absent */ });
+        (fiber as Promise<unknown>).catch(() => {});
       }
     }
-  } catch {
-    // Service unavailable: image presentation and attachment-id reads degrade gracefully.
-  }
+  } catch {}
   return () => holder.current;
 }
 
-/** Sniff a supported raster image from its magic bytes. */
 export function sniffImageMediaType(data: Uint8Array): ImageMediaType | undefined {
   const b = Buffer.from(data.subarray(0, 16));
   if (
@@ -81,7 +76,6 @@ const VISION_INSTRUCTION = [
   'Answer in the language used by the surrounding conversation; if unknown, use Chinese.',
 ].join(' ');
 
-/** Run one AGY vision turn through the shared pool. */
 export async function agyReadImage(
   adapter: AgyAcpAdapter,
   data: Uint8Array,
@@ -116,9 +110,7 @@ function parseAttachmentRef(value: string): ImageAttachmentRef | undefined {
     ) {
       return parsed as ImageAttachmentRef;
     }
-  } catch {
-    // Not a serialized attachment ref.
-  }
+  } catch {}
   return undefined;
 }
 
@@ -133,11 +125,6 @@ export interface ReadImageToolOptions {
   toolName?: string;
 }
 
-/**
- * Register `read_image_agy`: lets any text-only main model ask AGY to inspect
- * an image and return a text transcription. The image bytes travel as an ACP
- * image part through `AgyWorkerPool`, so it shares the global concurrency limit.
- */
 export function registerReadImageTool(ctx: Context, options: ReadImageToolOptions): (() => void) | undefined {
   const toolName = options.toolName ?? 'read_image_agy';
   try {
@@ -191,7 +178,6 @@ export function registerReadImageTool(ctx: Context, options: ReadImageToolOption
           const extra = typeof args.prompt === 'string' && args.prompt.trim() ? args.prompt.trim() : undefined;
           const attachments = options.attachments();
 
-          // 1) Local disk path (absolute, or relative to the session cwd).
           let diskPath = target;
           if (!existsSync(diskPath) && !isAbsolute(diskPath)) {
             const cwd = sessionCwd(exec);
@@ -207,7 +193,6 @@ export function registerReadImageTool(ctx: Context, options: ReadImageToolOption
             mediaType = mediaTypeForPath(diskPath, data);
             displayPath = diskPath;
           } else {
-            // 2) Serialized attachment ref from a pasted image.
             const ref = parseAttachmentRef(target);
             if (ref === undefined || attachments?.readImage === undefined) {
               throw new Error(`cannot read "${target}": no such local file and no readable attachment ref`);
@@ -244,9 +229,6 @@ export function registerReadImageTool(ctx: Context, options: ReadImageToolOption
   }
 }
 
-// ---------------------------------------------------------------------------
-// Pasted-image relay for text-only main models
-// ---------------------------------------------------------------------------
 
 interface LlmFace {
   resolveModelInfo(provider: string, model: string, signal?: AbortSignal): Promise<LlmResolvedModelInfo>;
@@ -261,11 +243,6 @@ function imageText(description: string): string {
   return `[图片内容(AGY 转述):${description}]`;
 }
 
-/**
- * Install the pasted-image relay: text-only main models get an AGY transcription
- * instead of an image block, while image-capable routes and the Antigravity
- * route itself pass images through untouched.
- */
 export function installImageRelay(
   ctx: Context,
   adapter: () => AgyAcpAdapter,

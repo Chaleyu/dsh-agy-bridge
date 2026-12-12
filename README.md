@@ -112,12 +112,13 @@ The default check covers agy. `--all` checks all detected backends by initializi
 ```bash
 pnpm install --frozen-lockfile
 pnpm check
+pnpm coverage
 pnpm check:hosts
 ```
 
-`pnpm check` 在本地运行源码扫描、类型检查、构建、测试和打包检查。`pnpm check:hosts` 逐个验证四个支持的 DSH 版本。`dist/` 和 `client.js` 不纳入版本控制。可运行 `pnpm build` 在本地生成，`npm pack` 也会自动构建。
+`pnpm check` 在本地运行源码扫描、类型检查、构建、测试和打包检查。`pnpm check:hosts` 逐个验证五个支持的 DSH 版本。运行 `pnpm coverage` 查看已加载宿主模块的行、分支和函数覆盖率。`dist/` 和 `client.js` 不纳入版本控制。可运行 `pnpm build` 在本地生成，`npm pack` 也会自动构建。
 
-`pnpm check` runs the source audit, typecheck, build, tests and package inspection locally. `pnpm check:hosts` validates the packed plugin against all four supported DSH versions. Generated `dist/` and `client.js` are excluded from version control. Run `pnpm build` to generate them locally. `npm pack` builds them automatically.
+`pnpm check` runs the source audit, typecheck, build, tests and package inspection locally. `pnpm check:hosts` validates the packed plugin against all five supported DSH versions. Run `pnpm coverage` for line, branch and function coverage of loaded host modules. Generated `dist/` and `client.js` are excluded from version control. Run `pnpm build` to generate them locally. `npm pack` builds them automatically.
 
 ```bash
 profile="$HOME/.dsh/profiles/desktop"

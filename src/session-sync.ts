@@ -92,11 +92,6 @@ async function appendBlocksWithImages(
   }
 }
 
-/**
- * Convert a DSH `ToolResultMessage`'s blocks (including live images from e.g. `read_image`)
- * plus any mid-turn trailing messages into structured MCP `tools/call` content blocks.
- * Trailing notes are emitted in a separate content item so the tool output itself is never mutated.
- */
 export async function buildMcpToolResultContent(opts: {
   content: readonly ContentBlock[];
   trailingNotes?: readonly string[];
@@ -153,7 +148,6 @@ export async function buildMcpToolResultContent(opts: {
   return items;
 }
 
-/** Convert incremental tail messages into ACP prompt parts, placing ambient snapshots before primary inputs. */
 export async function buildIncrementalPromptParts(opts: {
   tailMessages: readonly RequestMessage[];
   priorSystemPrompt?: string;
@@ -231,10 +225,6 @@ export async function buildIncrementalPromptParts(opts: {
   return parts;
 }
 
-/**
- * Antigravity CLI (`agy`) hard-truncates any single `USER_INPUT` step at 192,000 UTF-8 bytes
- * when constructing the upstream model prompt. Keep individual `USER_INPUT` steps safely below it.
- */
 export const MAX_USER_INPUT_STEP_BYTES = 176_000;
 
 function sliceUtf8Head(buf: Buffer, maxBytes: number): string {
@@ -271,10 +261,6 @@ export function truncateUtf8Middle(text: string, maxBytes: number): string {
   return sliceUtf8Head(buf, headBytes) + marker + sliceUtf8Tail(buf, tailBytes);
 }
 
-/**
- * Build a fresh session prompt. Where native trajectory hydration is unavailable,
- * replay completed turns in order before presenting the current request.
- */
 export async function buildInitialTurnPromptParts(opts: {
   messages: readonly RequestMessage[];
   historyMessages?: readonly RequestMessage[];
@@ -291,7 +277,7 @@ export async function buildInitialTurnPromptParts(opts: {
   }
 
   for (const message of opts.historyMessages ?? []) {
-    if (message.role === 'system') continue; // the effective system prompt is already above
+    if (message.role === 'system') continue;
     const tool = message.role === 'tool'
       ? ` tool_call_id="${message.toolCallId}" status="${message.isError ? 'error' : 'ok'}"`
       : '';
@@ -346,12 +332,6 @@ export type SessionSyncDecision =
       reason: string;
     };
 
-/**
- * Deterministic 3-way synchronization state machine between DSH's `options.messages` and an ACP session:
- * 1. `resolve-pending-tools`: settle dispatched MCP tool calls with multimodal content + trailing notes.
- * 2. `warm-incremental` / `resume-incremental`: prefix & toolset unchanged (or aborted tail repairable in-place) -> send only tail additions.
- * 3. `cold-full-replay`: prefix mutated/compacted or no resumable anchor -> open fresh session and hydrate native SQLite trajectory.
- */
 export function planSessionSync(opts: {
   messages: readonly RequestMessage[];
   explicitSystem?: string;
@@ -367,11 +347,6 @@ export function planSessionSync(opts: {
 }, digest = createHistoryDigest(opts.messages, opts.explicitSystem)): SessionSyncDecision {
   const { messages, pendingToolCallIds } = opts;
 
-  // Compaction (`purpose: 'compaction'`): reuse the existing warm (or resumable) ACP session with
-  // its full toolset intact so the entire conversation prefix hits Google's KV cache and only the
-  // trailing compaction directive is sent incrementally (avoiding cold-replay single-message limits).
-  // Even when triggered mid-turn with suspended `pendingToolCallIds`, cancelling the in-flight prompt
-  // on the same warm ACP session preserves the exact Conversation ID and full prefix KV cache.
   if (
     opts.purpose === 'compaction' &&
     messages.length >= 2 &&
@@ -498,12 +473,10 @@ export function planSessionSync(opts: {
     }
   }
 
-  // 1. Mid-turn suspended MCP tool calls: match dispatched ToolResultMessages by toolCallId
   if (pendingToolCallIds.size > 0 && opts.activeAcpSessionId) {
     const resultByCallId = new Map<string, ToolResultMessage>();
     const trailingNotes: string[] = [];
 
-    // Scan from the last assistant message carrying any of the dispatched pending toolCallIds
     let toolTurnStartIdx = -1;
     for (let i = messages.length - 1; i >= 0; i--) {
       const msg = messages[i]!;
@@ -563,11 +536,9 @@ export function planSessionSync(opts: {
         return { kind: 'resolve-pending-tools', resolutions };
       }
     }
-    // If DSH aborted/rewound past the pending tool calls, fall through to cold replay
     return { kind: 'cold-full-replay', reason: 'pending-tool-mismatch-or-rewind' };
   }
 
-  // Locate the latest assistant message synced with an ACP session
   let anchorIdx = -1;
   let anchorReplay: AgyReplayMetadata | undefined;
 
@@ -640,14 +611,6 @@ export function planSessionSync(opts: {
     };
   }
 
-  // Forks carry a parent's dshSessionId and must not mutate the parent's ACP session.
-  // Legacy envelopes recorded before dshSessionId existed (undefined) remain resumable.
-  // When active tool declarations change mid-session, `resume-incremental` closes the old
-  // per-session worker and reloads the same `acpSessionId` with the updated MCP catalog.
-  // If a prior tool turn was aborted and a new user turn follows, we still resume the exact same
-  // `acpSessionId` after repairing the aborted SQLite tail in-place (preserving KV cache!).
-  // Only a crashed mid-tool turn awaiting its own live tool resolution (no new user turn yet)
-  // requires rebuilding the trajectory.
   const sameOrLegacyDshSession =
     !anchorReplay?.dshSessionId || anchorReplay.dshSessionId === opts.dshSessionId;
   const resumableAcpSessionId = isWarmSession

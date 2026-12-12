@@ -67,11 +67,6 @@ function mergeResults(queries: string[], results: WebSearchResult[]): WebSearchR
   };
 }
 
-/**
- * Register the `agy_web_search` deep-search tool. It always uses
- * `AgySearchProvider` → `AgyAcpAdapter.runText` → `AgyWorkerPool`, so every
- * query is subject to the global `poolSize` semaphore.
- */
 export function registerAgySearchTool(
   ctx: Context,
   provider: AgySearchProvider,
@@ -165,7 +160,7 @@ export function registerAgySearchTool(
   }
 
   return () => {
-    try { disposeTool?.(); } catch { /* already disposed */ }
-    try { disposeSection?.(); } catch { /* already disposed */ }
+    try { disposeTool?.(); } catch {}
+    try { disposeSection?.(); } catch {}
   };
 }

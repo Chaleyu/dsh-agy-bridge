@@ -41,7 +41,6 @@ import type {
   ResolvedBridgeConfig,
 } from './types.js';
 
-/** Session-local stream, bridge and replay state. */
 export class SessionRuntime {
   readonly id: string;
   readonly #getConfig: () => ResolvedBridgeConfig;
@@ -61,6 +60,7 @@ export class SessionRuntime {
   #lastHistoryPrefixDigest?: string;
   #cachedPromptBaseline = 0;
   #inFlightPrompt?: Promise<AcpPromptResponse>;
+  #failedHandoff?: { ids: Set<string>; error: Error };
   #queue?: AsyncEventQueue<TurnQueueEvent>;
   #inFlightTurnUsage?: InFlightTurnUsageState;
 
@@ -98,7 +98,7 @@ export class SessionRuntime {
   }
 
   get hasPendingToolTurn(): boolean {
-    return Boolean(this.#inFlightPrompt && (this.#endpoint?.pendingCount ?? 0) > 0);
+    return Boolean(this.#failedHandoff || this.#inFlightPrompt && (this.#endpoint?.pendingCount ?? 0) > 0);
   }
 
   get lastUsedAt(): number {
@@ -140,8 +140,6 @@ export class SessionRuntime {
     this.#clearIdleTimer();
     this.#busy = true;
     const now = Date.now();
-    // Cloud Code implicit prompt caches on warm ACP sessions routinely survive 15–55 minutes.
-    // Clearing at 4.5 minutes caused irreversible `uncachedInputTokens` spikes on step 1 of resumed loops.
     if (now - this.#lastUsedAt > IMPLICIT_CACHE_TTL_MS) {
       this.#cachedPromptBaseline = 0;
     }
@@ -154,6 +152,16 @@ export class SessionRuntime {
     const systemPrompt = extractSystemPrompt(options.messages, options.system);
 
     try {
+      const failed = this.#failedHandoff;
+      if (failed) {
+        this.#failedHandoff = undefined;
+        this.#endpoint?.dispose();
+        this.#endpoint = undefined;
+        await this.#abortInFlightTurn(true);
+        if (options.messages.some(message => message.role === 'tool' && failed.ids.has(message.toolCallId))) {
+          throw failed.error;
+        }
+      }
       let client = await this.#ensureClient(cfg);
 
       const pendingIds = this.#endpoint?.getDispatchedCallIds() ?? new Set<string>();
@@ -199,7 +207,6 @@ export class SessionRuntime {
           this.#activeAcpSessionId = reloadSessionId;
           resumed = true;
         } catch {
-          // Even a timed-out load may have received the URL. Revoke it before trajectory rebuild.
           endpoint?.dispose();
           this.#endpoint = undefined;
           endpoint = await this.#ensureEndpoint(cfg, options);
@@ -239,7 +246,8 @@ export class SessionRuntime {
 
       let delivered = false;
       try {
-        if (syncPlan.kind === 'resolve-pending-tools' && this.#inFlightPrompt) {
+        if (syncPlan.kind === 'resolve-pending-tools') {
+          if (!this.#inFlightPrompt) throw this.#failedHandoff?.error ?? new Error('ACP prompt ended before tool delivery');
           client.setStreamCallbacks(this.#activeAcpSessionId!, callbacks);
           let resolvedChars = 0;
           for (const res of syncPlan.resolutions) {
@@ -391,7 +399,6 @@ export class SessionRuntime {
           this.#trackPrompt(promptPromise);
         }
 
-        // Stream events out as DSH StreamChunks
         let nextBlockIndex = 0;
         let stepOutputChars = 0;
         let stepThoughtChars = 0;
@@ -559,8 +566,6 @@ export class SessionRuntime {
                   0,
                   stepUsage.outputTokens - (stepUsage.reasoningTokens ?? 0),
                 );
-                // Reasoning (`thought`) tokens are not re-injected verbatim as raw prompt text
-                // on subsequent steps; exclude them so fallback steps never drift upward.
                 turnUsage.estimatedPrevTotalTokens = stepPromptTokens + visibleOutTokens;
                 turnUsage.lastStepUsed = stepUsed;
                 turnUsage.emittedInput += stepUsage.inputTokens;
@@ -598,11 +603,6 @@ export class SessionRuntime {
               this.#cachedPromptBaseline = nextCachedPromptBaseline;
             }
 
-            // Upstream Gemini occasionally concludes a heavy multi-step tool loop with reasoning
-            // followed only by "\n" or "" (`stopReason: 'end_turn'`). `agy`'s built-in empty-output
-            // check only catches zero-length strings, letting "\n" slip through and swallowing the
-            // user-visible reply. Automatically nudge the exact same warm ACP session to emit the
-            // actual final answer before closing the turn.
             const canContinueEmptyOutput =
               !hasVisibleText &&
               ev.response.stopReason !== 'max_tokens' &&
@@ -671,8 +671,6 @@ export class SessionRuntime {
 
           if (ev.kind === 'aborted') {
             this.#inFlightTurnUsage = undefined;
-            // Preserve #inFlightPrompt so finally -> #abortInFlightTurn() awaits the cancelled
-            // session/prompt flush before closing the session and releasing SQLite locks.
             queue.close();
             throw ev.reason;
           }
@@ -703,11 +701,6 @@ export class SessionRuntime {
     }
   }
 
-  /**
-   * Run one auxiliary text/vision turn (search, image understanding) on a
-   * fresh ACP session over the same warm transport. The caller (AgyWorkerPool)
-   * owns the global concurrency slot, so this never bypasses the queue.
-   */
   async runAuxTurn(opts: {
     parts: readonly AcpPromptPart[];
     model?: string;
@@ -739,8 +732,6 @@ export class SessionRuntime {
       opts.signal?.addEventListener('abort', onAbort, { once: true });
       client.setStreamCallbacks(created.sessionId, {
         onTextDelta: (delta) => text.push(delta),
-        // Reasoning is intentionally not surfaced: auxiliary turn callers want
-        // the final answer text only, but keeping the callback avoids a warning.
         onThoughtDelta: () => undefined,
       });
       try {
@@ -861,8 +852,6 @@ export class SessionRuntime {
     const inFlight = this.#inFlightPrompt;
     if (inFlight && this.#activeAcpSessionId && this.#client?.alive) {
       settledInTime = false;
-      // Signal session/cancel BEFORE rejecting suspended MCP calls so `agy` exits with
-      // `stopReason: 'cancelled'` instead of triggering an extra LLM retry round-trip.
       this.#client.cancelPrompt(this.#activeAcpSessionId);
       this.#endpoint?.cancelAllPending('Turn superseded');
       let timer: NodeJS.Timeout | undefined;
@@ -889,6 +878,7 @@ export class SessionRuntime {
   }
 
   #clearActiveSessionState(): void {
+    this.#failedHandoff = undefined;
     this.#activeAcpSessionId = undefined;
     this.#lastToolsFingerprint = undefined;
     this.#lastHistoryPrefixDigest = undefined;
@@ -900,6 +890,11 @@ export class SessionRuntime {
     const finish = (event: TurnQueueEvent) => {
       if (this.#inFlightPrompt !== prompt) return;
       this.#inFlightPrompt = undefined;
+      if (event.kind === 'error' && this.#endpoint?.pendingCount) {
+        const ids = this.#endpoint.getDispatchedCallIds();
+        if (ids.size) this.#failedHandoff = { ids, error: event.error };
+        this.#endpoint.cancelAllPending(event.error.message);
+      }
       this.#queue?.push(event);
     };
     prompt.then(

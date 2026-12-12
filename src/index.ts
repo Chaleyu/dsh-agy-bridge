@@ -31,13 +31,11 @@ export function apply(ctx: Context, config: RawPluginConfig = {}): void {
   const settings = () => resolveBridgeConfig(config);
   const initial = settings();
 
-  // The bundle patch's loader entry id is the settings namespace the client
-  // pages bind to; the provider directory links into that same page.
   const settingsNs = 'acp-bridge';
 
   let disposed = false;
 
-  const limiter = new Semaphore(initial.poolSize);
+  const limiter = new Semaphore(initial.poolSize, settings);
   const attachments = captureAttachments(ctx);
 
   const loadImage: ImageBytesLoader = async (
@@ -95,8 +93,6 @@ export function apply(ctx: Context, config: RawPluginConfig = {}): void {
     ctx.logger?.warn?.('dsh-acp-bridge: agents half unavailable: ' + String(error));
   }
 
-  // Deep search: agy_web_search is always available; searchOverride additionally
-  // registers AGY as the global web-search provider and raises tool-web's budget.
   const searchProvider = new AgySearchProvider(() => adapter);
   const disposeSearchTool = registerAgySearchTool(ctx, searchProvider);
   if (disposeSearchTool) disposers.push(disposeSearchTool);
@@ -113,7 +109,7 @@ export function apply(ctx: Context, config: RawPluginConfig = {}): void {
       }
       return;
     }
-    try { disposeSearchProvider?.(); } catch { /* already disposed */ }
+    try { disposeSearchProvider?.(); } catch {}
     disposeSearchProvider = undefined;
   };
 
@@ -132,8 +128,6 @@ export function apply(ctx: Context, config: RawPluginConfig = {}): void {
 
   const syncSearch = async (): Promise<void> => {
     const override = settings().searchOverride;
-    // Order matters: register the provider before pointing config at it; when
-    // disabling, restore config before unregistering the provider.
     if (!override) await selectSearchProvider(false);
     mountSearchProvider(override);
     if (override) await selectSearchProvider(true);
@@ -141,14 +135,13 @@ export function apply(ctx: Context, config: RawPluginConfig = {}): void {
 
   mountSearchProvider(initial.searchOverride);
 
-  // Delegation guide (suppressed for Antigravity main sessions).
   let disposeGuide: (() => void) | undefined;
   const syncGuide = (): void => {
     const enabled = settings().delegationGuide;
     if (enabled && disposeGuide === undefined) {
       disposeGuide = installDelegationGuide(ctx, tracker, initial.providerId);
     } else if (!enabled && disposeGuide !== undefined) {
-      try { disposeGuide(); } catch { /* already disposed */ }
+      try { disposeGuide(); } catch {}
       disposeGuide = undefined;
     }
   };
@@ -167,13 +160,12 @@ export function apply(ctx: Context, config: RawPluginConfig = {}): void {
         isAgySession: (sessionId) => tracker.isAgySession(sessionId),
       });
     } else if (!enabled && disposeSubagent !== undefined) {
-      try { disposeSubagent(); } catch { /* already disposed */ }
+      try { disposeSubagent(); } catch {}
       disposeSubagent = undefined;
     }
   };
   syncSubagent();
 
-  // Text-model image understanding: relay pasted images + read_image_agy tool.
   let disposeReadImage: (() => void) | undefined;
   let disposeImageRelay: (() => void) | undefined;
   const syncImageUnderstanding = (): void => {
@@ -195,14 +187,13 @@ export function apply(ctx: Context, config: RawPluginConfig = {}): void {
       }
       return;
     }
-    try { disposeReadImage?.(); } catch { /* already disposed */ }
-    try { disposeImageRelay?.(); } catch { /* already disposed */ }
+    try { disposeReadImage?.(); } catch {}
+    try { disposeImageRelay?.(); } catch {}
     disposeReadImage = undefined;
     disposeImageRelay = undefined;
   };
   syncImageUnderstanding();
 
-  // Official CLI image generation, counted against the same semaphore.
   let disposeAgyImage: (() => void) | undefined;
   const syncAgyImage = (): void => {
     const enabled = settings().agyImageTool;
@@ -215,15 +206,12 @@ export function apply(ctx: Context, config: RawPluginConfig = {}): void {
         log: (message) => ctx.logger?.info?.(message),
       });
     } else if (!enabled && disposeAgyImage !== undefined) {
-      try { disposeAgyImage(); } catch { /* already disposed */ }
+      try { disposeAgyImage(); } catch {}
       disposeAgyImage = undefined;
     }
   };
   syncAgyImage();
 
-  // -------------------------------------------------------------------------
-  // Live settings: the schema fields are volatile, so every sync reads new values.
-  // -------------------------------------------------------------------------
   const onSettingsUpdated = (ns: string): void => {
     if (ns !== settingsNs) return;
     void syncSearch();
@@ -240,8 +228,6 @@ export function apply(ctx: Context, config: RawPluginConfig = {}): void {
     onSettingsUpdated,
   );
 
-  // Defer the config takeover until after the initial loader pass: configEditor
-  // edits trigger a hot reload and would otherwise deadlock the apply phase.
   const bootTimer = setTimeout(() => {
     if (disposed) return;
     void (async () => {
@@ -255,16 +241,16 @@ export function apply(ctx: Context, config: RawPluginConfig = {}): void {
   ctx.effect(() => () => {
     disposed = true;
     clearTimeout(bootTimer);
-    try { offSettings(); } catch { /* context already unwound */ }
+    try { offSettings(); } catch {}
     for (const dispose of disposers) {
-      try { dispose(); } catch { /* already disposed */ }
+      try { dispose(); } catch {}
     }
-    try { disposeSearchProvider?.(); } catch { /* already disposed */ }
-    try { disposeGuide?.(); } catch { /* already disposed */ }
-    try { disposeSubagent?.(); } catch { /* already disposed */ }
-    try { disposeReadImage?.(); } catch { /* already disposed */ }
-    try { disposeImageRelay?.(); } catch { /* already disposed */ }
-    try { disposeAgyImage?.(); } catch { /* already disposed */ }
+    try { disposeSearchProvider?.(); } catch {}
+    try { disposeGuide?.(); } catch {}
+    try { disposeSubagent?.(); } catch {}
+    try { disposeReadImage?.(); } catch {}
+    try { disposeImageRelay?.(); } catch {}
+    try { disposeAgyImage?.(); } catch {}
     tracker.dispose();
   });
 }

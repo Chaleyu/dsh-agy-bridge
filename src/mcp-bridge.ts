@@ -12,7 +12,6 @@ import type {
 export const MCP_SERVER_NAME = 'dsh';
 const TOKEN_HEADER = 'x-dsh-mcp-token';
 
-/** Truncate UTF-8 text to at most `maxBytes` without splitting multi-byte code points. */
 export function truncateToolOutputUtf8(text: string, maxBytes: number): string {
   if (maxBytes <= 0) return text;
   const buf = Buffer.from(text, 'utf8');
@@ -28,7 +27,6 @@ export function truncateToolOutputUtf8(text: string, maxBytes: number): string {
   return buf.subarray(0, end).toString('utf8') + footer;
 }
 
-/** Encode arbitrary DSH tool names into safe MCP tool identifiers (`[a-zA-Z0-9_-]`). */
 export function encodeMcpToolName(name: string, usedNames: Set<string>): string {
   const clean = /^[a-zA-Z0-9_-]{1,64}$/.test(name)
     ? name
@@ -49,7 +47,6 @@ export function encodeMcpToolName(name: string, usedNames: Set<string>): string 
   return candidate;
 }
 
-/** Compute a deterministic fingerprint over active tool schemas so we detect schema changes. */
 export function computeToolsFingerprint(tools: readonly ToolSchema[] | undefined): string {
   const active = tools?.filter((t) => !t.deferLoading);
   if (!active || active.length === 0) return 'none';
@@ -65,7 +62,6 @@ export function computeToolsFingerprint(tools: readonly ToolSchema[] | undefined
   return hash.digest('hex').slice(0, 24);
 }
 
-/** Strip `agy`-injected `toolSummary` unless the DSH tool explicitly declared it. */
 export function sanitizeMcpToolArguments(
   rawArgs: unknown,
   schema: ToolSchema | undefined,
@@ -95,7 +91,6 @@ interface JsonRpcRequest {
   params?: Record<string, unknown>;
 }
 
-/** Per-ACP-session tool registration handle on the shared loopback MCP server. */
 export class McpSessionEndpoint {
   readonly token: string;
   readonly path = `/mcp/${crypto.randomUUID()}`;
@@ -128,7 +123,6 @@ export class McpSessionEndpoint {
     this.#onDispose = opts.onDispose;
   }
 
-  /** ACP `session/new` / `session/load` MCP server descriptor (loopback HTTP). */
   toAcpMcpServerConfig(): {
     type: 'http';
     name: string;
@@ -158,7 +152,6 @@ export class McpSessionEndpoint {
     return this.#tools.length > 0;
   }
 
-  /** Encoded names as advertised by this endpoint in MCP tools/list. */
   get bridgeToolNames(): string[] {
     return [...this.#mcpToDsh.keys()];
   }
@@ -171,7 +164,6 @@ export class McpSessionEndpoint {
     return [...this.#pendingById.values()];
   }
 
-  /** IDs of pending tool calls that have already been flushed to DSH (excludes staged stragglers). */
   getDispatchedCallIds(): Set<string> {
     return new Set(this.#dispatchedIds);
   }
@@ -180,11 +172,9 @@ export class McpSessionEndpoint {
     return this.#pendingById.get(toolCallId);
   }
 
-  /** Check whether an ACP `session/request_permission` tool request belongs to our DSH bridge. */
   isAllowedPermissionRequest(toolName?: string, rawInput?: Record<string, unknown>): boolean {
     const prefix = `mcp_${MCP_SERVER_NAME}_`;
     if (toolName?.startsWith(prefix)) return this.#mcpToDsh.has(toolName.slice(prefix.length));
-    // Only the ACP MCP dispatcher takes server/tool routing fields as input.
     if (toolName !== 'call_mcp_tool') return false;
     const serverName =
       (rawInput?.ServerName as string | undefined) ??
@@ -200,7 +190,6 @@ export class McpSessionEndpoint {
     return false;
   }
 
-  /** Wait for the next coalesced batch of MCP tool calls during an active prompt turn. */
   onNextBatch(listener: (batch: PendingMcpToolCall[]) => void): () => void {
     this.#batchListeners.push(listener);
     if (this.#stagingBatch.length > 0 && !this.#batchTimer) {
@@ -212,7 +201,6 @@ export class McpSessionEndpoint {
     };
   }
 
-  /** Resolve one suspended MCP tool call with DSH's `ToolResultMessage` content (text and/or images). */
   resolveToolCall(toolCallId: string, result: McpToolCallResolution): boolean {
     const pending = this.#pendingById.get(toolCallId);
     if (!pending) return false;
@@ -234,7 +222,6 @@ export class McpSessionEndpoint {
     return true;
   }
 
-  /** Cancel all suspended MCP tool calls (e.g. on user abort or session teardown). */
   cancelAllPending(reason = 'Cancelled'): void {
     if (this.#batchTimer) {
       clearTimeout(this.#batchTimer);
@@ -254,7 +241,6 @@ export class McpSessionEndpoint {
     this.#onDispose();
   }
 
-  /** Handle one JSON-RPC message sent by `agy` over Streamable HTTP. */
   handleRpc(msg: JsonRpcRequest, res: http.ServerResponse): void {
     if (msg.id === undefined || msg.id === null) {
       res.writeHead(202).end();
@@ -387,9 +373,6 @@ export class McpSessionEndpoint {
   }
 }
 
-/**
- * Shared loopback Streamable-HTTP MCP bridge bound exclusively to `127.0.0.1:0`.
- */
 export class LoopbackMcpBridge {
   #server?: http.Server;
   #url?: string;
@@ -496,7 +479,6 @@ export class LoopbackMcpBridge {
         const body = Buffer.concat(chunks).toString('utf8');
         const parsed = JSON.parse(body) as JsonRpcRequest | JsonRpcRequest[];
         if (Array.isArray(parsed)) {
-          // Handle JSON-RPC batch (rare, usually notifications + single request)
           const firstWithId = parsed.find((item) => item.id !== undefined && item.id !== null);
           if (!firstWithId) {
             res.writeHead(202).end();

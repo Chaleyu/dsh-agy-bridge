@@ -14,11 +14,6 @@ import {
 import type { AgentDriver } from '../driver.js';
 import manifest from '../../package.json' with { type: 'json' };
 
-/**
- * The official Antigravity CLI (`agy`) driver. Every method delegates to the
- * existing binary/ACP/catalog modules so the driver seam changes no behavior;
- * those modules stay the single implementation of the agy specifics.
- */
 export const agyDriver: AgentDriver = {
   id: 'agy',
   history: agyHistory,

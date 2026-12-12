@@ -19,12 +19,6 @@ import {
   truncateUtf8Middle,
 } from './session-sync.js';
 
-/**
- * Official Gemini validator-bypass sentinel for replaying completed historical
- * tool calls / model turns that originated from non-Gemini providers (Claude,
- * DeepSeek, OpenAI) or compacted/aborted turns lacking a Google-issued binary
- * `thoughtSignature`.
- */
 export const GEMINI_DUMMY_THOUGHT_SIGNATURE = 'skip_thought_signature_validator';
 
 export const AGY_STEP_TYPE_USER_INPUT = 14;
@@ -112,10 +106,6 @@ function visibleAssistantBlocksText(blocks: readonly ContentBlock[]): string {
   return blocksToPlainText(nonReasoningAndNonTool).trim();
 }
 
-/**
- * Resolve the SQLite database path where `agy` stores a session trajectory
- * (`~/.gemini/antigravity-cli/conversations/<sessionId>.db`, or `$AGY_STATE_DIR` in tests).
- */
 export function resolveAgyConversationDbPath(
   sessionId: string,
   env: NodeJS.ProcessEnv = process.env,
@@ -126,22 +116,10 @@ export function resolveAgyConversationDbPath(
   return path.join(stateDir, 'conversations', `${sessionId}.db`);
 }
 
-/**
- * Convert historical DSH messages (from any provider — Claude, DeepSeek, OpenAI, or compacted/forked
- * DSH history) into Gemini-valid `agy` trajectory steps:
- * - Strips foreign `reasoning` blocks and attaches `GEMINI_DUMMY_THOUGHT_SIGNATURE` to completed
- *   assistant/tool steps so Cloud Code's validator accepts cross-model history.
- * - Skips orphaned/aborted `tool-call` blocks that have no matching `ToolResultMessage`.
- * - Splits mixed `text + tool-call` assistant messages into separate text and tool-batch steps
- *   so unsigned text and signed `functionCall` parts never mix.
- * - Coalesces consecutive `developer` + ambient + `user` messages into single `USER_INPUT` turns
- *   and guarantees the trajectory starts with a `USER_INPUT` step carrying `<workspace_guidelines>`.
- */
 export function convertDshMessagesToAgySteps(opts: HistoryInput): ConvertedAgyStep[] {
   const { historyMessages } = opts;
   if (historyMessages.length === 0) return [];
 
-  // Build deterministic DSH -> MCP tool name mapping matching McpSessionEndpoint
   const usedMcpNames = new Set<string>();
   const dshToMcp = new Map<string, string>();
   for (const tool of opts.tools ?? []) {
@@ -156,7 +134,6 @@ export function convertDshMessagesToAgySteps(opts: HistoryInput): ConvertedAgySt
     return encoded;
   };
 
-  // Pre-scan all tool results in history so we pair 1-to-1 and drop orphaned tool calls
   const toolResultByCallId = new Map<string, ToolResultMessage>();
   for (const msg of historyMessages) {
     if (msg.role === 'tool') {
@@ -167,7 +144,6 @@ export function convertDshMessagesToAgySteps(opts: HistoryInput): ConvertedAgySt
     }
   }
 
-  // Extract initial system prompt prior to the first non-system message
   let firstNonSystemIdx = 0;
   let initialInHistorySystem: string | undefined;
   while (
@@ -232,7 +208,6 @@ export function convertDshMessagesToAgySteps(opts: HistoryInput): ConvertedAgySt
       return;
     }
 
-    // If only guidelines were present without user text, add a minimal prompt anchor
     if (
       sections.length === 1 &&
       sections[0] === initialGuidelines &&
@@ -241,8 +216,6 @@ export function convertDshMessagesToAgySteps(opts: HistoryInput): ConvertedAgySt
       sections.push('Continue.');
     }
 
-    // Maintain valid Gemini turn alternation when a prior turn ended right after a tool batch
-    // (e.g. an aborted mid-tool turn or an empty-text turn whose assistant message was skipped).
     if (steps.length > 0 && steps[steps.length - 1]!.kind === 'planner-tool-batch') {
       steps.push({
         kind: 'planner-text',
@@ -252,8 +225,6 @@ export function convertDshMessagesToAgySteps(opts: HistoryInput): ConvertedAgySt
 
     let joined = sections.join('\n\n');
     if (Buffer.byteLength(joined, 'utf8') > MAX_USER_INPUT_STEP_BYTES) {
-      // Preserve guidelines prefix and primary user input when a single historical USER_INPUT
-      // step would otherwise exceed agy's 192KB single-step ceiling.
       joined = truncateUtf8Middle(joined, MAX_USER_INPUT_STEP_BYTES);
     }
 
@@ -292,11 +263,8 @@ export function convertDshMessagesToAgySteps(opts: HistoryInput): ConvertedAgySt
     if (msg.role === 'tool') {
       const tr = msg as ToolResultMessage;
       if (pairedToolCallIds.has(tr.toolCallId)) {
-        // Already emitted in exact batch order right after its owning planner-tool-batch step
         continue;
       }
-      // Stray tool result without a preceding assistant tool-call (e.g. partial history slice):
-      // fold as context note rather than emitting an unmatched Gemini functionResponse.
       const strayText = blocksToPlainText(tr.content).trim();
       if (strayText) {
         pendingDevBlocks.push(
@@ -314,7 +282,6 @@ export function convertDshMessagesToAgySteps(opts: HistoryInput): ConvertedAgySt
         if (block.type !== 'tool-call') continue;
         const resultMsg = toolResultByCallId.get(block.id);
         if (!resultMsg) {
-          // Orphaned/aborted tool call with no matching tool_result: skip cleanly
           continue;
         }
         pairedToolCallIds.add(block.id);
@@ -343,10 +310,8 @@ export function convertDshMessagesToAgySteps(opts: HistoryInput): ConvertedAgySt
         continue;
       }
 
-      // Ensure trajectory always begins with a USER_INPUT step and flush any queued user context
       flushUserStep(steps.length === 0);
 
-      // Split mixed text + tool-call turns so unsigned text and signed functionCalls never mix
       if (visibleText) {
         steps.push({ kind: 'planner-text', text: visibleText });
       }
@@ -356,12 +321,8 @@ export function convertDshMessagesToAgySteps(opts: HistoryInput): ConvertedAgySt
     }
   }
 
-  // Flush any trailing buffered user/developer notes in historyMessages
   flushUserStep(false);
 
-  // If history ends directly on a tool batch (e.g. Turn 18 aborted after tool_result before
-  // producing a final reply), close the model turn so the upcoming tail USER_INPUT never follows
-  // a raw functionResponse turn without an intervening model turn.
   if (steps.length > 0 && steps[steps.length - 1]!.kind === 'planner-tool-batch') {
     steps.push({
       kind: 'planner-text',
@@ -372,7 +333,6 @@ export function convertDshMessagesToAgySteps(opts: HistoryInput): ConvertedAgySt
   return steps;
 }
 
-// Minimal Protobuf wire encoders (varint + length-delimited bytes/strings)
 function encodeVarint(value: number | bigint): Buffer {
   let v = typeof value === 'bigint' ? value : BigInt(Math.max(0, Math.trunc(value)));
   const out: number[] = [];
@@ -426,10 +386,6 @@ function readTrajectoryId(db: DatabaseSync) {
   return typeof id === 'string' && id ? id : crypto.randomUUID();
 }
 
-/**
- * Hydrate an `agy`-created SQLite session database (`<stateDir>/conversations/<sessionId>.db`)
- * with native multi-step trajectory records converted from DSH's `RequestMessage[]` history.
- */
 export function hydrateAgyConversationDb(opts: {
   dbPath: string;
   sessionId: string;
@@ -527,7 +483,6 @@ export function hydrateAgyConversationDb(opts: {
               pbBytes(1, call.callId),
               pbBytes(2, call.qualifiedAcpName),
               pbBytes(3, call.argumentsJson),
-              // Gemini attaches thoughtSignature to the first parallel functionCall in a turn
               ...(callPos === 0 ? [pbBytes(7, sigMsg)] : []),
             ]),
           );
@@ -610,9 +565,7 @@ export function hydrateAgyConversationDb(opts: {
     } catch (err) {
       try {
         db.exec('ROLLBACK');
-      } catch {
-        // Ignore rollback failure
-      }
+      } catch {}
       throw err;
     }
   } finally {
@@ -672,10 +625,6 @@ function scanProtobufFields(
   }
 }
 
-/**
- * Inspect a `PLANNER_RESPONSE` step payload (protobuf) and return `true` if its
- * `planner_response` body (top-level field 20) carries one or more `tool_calls` (field 7).
- */
 export function plannerPayloadHasToolCalls(payload: Uint8Array | null | undefined): boolean {
   if (!payload || payload.byteLength === 0) return false;
   let found = false;
@@ -700,18 +649,6 @@ export interface RepairAgyDbResult {
   remainingSteps: number;
 }
 
-/**
- * Repair an existing `agy` SQLite conversation database **in-place** after an aborted/interrupted
- * turn so `session/load` can resume the exact same ACP session while preserving all earlier
- * completed steps, real `thoughtSignature`s, and Gemini KV prefix cache:
- * 1. Removes trailing incomplete/canceled steps (`status !== DONE`), orphaned tool-call
- *    `PLANNER_RESPONSE` steps lacking completed `MCP_TOOL` results, and dangling `USER_INPUT`
- *    steps that never received a model response.
- * 2. If the clean prefix ends on a completed `MCP_TOOL` step (i.e. tools finished before abort),
- *    appends a single closing text `PLANNER_RESPONSE` so the next `USER_INPUT` preserves strict
- *    Gemini turn alternation.
- * 3. No-ops without writing if the DB tail is already healthy.
- */
 export function repairAgyConversationDbTail(opts: {
   dbPath: string;
   sessionId: string;
@@ -795,9 +732,7 @@ export function repairAgyConversationDbTail(opts: {
     } catch (err) {
       try {
         db.exec('ROLLBACK');
-      } catch {
-        // Ignore rollback failure
-      }
+      } catch {}
       throw err;
     }
   } finally {

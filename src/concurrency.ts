@@ -1,25 +1,21 @@
-/**
- * One global counting semaphore shared by every local `agy` call.
- *
- * The limit is `poolSize` (default 2). The main ACP conversation, deep search,
- * subagents, image understanding and CLI image generation all acquire a slot,
- * so a single machine never runs more than `poolSize` Antigravity calls at once.
- * The limit is re-read on every acquire, so settings changes apply live.
- */
 export interface SemaphoreStats {
   limit: number;
   inUse: number;
   queued: number;
 }
 
+export const DEFAULT_QUEUE_LIMIT = 128;
+export const DEFAULT_QUEUE_TIMEOUT_MS = 120_000;
+
+type QueueOptions = { queueLimit?: number; queueTimeoutMs?: number };
+
 interface Waiter {
+  cleanup(): void;
   resolve: (release: () => void) => void;
   reject: (error: unknown) => void;
   signal?: AbortSignal;
-  onAbort?: () => void;
 }
 
-/** Stop one caller waiting without cancelling shared work for other sessions. */
 export async function waitWithSignal<T>(pending: Promise<T>, signal?: AbortSignal): Promise<T> {
   if (!signal) return pending;
   signal.throwIfAborted();
@@ -43,7 +39,10 @@ export class Semaphore {
   #inUse = 0;
   readonly #queue: Waiter[] = [];
 
-  constructor(limit: number) {
+  readonly #options: () => QueueOptions;
+
+  constructor(limit: number, options: () => QueueOptions = () => ({})) {
+    this.#options = options;
     this.#limit = Semaphore.normalize(limit);
   }
 
@@ -60,7 +59,6 @@ export class Semaphore {
     return { limit: this.#limit, inUse: this.#inUse, queued: this.#queue.length };
   }
 
-  /** Change the limit; queued callers are admitted immediately when capacity grows. */
   setLimit(limit: number): void {
     const next = Semaphore.normalize(limit);
     if (next === this.#limit) return;
@@ -68,26 +66,32 @@ export class Semaphore {
     this.#drain();
   }
 
-  /**
-   * Wait for one slot. The returned release function is idempotent.
-   * Rejects with the signal's reason when aborted while queued.
-   */
   async acquire(signal?: AbortSignal): Promise<() => void> {
     if (signal?.aborted) throw abortReason(signal);
     if (this.#inUse < this.#limit) {
       this.#inUse += 1;
       return this.#makeRelease();
     }
+    const { queueLimit = DEFAULT_QUEUE_LIMIT, queueTimeoutMs = DEFAULT_QUEUE_TIMEOUT_MS } = this.#options();
+    if (this.#queue.length >= queueLimit) throw new Error('ACP queue full / ACP 队列已满');
     return new Promise<() => void>((resolve, reject) => {
-      const waiter: Waiter = { resolve, reject, ...(signal ? { signal } : {}) };
-      if (signal) {
-        waiter.onAbort = () => {
-          const index = this.#queue.indexOf(waiter);
-          if (index >= 0) this.#queue.splice(index, 1);
-          reject(abortReason(signal));
-        };
-        signal.addEventListener('abort', waiter.onAbort, { once: true });
-      }
+      const cancel = (reason: Error) => {
+        const index = this.#queue.indexOf(waiter);
+        if (index < 0) return;
+        this.#queue.splice(index, 1);
+        waiter.cleanup();
+        reject(reason);
+      };
+      const onAbort = () => cancel(abortReason(signal!));
+      const timer = setTimeout(() => cancel(new Error(`ACP queue timed out / ACP 排队超时 (${queueTimeoutMs} ms)`)), queueTimeoutMs);
+      const waiter: Waiter = {
+        resolve, reject, signal,
+        cleanup() {
+          clearTimeout(timer);
+          signal?.removeEventListener('abort', onAbort);
+        },
+      };
+      signal?.addEventListener('abort', onAbort, { once: true });
       this.#queue.push(waiter);
     });
   }
@@ -114,9 +118,7 @@ export class Semaphore {
   #drain(): void {
     while (this.#inUse < this.#limit && this.#queue.length > 0) {
       const waiter = this.#queue.shift()!;
-      if (waiter.onAbort && waiter.signal) {
-        waiter.signal.removeEventListener('abort', waiter.onAbort);
-      }
+      waiter.cleanup();
       if (waiter.signal?.aborted) {
         waiter.reject(abortReason(waiter.signal));
         continue;

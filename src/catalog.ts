@@ -27,14 +27,9 @@ const EFFORT_LABELS: Record<AgyEffortSlug, { name: string; description: string }
 
 const EFFORT_PATTERN = EFFORT_ORDER.join('|');
 const EFFORT_SUFFIX_RE = new RegExp(`^(.+)-(${EFFORT_ORDER.filter(id => id !== 'persistent').join('|')})$`, 'i');
-/** codex-acp advertises tiers with a bracketed suffix, e.g. `gpt-6.2-sol[xhigh]`. */
 const BRACKET_EFFORT_RE = new RegExp(`^(.+?)\\[(${EFFORT_PATTERN})\\]$`, 'i');
 const PAREN_EFFORT_NAME_RE = new RegExp(`\\s*\\((${EFFORT_PATTERN})\\)\\s*$`, 'i');
 
-/**
- * Default effective context window cap advertised to DSH so DSH's own visible compaction
- * (`0.8 × 500k = 400k`) runs cleanly before `agy` hits its silent ~500k internal `CHECKPOINT`.
- */
 export const AGY_PRE_CHECKPOINT_CONTEXT_CAP = 500_000;
 
 export function clampEffectiveContextWindow(
@@ -68,10 +63,6 @@ function chooseDefaultEffort(
   return efforts.keys().next().value!;
 }
 
-/**
- * Group raw ACP `availableModels` into clean DSH model families with `reasoningEfforts`
- * while preserving standalone models (`gemini-pro-orchestrator`, single-effort models, etc.).
- */
 export function buildCatalogEntries(
   rawModels: readonly AcpAvailableModel[],
   observedContextWindows?: ReadonlyMap<string, number>,
@@ -161,10 +152,8 @@ function tierBadge(tier?: AcpSubscriptionTier): LlmModelBadge | undefined {
 
 export interface AgyModelCatalogOptions {
   cacheDir?: string;
-  /** Cache file name inside `cacheDir`; one catalog per ACP backend keeps model lists apart. */
   cacheFile?: string;
   getMaxContextWindow?: () => number;
-  /** Injectable model-list projection (the agent driver's `listModels`). */
   listModels?: (
     rawModels: readonly AcpAvailableModel[],
     observedContextWindows?: ReadonlyMap<string, number>,
@@ -172,9 +161,6 @@ export interface AgyModelCatalogOptions {
   ) => readonly CatalogModelEntry[];
 }
 
-/**
- * In-memory and disk-backed catalog of models discovered from official `agy acp`.
- */
 export class AgyModelCatalog {
   #snapshot?: CatalogSnapshot;
   #live = false;
@@ -212,12 +198,6 @@ export class AgyModelCatalog {
     return this.#snapshot?.tier;
   }
 
-  /**
-   * First advertised model family. Used by auxiliary calls (search, image
-   * understanding) when the user did not configure `defaultModel`. Never
-   * hardcodes a model id: if `agy acp` advertises nothing, the caller reports
-   * a clear "run agy login" error instead.
-   */
   defaultModelId(): string | undefined {
     return this.#snapshot?.entries[0]?.id;
   }
@@ -274,10 +254,6 @@ export class AgyModelCatalog {
     }));
   }
 
-  /**
-   * Map a DSH `(model, reasoningEffort)` pair to the exact ACP `modelId` accepted by `agy`.
-   * Accepts both grouped family IDs (`gemini-4-carbon` + `high`) and raw IDs (`gemini-4-carbon-high`).
-   */
   resolveRawModelId(model: string, reasoningEffort?: string): string {
     const entries = this.#snapshot?.entries ?? [];
     const family = entries.find((e) => e.id === model);
@@ -297,11 +273,9 @@ export class AgyModelCatalog {
       return family.standaloneRawModelId ?? family.id;
     }
 
-    // Check if caller passed a raw ID directly or if a single-variant model matches base prefix
     const rawMatch = this.#snapshot?.rawModels.find((m) => m.modelId === model);
     if (rawMatch) return rawMatch.modelId;
 
-    // Fallback synthesis when catalog hasn't been populated yet or unlisted model requested
     if (reasoningEffort && !EFFORT_SUFFIX_RE.test(model)) {
       const candidate = `${model}-${reasoningEffort.toLowerCase()}`;
       if (!this.#snapshot || this.#snapshot.rawModels.some((m) => m.modelId === candidate)) {
@@ -351,7 +325,6 @@ export class AgyModelCatalog {
       };
     }
 
-    // Raw model ID passed directly (e.g. `gemini-4-carbon-medium` in subagent config)
     const raw = this.#snapshot?.rawModels.find((m) => m.modelId === model);
     const rawWindow = this.#contextWindows.get(model) ?? defaultContextWindowForModel(model, 0);
     const contextWindow = clampEffectiveContextWindow(rawWindow, maxWin);
@@ -388,9 +361,7 @@ export class AgyModelCatalog {
           this.#getMaxContextWindow(),
         )],
       };
-    } catch {
-      // Ignore corrupt cache files
-    }
+    } catch {}
   }
 
   #saveToDisk(snapshot: CatalogSnapshot): void {
@@ -414,8 +385,6 @@ export class AgyModelCatalog {
         'utf8',
       );
       fs.renameSync(tmpPath, this.#cacheFilePath);
-    } catch {
-      // Cache persistence is advisory; ignore write errors
-    }
+    } catch {}
   }
 }

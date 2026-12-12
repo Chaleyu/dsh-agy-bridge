@@ -21,11 +21,9 @@ interface AgyPoolOptions extends CatalogEvents {
   mcpBridge: LoopbackMcpBridge;
   catalog: AgyModelCatalog;
   loadImage?: ImageBytesLoader;
-  /** One process-wide semaphore shared with search, subagents and images. */
   limiter: Semaphore;
 }
 
-/** Multiplex independent DSH conversations over one long-lived ACP connection. */
 export class AgyWorkerPool {
   readonly #sessions = new Map<string | symbol, { runtime: SessionRuntime; gate: Semaphore }>();
   #transport: SharedTransport;
@@ -73,7 +71,6 @@ export class AgyWorkerPool {
     return AbortSignal.any(signal ? [signal, lifetime] : [lifetime]);
   }
 
-  /** Acquire the shared slot using the *current* `poolSize` (live settings). */
   async #acquire(signal?: AbortSignal): Promise<() => void> {
     this.#opts.limiter.setLimit(this.#opts.getConfig().poolSize);
     return this.#opts.limiter.acquire(signal);
@@ -91,7 +88,6 @@ export class AgyWorkerPool {
     let key: string | symbol = usesConversationSession
       ? String(options.sessionId)
       : Symbol('request');
-    // Unkeyed tool continuations can rejoin only another unkeyed request.
     if (typeof key === 'symbol' && options.purpose === undefined) {
       for (let i = options.messages.length - 1; i >= 0; i--) {
         const replay = extractReplayMetadata(options.messages[i]!);
@@ -104,7 +100,7 @@ export class AgyWorkerPool {
     }
     let slot = this.#sessions.get(key);
     if (!slot) {
-      const gate = new Semaphore(1);
+      const gate = new Semaphore(1, this.#opts.getConfig);
       const runtime = new SessionRuntime({
         ...this.#opts, transport: this.#transport, id: String(key),
         onModels: this.#discovery.publish,
@@ -126,9 +122,6 @@ export class AgyWorkerPool {
       signal.throwIfAborted();
       lifetime.addEventListener('abort', releaseSlot, { once: true });
       iterator = runtime.streamTurn({ ...options, signal });
-      // Iterate explicitly so the slot is released BEFORE a tool-call finish is
-      // handed to DSH. Tools then run while the ACP prompt is parked, and can
-      // acquire a slot themselves even when poolSize is 1 (no self-deadlock).
       while (true) {
         const step = await iterator.next();
         if (step.done) break;
@@ -154,12 +147,10 @@ export class AgyWorkerPool {
     }
   }
 
-  /** Run one plain-text auxiliary turn through the same queue and ACP transport. */
   async runText(opts: AgyAuxTextOptions): Promise<string> {
     return this.#runAux([{ type: 'text', text: opts.prompt }], opts);
   }
 
-  /** Run one vision auxiliary turn: the image travels as an ACP image part. */
   async runVision(opts: AgyVisionOptions): Promise<string> {
     const parts: AcpPromptPart[] = [
       { type: 'text', text: opts.prompt },

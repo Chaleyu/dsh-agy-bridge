@@ -206,7 +206,7 @@ export async function copyArtifact(source: string, outPath: string): Promise<str
   try {
     const info = await stat(absoluteTarget);
     if (info.isDirectory()) target = join(absoluteTarget, basename(source));
-  } catch { /* treat as a file target */ }
+  } catch {}
   if (resolvePath(target) === absoluteSource) return absoluteSource;
   await mkdir(dirname(target), { recursive: true });
   await copyFile(source, target);
@@ -237,7 +237,6 @@ function runAgyImageCli(opts: {
   proxy?: string;
   timeoutMs: number;
   signal?: AbortSignal;
-  /** Directories that hold reference images; exposed to the official CLI. */
   addDirs?: readonly string[];
 }): Promise<CliRunResult> {
   return new Promise<CliRunResult>((resolve, reject) => {
@@ -273,7 +272,7 @@ function runAgyImageCli(opts: {
       if (settled) return;
       settled = true;
       if (timer) clearTimeout(timer);
-      try { proc.kill('SIGTERM'); } catch { /* already exited */ }
+      try { proc.kill('SIGTERM'); } catch {}
       reject(error);
     };
 
@@ -343,7 +342,6 @@ function runAgyImageCli(opts: {
     });
     rl.on('close', () => {
       if (!settled) {
-        // Process closing is handled by the 'close' event above; keep the line reader quiet.
       }
     });
   });
@@ -417,7 +415,7 @@ async function candidateArtifacts(result: CliRunResult, since: number): Promise<
         }
         fresh.sort((a, b) => b.mtime - a.mtime);
         for (const file of fresh) push(file.path);
-      } catch { /* unreadable brain dir is non-fatal */ }
+      } catch {}
     }
   }
   return ordered;
@@ -537,7 +535,7 @@ export async function generateAgyImage(
       return { ...base, code: 'HOST_UNAVAILABLE', error: `failed to copy image: ${String(error)}`, durationMs: cli.durationMs };
     }
   } else if (cfg.imageOutputDir) {
-    try { finalPath = await copyArtifact(validated.path, cfg.imageOutputDir); } catch { /* keep artifact path */ }
+    try { finalPath = await copyArtifact(validated.path, cfg.imageOutputDir); } catch {}
   }
 
   return {

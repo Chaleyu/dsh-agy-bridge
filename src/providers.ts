@@ -7,7 +7,6 @@ import type { AgentDriver } from './driver.js';
 import type { ImageBytesLoader } from './session-sync.js';
 import type { ResolvedBridgeConfig } from './types.js';
 
-/** Own one route, its settings directory entry, and the ACP process behind it. */
 export function registerAcpProvider(ctx: Context, opts: {
   driver: AgentDriver;
   getConfig: () => ResolvedBridgeConfig;
@@ -41,8 +40,6 @@ export function registerAcpProvider(ctx: Context, opts: {
     catalog,
     catalogDeadlineMs: 250,
     onCatalogError: (error) => {
-      // Directory.replace emits llm/adapters-updated even for identical entries.
-      // A model-list read must not invalidate the very menu that requested it.
       if (disposed || error === lastError) return;
       lastError = error;
       directory.replace([entry()]);

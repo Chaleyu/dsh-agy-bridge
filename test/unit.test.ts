@@ -42,6 +42,40 @@ test('semaphore rejects a queued waiter on abort', async () => {
   assert.equal(semaphore.stats.inUse, 0);
 });
 
+test('queue pressure, cancellation and expiry never consume a permit', async () => {
+  const policy = { queueLimit: 1, queueTimeoutMs: 20 };
+  const gate = new Semaphore(1, () => policy);
+  const release = await gate.acquire();
+  const pending = gate.acquire();
+  await assert.rejects(gate.acquire(), /queue full/);
+  await assert.rejects(pending, /queue timed out/);
+  assert.deepEqual(gate.stats, { limit: 1, inUse: 1, queued: 0 });
+  policy.queueLimit = 0;
+  await assert.rejects(gate.acquire(), /queue full/);
+  policy.queueLimit = 2;
+  const controller = new AbortController();
+  const aborted = gate.acquire(controller.signal);
+  const next = gate.acquire();
+  controller.abort(new Error('cancel waiting'));
+  await assert.rejects(aborted, /cancel waiting/);
+  gate.setLimit(2);
+  const finish = await next;
+  release();
+  finish();
+  assert.deepEqual(gate.stats, { limit: 2, inUse: 0, queued: 0 });
+});
+
+test('queue bounds and prompt timeout honor explicit zero where supported', () => {
+  const defaults = resolveBridgeConfig();
+  assert.equal(defaults.queueLimit, 128);
+  assert.equal(defaults.queueTimeoutMs, 120000);
+  assert.equal(defaults.requestTimeoutMs, 1800000);
+  const config = resolveBridgeConfig({ queueLimit: 0, queueTimeoutMs: 0, requestTimeoutMs: 0 });
+  assert.equal(config.queueLimit, 0);
+  assert.equal(config.queueTimeoutMs, 1);
+  assert.equal(config.requestTimeoutMs, 0);
+});
+
 test('poolSize resolves to the documented default and stays bounded', () => {
   assert.equal(resolveBridgeConfig({}).poolSize, DEFAULT_POOL_SIZE);
   assert.equal(resolveBridgeConfig({ poolSize: 0 }).poolSize, 1);

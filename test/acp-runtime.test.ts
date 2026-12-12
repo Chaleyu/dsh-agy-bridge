@@ -440,8 +440,11 @@ test('teardown interrupts active work, aborts queued work and suppresses late pu
   assert.equal((await calls()).filter(c => c.method === 'session/prompt').length, 1);
 });
 
-test('a single ACP prompt survives repeated MCP handoffs with one shared slot', { timeout: 5000 }, async (t) => {
+async function handoffFixture(t: TestContext, timeout = 5000) {
   const { opts, calls } = await setup(t);
+  opts.getConfig().requestTimeoutMs = timeout;
+  opts.getConfig().queueLimit = 0;
+  opts.limiter = new Semaphore(1, opts.getConfig);
   const adapter = new AgyAcpAdapter(opts);
   t.after(() => adapter.dispose());
   const messages: GenerateOptions['messages'] = [user('lookup')];
@@ -449,7 +452,7 @@ test('a single ACP prompt survives repeated MCP handoffs with one shared slot', 
     provider: 'fixture', model: 'small', messages, sessionId: session('chat'),
     tools: [{ name: 'lookup', description: 'Look up a value', parameters: { type: 'object' } }],
   }));
-  for (let i = 0; i < 3; i++) {
+  const handoff = async () => {
     const chunks = await stream();
     const finish = chunks.at(-1);
     assert.ok(finish?.type === 'finish');
@@ -457,10 +460,38 @@ test('a single ACP prompt survives repeated MCP handoffs with one shared slot', 
     const end = chunks.find(chunk => chunk.type === 'block-end' && chunk.block.type === 'tool-call');
     assert.ok(end?.type === 'block-end' && end.block.type === 'tool-call');
     const { block } = end;
-    assert.equal(adapter.limiter.stats.inUse, 0);
-    assert.equal(await adapter.runText({ prompt: 'nested' }), 'fixture reply');
     messages.push({ ...assistant('', finish.replayState), content: [block] });
     messages.push(createToolResultMessage({ callId: block.id, isError: false, content: [{ type: 'text', text: 'ok' }] }));
+  };
+  return { adapter, calls, stream, handoff };
+}
+
+test('a suspended MCP timeout cancels once and fails the continuation without a second prompt', { timeout: 5000 }, async t => {
+  const { adapter, calls, handoff, stream } = await handoffFixture(t, 500);
+  await handoff();
+  while (!(await calls()).some(call => call.method === 'session/cancel')) {
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+  await assert.rejects(stream(), /timed out/);
+  const methods = (await calls()).map(call => call.method);
+  assert.equal(methods.filter(name => name === 'session/prompt').length, 1);
+  assert.equal(methods.filter(name => name === 'session/cancel').length, 1);
+  assert.equal(adapter.limiter.stats.inUse, 0);
+});
+
+test('a single ACP prompt survives repeated MCP handoffs with one shared slot', { timeout: 5000 }, async (t) => {
+  const { adapter, calls, stream, handoff } = await handoffFixture(t);
+  for (let i = 0; i < 3; i++) {
+    await handoff();
+    const release = await adapter.limiter.acquire();
+    try {
+      await assert.rejects(stream(), /queue full/);
+    } finally {
+      release();
+    }
+    assert.equal(adapter.limiter.stats.inUse, 0);
+    assert.equal(await adapter.runText({ prompt: 'nested' }), 'fixture reply');
+
   }
   const reply = await stream();
   assert.equal(reply.find(chunk => chunk.type === 'text-delta')?.text, 'fixture reply');

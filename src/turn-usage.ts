@@ -20,8 +20,6 @@ export function mapAcpUsageToDsh(usage?: AcpPromptUsage): TokenUsage | undefined
   const knownPrompt = inputTokens + cacheReadTokens + cacheWriteTokens;
   const rawTotal =
     typeof usage.totalTokens === 'number' ? Math.max(0, Math.round(usage.totalTokens)) : undefined;
-  // Preserve @deepseek-ai/dsh-token-meter invariants:
-  // `reasoningTokens <= outputTokens` and `totalTokens === knownPrompt + outputTokens`.
   const outputTokens =
     reasoningTokens !== undefined &&
     reasoningTokens > 0 &&
@@ -130,12 +128,6 @@ export function estimatePromptPartsTokens(parts: readonly { type: string; text?:
   return Math.max(1, Math.ceil(chars / 4));
 }
 
-/**
- * Estimate single-step `TokenUsage` for an intermediate tool-calling step (`j < K`)
- * from ACP's real-time `usage_update.used` count (or prompt-delta fallback when omitted)
- * so DSH's context-occupancy meter reflects single-step context pressure while preserving
- * exact end-of-turn cumulative billing and cache-hit ratios.
- */
 export function estimateIntermediateStepUsage(opts: {
   stepUsedTokens: number;
   emittedOutputChars: number;
@@ -160,15 +152,10 @@ export function estimateIntermediateStepUsage(opts: {
   const stepPrompt = Math.max(0, stepUsed - estOutput);
   const baseline = Math.max(0, Math.round(opts.cachedPromptBaseline));
 
-  // Detect mid-session / mid-turn internal `agy` `CHECKPOINT` compaction where prompt size
-  // drops sharply (>30% drop from a >=16k baseline): the compacted summary invalidates the
-  // old prefix cache on its first step and establishes `stepPrompt` as the new baseline.
   const compacted =
     baseline >= 16_000 && stepPrompt > 0 && stepPrompt < Math.floor(baseline * 0.7);
   const stepCacheRead = compacted ? 0 : Math.min(stepPrompt, baseline);
   const stepInput = stepPrompt - stepCacheRead;
-  // When `stepUsedTokens` came from an authoritative `usage_update` frame, anchor directly to
-  // `stepPrompt` so any prior heuristic overshoot cannot ratchet `#cachedPromptBaseline` upward.
   const nextCachedPromptBaseline =
     compacted || opts.authoritative ? stepPrompt : Math.max(baseline, stepPrompt);
 
@@ -186,12 +173,6 @@ export function estimateIntermediateStepUsage(opts: {
   };
 }
 
-/**
- * Reconcile ACP's cumulative `session/prompt` end-of-turn usage against intermediate
- * step usages emitted during tool loops so that:
- * 1. Across steps `1..K`, `sum(step.usage)` equals ACP's cumulative turn totals (including cache hit %);
- * 2. Final step `K` reports only step `K`'s single-step prompt size (avoiding `K × context` 100% spikes).
- */
 export function reconcileFinalStepUsage(
   rawUsage: AcpPromptUsage | undefined,
   turnState: InFlightTurnUsageState | undefined,
@@ -261,10 +242,6 @@ export function reconcileFinalStepUsage(
         ? Math.min(targetPrompt, Math.round(turnState.lastStepUsed))
         : Math.round(targetPrompt / (missedIntermediateSteps + 1));
   }
-  // If `agy` executed a hidden internal `CHECKPOINT` summarization call during the turn,
-  // `fullPrompt - emittedPrompt` includes that hidden 500k call even though the post-checkpoint
-  // final step ran on a much smaller prompt (`finalObservedPrompt`). Clamp only on genuine
-  // checkpoint cliffs so normal sparse-update turns preserve 100% exact cumulative totals.
   const avgEmittedStepPrompt =
     turnState.emittedSteps > 0 ? emittedPrompt / turnState.emittedSteps : 0;
   const checkpointCliff =
@@ -294,8 +271,6 @@ export function reconcileFinalStepUsage(
     remInput = Math.max(0, targetPrompt - remCacheRead - remCacheWrite);
   }
 
-  // Prevent final-step `pressureTokens` from collapsing to 0 when intermediate heuristic sub-steps
-  // (e.g. split tool dispatches or mid-turn checkpoint resets) already over-emitted cumulative buckets.
   const referenceSingleStepPrompt =
     finalObservedPrompt ??
     (turnState.lastStepUsed && turnState.lastStepUsed > remOutput

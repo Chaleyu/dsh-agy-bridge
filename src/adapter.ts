@@ -17,11 +17,6 @@ import type { AgyAuxTextOptions, AgyVisionOptions, ResolvedBridgeConfig } from '
 import type { CatalogEvents } from './model-discovery.js';
 import { AgyWorkerPool } from './worker-pool.js';
 
-/**
- * Resolve after `ms` at the latest. The awaited promise is intentionally left
- * running: callers use this to stop blocking on a slow ACP handshake while the
- * discovery it started still lands in the catalog for the next menu open.
- */
 export async function withDeadline(promise: Promise<unknown>, ms: number): Promise<void> {
   let timer: NodeJS.Timeout | undefined;
   try {
@@ -50,11 +45,6 @@ export class AgyAcpAdapter extends LlmAdapter {
     limiter: Semaphore;
     driver?: AgentDriver;
     catalog?: AgyModelCatalog;
-    /**
-     * How long `listModels` may block on the first ACP handshake. 0 waits
-     * forever (agy). A positive value caps the wait and returns whatever the
-     * catalog already knows, so one slow backend cannot freeze the model menu.
-     */
     catalogDeadlineMs?: number;
     mcpBridge?: LoopbackMcpBridge;
     loadImage?: ImageBytesLoader;
@@ -109,12 +99,10 @@ export class AgyAcpAdapter extends LlmAdapter {
     return this.#getConfig().providerId;
   }
 
-  /** Configured default model, else the first model advertised by `agy acp`. */
   defaultModelId(): string | undefined {
     return this.#getConfig().defaultModel ?? this.#catalog.defaultModelId();
   }
 
-  /** Run one plain-text auxiliary turn (deep search, subagent helpers) on the shared pool. */
   runText(opts: AgyAuxTextOptions): Promise<string> {
     const cfg = this.#getConfig();
     return this.#pool.runText({
@@ -124,7 +112,6 @@ export class AgyAcpAdapter extends LlmAdapter {
     });
   }
 
-  /** Run one vision turn; the image is sent as an ACP image part. */
   runVision(opts: AgyVisionOptions): Promise<string> {
     const cfg = this.#getConfig();
     return this.#pool.runVision({
@@ -171,8 +158,6 @@ export class AgyAcpAdapter extends LlmAdapter {
   override stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
     const cfg = this.#getConfig();
     const model = options.model?.trim() || cfg.defaultModel || options.model;
-    // The configured default thinking level applies whenever DSH leaves the
-    // effort unset (main turns, subagent turns); an explicit DSH choice wins.
     const reasoningEffort =
       options.reasoningEffort ?? (cfg.defaultEffort as GenerateOptions['reasoningEffort']);
     return this.#pool.stream({ ...options, model, reasoningEffort });

@@ -22,17 +22,9 @@ import { lineReader, objectOrEmpty, parseFrame, record, validOptions, validResul
 
 const MAX_STDERR_TAIL_CHARS = 4096;
 
-/**
- * Matches in-band upstream API failure banners emitted by `agy`'s internal `run.go` retry loop,
- * e.g. `⚠ API error (attempt 1): RESOURCE_EXHAUSTED (code 429): Resource has been exhausted...`
- */
 const IN_BAND_API_ERROR_RE =
   /^\s*⚠\s*(?:API error \(attempt (\d+)\):\s*)?((?:RESOURCE_EXHAUSTED|PERMISSION_DENIED|TOS_VIOLATION|UNAUTHENTICATED|INVALID_ARGUMENT)\s*\(code \d+\):[^\n]*)/i;
 
-/**
- * Matches standalone in-band transient stream-interruption banners emitted by `agy`'s internal
- * recovery loop (`ERROR_MESSAGE` step) before it auto-continues the turn.
- */
 const IN_BAND_STREAM_INTERRUPTED_RE =
   /^\s*⚠\s*The stream was interrupted\.\s*Please continue the task you were working on\.\s*$/i;
 
@@ -102,9 +94,6 @@ export interface AcpStreamCallbacks {
   onUsageUpdate?: (used: number, size: number) => void;
 }
 
-/**
- * Persistent JSON-RPC 2.0 client over one official `agy acp --stdio` child process.
- */
 export class AcpWorkerClient {
   readonly #agyPath: string;
   readonly #onConfigModels?: (models: AcpAvailableModel[]) => void;
@@ -134,7 +123,6 @@ export class AcpWorkerClient {
     callbacks?: AcpStreamCallbacks;
     promptId?: number;
     cancelling?: boolean;
-    /** Official read-only built-ins explicitly enabled for an auxiliary turn. */
     allowedBuiltinTools?: ReadonlySet<string>;
   }>();
   #starting?: Promise<AcpAgentCapabilitiesSummary>;
@@ -241,17 +229,10 @@ export class AcpWorkerClient {
     return this.#capabilities;
   }
 
-  /**
-   * Create a new ACP session while preserving Antigravity's official `systemInstruction`
-   * 100% untouched (never sets `excludeDefaultComponents: true` or `systemPrompt.append`,
-   * avoiding Cloud Code Assist `systemInstruction` WAF false-positive 429s).
-   */
   async createSession(opts: {
     endpoint?: McpSessionEndpoint;
     cwd?: string;
-    /** Official built-in tool names to enable (default: none; DSH tools are used instead). */
     enabledTools?: readonly string[];
-    /** Official built-in tools whose permission requests are auto-allowed for this turn. */
     allowedBuiltinTools?: readonly string[];
   }): Promise<AcpNewSessionResult> {
     await this.start();
@@ -295,10 +276,6 @@ export class AcpWorkerClient {
     };
   }
 
-  /**
-   * Resume a persisted ACP session (`session/load`) while suppressing historical update replay
-   * and keeping Antigravity's `systemInstruction` 100% untouched.
-   */
   async loadSession(opts: {
     sessionId: string;
     endpoint?: McpSessionEndpoint;
@@ -351,7 +328,6 @@ export class AcpWorkerClient {
   #updateOptions(sessionId: string, configOptions: AcpSessionState['configOptions']): void {
     const session = this.#sessions.get(sessionId);
     if (!session || !Array.isArray(configOptions)) return;
-    // Updates for unrelated controls must not synthesize an "Agent default" model.
     const models = readSessionModels({
       models: session.legacy && { availableModels: session.legacy.availableModels },
       configOptions,
@@ -372,11 +348,6 @@ export class AcpWorkerClient {
     if (session) session.callbacks = callbacks;
   }
 
-  /**
-   * Start `session/prompt` and return its completion promise. Note that when `agy` invokes
-   * an MCP tool on this session’s endpoint, this promise remains pending until all MCP tool calls
-   * in the turn have resolved and `agy` finishes its final response (or is cancelled).
-   */
   prompt(
     sessionId: string,
     parts: readonly AcpPromptPart[],
@@ -404,7 +375,6 @@ export class AcpWorkerClient {
     });
   }
 
-  /** Request graceful cancellation of an in-flight `session/prompt` turn. */
   cancelPrompt(sessionId: string): void {
     const session = this.#sessions.get(sessionId);
     if (!this.alive || session?.promptId === undefined || session.cancelling) return;
@@ -414,9 +384,7 @@ export class AcpWorkerClient {
         method: 'session/cancel',
         params: { sessionId },
       });
-    } catch {
-      // Ignore write failure on dying stream
-    }
+    } catch {}
   }
 
   async closeSession(sessionId: string): Promise<void> {
@@ -432,9 +400,7 @@ export class AcpWorkerClient {
     if (!this.alive) return;
     try {
       await this.#rpc('session/close', { sessionId }, 3000);
-    } catch {
-      // Best-effort session cleanup
-    }
+    } catch {}
   }
 
   async dispose(): Promise<void> {
@@ -451,9 +417,7 @@ export class AcpWorkerClient {
     if (this.#tempCwd) {
       try {
         fs.rmSync(this.#tempCwd, { recursive: true, force: true });
-      } catch {
-        // Ignore cleanup failure
-      }
+      } catch {}
       this.#tempCwd = undefined;
     }
   }
@@ -531,7 +495,6 @@ export class AcpWorkerClient {
       if (kind === 'agent_message_chunk' && text) {
         const upstreamError = this.#driver.classifyInBandError(text);
         if (upstreamError) {
-          // Trip circuit breaker immediately on attempt 1 so `agy` never hammers Google 7 more times
           this.cancelPrompt(sessionId);
           const pending = this.#pendingRpcs.get(session.promptId);
           this.#pendingRpcs.delete(session.promptId);
