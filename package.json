@@ -1,6 +1,6 @@
 {
   "name": "dsh-chord",
-  "version": "0.4.4",
+  "version": "0.4.5",
   "icon": "./icon.svg",
   "description": "DSH Chord brings local ACP agents, model switching, subagent tracking and quota monitoring to DeepSeek Harness.",
   "type": "module",

@@ -266,7 +266,7 @@ const DICTS = {
 };
 
 const SIDEBAR_COLUMN = 'div:not([data-sidebar-drawer],[data-sidebar-collapsed]):has(>[data-shell-bottom])>div:has(>[data-slot="sidebar"])';
-const QUOTA_FOOTER = '>[data-slot="sidebar.footer.action"]>:only-child';
+const QUOTA_FOOTER = '>[data-slot="sidebar.footer.action"]>:nth-child(1 of :not([data-slot-item]:empty)):nth-last-child(1 of :not([data-slot-item]:empty))';
 const CSS = [
   '.dsc-row{box-sizing:border-box;flex:none;position:relative;width:calc(100% - var(--dsh-composer-side-clearance,16px) - var(--dsh-composer-side-clearance,16px) - var(--dsh-composer-dock-inset,8px) - var(--dsh-composer-dock-inset,8px) - var(--dsh-composer-dock-inset,8px) - var(--dsh-composer-dock-inset,8px));max-width:calc(var(--dsh-composer-card-max-width,780px) - 4 * var(--dsh-composer-dock-inset,8px));margin:0 auto;padding:0 0 2px;display:flex;align-items:center;justify-content:center;gap:8px;font-size:13px;line-height:20px;container-type:inline-size}',
   '.dsc-row:empty{display:none}',
