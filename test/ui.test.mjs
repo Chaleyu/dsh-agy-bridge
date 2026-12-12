@@ -1,16 +1,11 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 
 import { mountClientBundle } from './helpers/client-harness.mjs';
 
 const root = new URL('..', import.meta.url);
-const read = (name) => readFile(new URL(name, root), 'utf8');
 
 test('vendored zui host half keeps its identity', async () => {
-  const source = await read('src/ui/zui-host.js');
-  assert.ok(source.includes("const ROUTE_PATH = '/api/dsh-zui/quota';"), 'route path is pinned');
-  assert.ok(source.includes("export const inject = ['connection', 'credentials'];"), 'services are pinned');
   const host = await import('../dist/ui/zui-host.js');
   assert.deepEqual([...host.inject], ['connection', 'credentials']);
   assert.equal(typeof host.apply, 'function');

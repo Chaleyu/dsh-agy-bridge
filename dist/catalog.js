@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { isDeepStrictEqual } from 'node:util';
 import os from 'node:os';
 import path from 'node:path';
 import { ReasoningEffortId } from '@deepseek-ai/dsh-llm';
@@ -39,101 +40,87 @@ export function defaultContextWindowForModel(modelId, maxContextWindow = AGY_PRE
         raw = 200_000;
     return clampEffectiveContextWindow(raw, maxContextWindow);
 }
-function chooseDefaultEffort(familyId, efforts, firstSeen) {
+function chooseDefaultEffort(familyId, efforts) {
     if (familyId.includes('hydrogen') && efforts.has('high'))
         return 'high';
     if (efforts.has('medium'))
         return 'medium';
-    if (efforts.has(firstSeen))
-        return firstSeen;
-    for (const slug of EFFORT_ORDER) {
-        if (efforts.has(slug))
-            return slug;
-    }
-    return firstSeen;
+    return efforts.keys().next().value;
 }
 /**
  * Group raw ACP `availableModels` into clean DSH model families with `reasoningEfforts`
  * while preserving standalone models (`gemini-pro-orchestrator`, single-effort models, etc.).
  */
 export function buildCatalogEntries(rawModels, observedContextWindows, maxContextWindow = AGY_PRE_CHECKPOINT_CONTEXT_CAP) {
-    const orderedKeys = [];
     const groups = new Map();
     for (const raw of rawModels) {
         if (!raw.modelId)
             continue;
         const match = EFFORT_SUFFIX_RE.exec(raw.modelId) ?? BRACKET_EFFORT_RE.exec(raw.modelId);
-        if (match) {
-            const familyId = match[1];
-            const effort = match[2].toLowerCase();
-            let group = groups.get(familyId);
-            if (!group) {
-                group = {
-                    familyId,
-                    baseName: (raw.name || familyId).replace(PAREN_EFFORT_NAME_RE, '').trim(),
-                    rawItems: [],
-                    efforts: new Map(),
-                    firstEffort: effort,
-                };
-                groups.set(familyId, group);
-                orderedKeys.push(familyId);
-            }
-            group.rawItems.push(raw);
-            group.efforts.set(effort, raw.modelId);
+        const familyId = match?.[1] ?? raw.modelId;
+        let group = groups.get(familyId);
+        if (!group) {
+            group = { first: raw, efforts: new Map() };
+            groups.set(familyId, group);
         }
-        else {
-            const key = `standalone:${raw.modelId}`;
-            if (!groups.has(key)) {
-                groups.set(key, {
-                    familyId: raw.modelId,
-                    baseName: raw.name || raw.modelId,
-                    rawItems: [raw],
-                    efforts: new Map(),
-                });
-                orderedKeys.push(key);
-            }
+        if (!match) {
+            group.base ??= raw;
+            continue;
+        }
+        const effort = match[2].toLowerCase();
+        const previous = group.efforts.get(effort);
+        if (!previous) {
+            group.efforts.set(effort, raw);
+        }
+        else if (previous.modelId !== raw.modelId) {
+            const preferRaw = raw.modelId.endsWith(']');
+            (group.aliases ??= []).push(preferRaw ? previous : raw);
+            if (preferRaw)
+                group.efforts.set(effort, raw);
         }
     }
-    const entries = [];
-    for (const key of orderedKeys) {
-        const group = groups.get(key);
-        if (group.efforts.size >= 2) {
-            const sortedEfforts = new Map();
-            for (const slug of EFFORT_ORDER) {
-                const rawId = group.efforts.get(slug);
-                if (rawId)
-                    sortedEfforts.set(slug, rawId);
-            }
-            const defaultEffort = chooseDefaultEffort(group.familyId, sortedEfforts, group.firstEffort ?? 'medium');
-            const defaultRawId = sortedEfforts.get(defaultEffort) ?? group.rawItems[0].modelId;
-            const rawContextWindow = observedContextWindows?.get(defaultRawId) ??
-                observedContextWindows?.get(group.familyId) ??
-                defaultContextWindowForModel(group.familyId, 0);
-            const contextWindow = clampEffectiveContextWindow(rawContextWindow, maxContextWindow);
-            entries.push({
-                id: group.familyId,
-                name: group.baseName,
-                description: group.rawItems[0]?.description,
-                effortToRawModelId: sortedEfforts,
-                defaultEffort,
-                contextWindow,
-            });
-        }
-        else {
-            const raw = group.rawItems[0];
-            const rawContextWindow = observedContextWindows?.get(raw.modelId) ?? defaultContextWindowForModel(raw.modelId, 0);
-            const contextWindow = clampEffectiveContextWindow(rawContextWindow, maxContextWindow);
-            entries.push({
-                id: raw.modelId,
-                name: raw.name || raw.modelId,
-                description: raw.description,
-                effortToRawModelId: new Map(),
-                standaloneRawModelId: raw.modelId,
-                contextWindow,
-            });
-        }
+    const entries = new Map();
+    function addStandalone(raw) {
+        if (entries.has(raw.modelId))
+            return;
+        const size = observedContextWindows?.get(raw.modelId) ?? defaultContextWindowForModel(raw.modelId, 0);
+        entries.set(raw.modelId, {
+            id: raw.modelId,
+            name: raw.name || raw.modelId,
+            description: raw.description,
+            effortToRawModelId: new Map(),
+            standaloneRawModelId: raw.modelId,
+            contextWindow: clampEffectiveContextWindow(size, maxContextWindow),
+        });
     }
-    return entries;
+    for (const [familyId, group] of groups) {
+        if (group.efforts.size === 0 || (group.efforts.size === 1 && !group.base && !group.aliases)) {
+            addStandalone(group.first);
+            continue;
+        }
+        const efforts = new Map();
+        for (const slug of EFFORT_ORDER) {
+            const raw = group.efforts.get(slug);
+            if (raw)
+                efforts.set(slug, raw.modelId);
+        }
+        const defaultEffort = group.base ? undefined : chooseDefaultEffort(familyId, group.efforts);
+        const defaultRawId = defaultEffort ? efforts.get(defaultEffort) : familyId;
+        const size = observedContextWindows?.get(defaultRawId) ??
+            observedContextWindows?.get(familyId) ?? defaultContextWindowForModel(familyId, 0);
+        entries.set(familyId, {
+            id: familyId,
+            name: group.base?.name || group.first.name?.replace(PAREN_EFFORT_NAME_RE, '').trim() || familyId,
+            description: group.base?.description ?? group.first.description,
+            standaloneRawModelId: group.base?.modelId,
+            effortToRawModelId: efforts,
+            defaultEffort,
+            contextWindow: clampEffectiveContextWindow(size, maxContextWindow),
+        });
+        for (const alias of group.aliases ?? [])
+            addStandalone(alias);
+    }
+    return [...entries.values()];
 }
 function tierBadge(tier) {
     if (!tier?.name)
@@ -150,6 +137,8 @@ function tierBadge(tier) {
  */
 export class AgyModelCatalog {
     #snapshot;
+    #live = false;
+    #image = false;
     #contextWindows = new Map();
     #cacheFilePath;
     #getMaxContextWindow;
@@ -170,6 +159,9 @@ export class AgyModelCatalog {
     get snapshot() {
         return this.#snapshot;
     }
+    get hasLiveModels() {
+        return this.#live && !!this.#snapshot?.entries.length;
+    }
     get tier() {
         return this.#snapshot?.tier;
     }
@@ -185,23 +177,38 @@ export class AgyModelCatalog {
     recordContextWindow(modelId, size) {
         if (!Number.isFinite(size) || size <= 0)
             return;
+        if (this.#contextWindows.get(modelId) === size)
+            return;
+        if (!this.#snapshot?.rawModels.some(model => model.modelId === modelId))
+            return;
         this.#contextWindows.set(modelId, size);
-        if (this.#snapshot) {
-            this.#snapshot = {
-                ...this.#snapshot,
-                entries: [...this.#listModels(this.#snapshot.rawModels, this.#contextWindows, this.#getMaxContextWindow())],
-            };
-        }
+        this.#snapshot = {
+            ...this.#snapshot,
+            entries: [...this.#listModels(this.#snapshot.rawModels, this.#contextWindows, this.#getMaxContextWindow())],
+        };
     }
-    update(rawModels, tier) {
+    update(rawModels, tier, image = false) {
+        if (!rawModels.length)
+            tier = undefined;
+        if (this.#live && this.#snapshot && image === this.#image &&
+            isDeepStrictEqual(tier, this.#snapshot.tier) && isDeepStrictEqual(rawModels, this.#snapshot.rawModels)) {
+            return this.#snapshot;
+        }
+        const ids = new Set(rawModels.map(model => model.modelId));
+        for (const id of this.#contextWindows.keys()) {
+            if (!ids.has(id))
+                this.#contextWindows.delete(id);
+        }
         const entries = [...this.#listModels(rawModels, this.#contextWindows, this.#getMaxContextWindow())];
         const next = {
             updatedAt: Date.now(),
-            tier: tier ?? this.#snapshot?.tier,
+            tier,
             rawModels: [...rawModels],
             entries,
         };
+        this.#image = image;
         this.#snapshot = next;
+        this.#live = true;
         this.#saveToDisk(next);
         return next;
     }
@@ -214,7 +221,7 @@ export class AgyModelCatalog {
             id: entry.id,
             name: entry.name,
             ...(entry.description ? { description: entry.description } : {}),
-            inputModalities: ['text', 'image'],
+            inputModalities: this.#image ? ['text', 'image'] : ['text'],
             ...(badge ? { badge } : {}),
         }));
     }
@@ -232,6 +239,8 @@ export class AgyModelCatalog {
                     if (matched)
                         return matched;
                 }
+                if (family.standaloneRawModelId)
+                    return family.standaloneRawModelId;
                 const fallbackEffort = family.defaultEffort ?? 'medium';
                 return (family.effortToRawModelId.get(fallbackEffort) ??
                     family.effortToRawModelId.values().next().value);
@@ -273,7 +282,7 @@ export class AgyModelCatalog {
                 id: family.id,
                 name: family.name,
                 ...(family.description ? { description: family.description } : {}),
-                inputModalities: ['text', 'image'],
+                inputModalities: this.#image ? ['text', 'image'] : ['text'],
                 systemPromptUpdate: 'in-history',
                 context: { contextWindow },
                 ...(efforts.length > 0
@@ -297,7 +306,7 @@ export class AgyModelCatalog {
             id: model,
             name: raw?.name ?? model,
             ...(raw?.description ? { description: raw.description } : {}),
-            inputModalities: ['text', 'image'],
+            inputModalities: this.#image ? ['text', 'image'] : ['text'],
             systemPromptUpdate: 'in-history',
             context: { contextWindow },
         };
@@ -311,11 +320,12 @@ export class AgyModelCatalog {
             const parsed = JSON.parse(fs.readFileSync(this.#cacheFilePath, 'utf8'));
             if (!Array.isArray(parsed.rawModels) || parsed.rawModels.length === 0)
                 return;
+            this.#image = parsed.image === true;
             this.#snapshot = {
                 updatedAt: parsed.updatedAt ?? Date.now(),
                 tier: parsed.tier,
                 rawModels: parsed.rawModels,
-                entries: buildCatalogEntries(parsed.rawModels, this.#contextWindows, this.#getMaxContextWindow()),
+                entries: [...this.#listModels(parsed.rawModels, this.#contextWindows, this.#getMaxContextWindow())],
             };
         }
         catch {
@@ -333,6 +343,7 @@ export class AgyModelCatalog {
                 updatedAt: snapshot.updatedAt,
                 tier: snapshot.tier,
                 rawModels: snapshot.rawModels,
+                image: this.#image,
             }, null, 2), 'utf8');
             fs.renameSync(tmpPath, this.#cacheFilePath);
         }

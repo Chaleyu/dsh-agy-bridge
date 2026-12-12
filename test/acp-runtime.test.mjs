@@ -8,6 +8,10 @@ import { Context } from '@deepseek-ai/cordis';
 import { LlmRuntime } from '@deepseek-ai/dsh-llm';
 import { AgyAcpAdapter, Semaphore, resolveBridgeConfig } from '../dist/core.js';
 import { createGenericAcpDriver } from '../dist/drivers/generic.js';
+import { AcpWorkerClient } from '../dist/acp-client.js';
+import { AgyModelCatalog } from '../dist/catalog.js';
+import { readSessionModels } from '../dist/acp-models.js';
+import { ModelDiscovery } from '../dist/model-discovery.js';
 import { registerAcpProvider } from '../dist/providers.js';
 
 const server = fileURLToPath(new URL('./helpers/acp-agent.mjs', import.meta.url));
@@ -108,4 +112,275 @@ test('a stale worker hit on the turn path swaps the master and keeps streaming',
   const rpc = await calls();
   assert.equal(rpc.filter((c) => c.method === 'initialize').length, 2);
   assert.equal(rpc.filter((c) => c.method === 'session/new').length, 3);
+});
+
+test('mixed model controls retain every route across new and loaded sessions', async (t) => {
+  const { opts, calls } = await setup(t, ['--mixed']);
+  const client = new AcpWorkerClient({
+    agyPath: process.execPath, driver: opts.driver, cwd: opts.getConfig().workingDirectory, startupTimeoutMs: 2000,
+  });
+  t.after(() => client.dispose());
+  const created = await client.createSession({});
+  assert.deepEqual(created.availableModels.map((model) => model.modelId), ['small', 'legacy', 'large']);
+  await client.loadSession({ sessionId: 'restored' });
+  for (const sessionId of [created.sessionId, 'restored']) {
+    for (const model of ['large', 'legacy', 'small']) await client.setModel(sessionId, model);
+    assert.deepEqual((await calls()).filter((rpc) => rpc.method.startsWith('session/set_') && rpc.params.sessionId === sessionId)
+      .map(({ method, params }) => [method, params.configId, params.value ?? params.modelId]), [
+      ['session/set_config_option', 'model-picker', 'large'],
+      ['session/set_model', undefined, 'legacy'],
+      ['session/set_model', undefined, 'small'],
+    ]);
+  }
+});
+
+test('a disk catalog is immediately visible and replaced by one live discovery', { timeout: 5000 }, async (t) => {
+  const { opts, calls } = await setup(t, ['--slow']);
+  const cacheDir = opts.getConfig().cacheDir;
+  new AgyModelCatalog(cacheDir).update([{ modelId: 'removed', name: 'Removed' }]);
+  const loaded = Promise.withResolvers();
+  const adapter = new AgyAcpAdapter({ ...opts, onCatalogLoaded: loaded.resolve });
+  t.after(() => adapter.dispose());
+  const list = async () => (await adapter.listModels('fixture')).map((model) => model.id);
+  assert.deepEqual(await Promise.all([list(), list()]), [['removed'], ['removed']]);
+  await loaded.promise;
+  assert.deepEqual(await list(), ['small', 'large']);
+  assert.equal((await calls()).filter(({ method }) => method === 'session/new').length, 1);
+});
+
+test('an empty live catalog removes stale models and preserves the discovery error', { timeout: 5000 }, async (t) => {
+  const { opts, calls } = await setup(t, ['--empty']);
+  const cacheDir = opts.getConfig().cacheDir;
+  new AgyModelCatalog(cacheDir).update([{ modelId: 'removed', name: 'Removed' }], { name: 'Pro' });
+  const failed = Promise.withResolvers();
+  const errors = [];
+  const adapter = new AgyAcpAdapter({ ...opts, onCatalogError(error) {
+    errors.push(error);
+    failed.resolve();
+  } });
+  t.after(() => adapter.dispose());
+  assert.deepEqual((await adapter.listModels('fixture')).map(({ id }) => id), ['removed']);
+  await failed.promise;
+  assert.equal(adapter.catalog.tier, undefined);
+  await adapter.resolveModel('fixture', 'removed');
+  await adapter.resolveModel('fixture', 'removed');
+  await assert.rejects(adapter.runText({ prompt: 'test' }), /fixture returned no models/);
+  await assert.rejects(turn(adapter, 'small', [user('test')]), /fixture returned no models/);
+  assert.deepEqual(await adapter.listModels('fixture'), []);
+  assert.deepEqual(errors, ['fixture returned no models']);
+  assert.equal(new AgyModelCatalog(cacheDir).defaultModelId(), undefined);
+  assert.equal((await calls()).filter(({ method }) => method === 'session/new').length, 1);
+});
+
+test('expiry, backoff and recovery run automatically and stop on disposal', async (t) => {
+  const { opts } = await setup(t);
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 100 });
+  const catalog = new AgyModelCatalog(opts.getConfig().cacheDir);
+  const errors = [];
+  let probes = 0;
+  let changes = 0;
+  const discovery = new ModelDiscovery(catalog, 'fixture', {
+    onCatalogLoaded() { changes++; },
+    onCatalogError(error) { errors.push(error); },
+  }, async publish => {
+    probes++;
+    if (probes === 2 || probes === 3) throw new Error('offline');
+    const modelId = probes === 1 ? 'old' : 'new';
+    publish([{ modelId, name: modelId }], undefined, false);
+  });
+  t.after(() => discovery.dispose());
+  const advance = async ms => {
+    t.mock.timers.tick(ms);
+    await new Promise(resolve => setImmediate(resolve));
+  };
+  await discovery.ensure();
+  await advance(300_000);
+  assert.equal(catalog.defaultModelId(), 'old');
+  assert.equal(probes, 2);
+  await advance(14_999);
+  await discovery.refresh();
+  assert.equal(probes, 2);
+  await advance(1);
+  assert.equal(probes, 3);
+  await advance(29_999);
+  assert.equal(probes, 3);
+  await advance(1);
+  assert.equal(catalog.defaultModelId(), 'new');
+  assert.deepEqual(errors, ['offline', 'offline', undefined]);
+  await advance(300_000);
+  assert.equal(changes, 2);
+  assert.equal(probes, 5);
+  discovery.dispose();
+  await advance(600_000);
+  assert.equal(probes, 5);
+});
+
+test('newer catalog notifications win over pending discovery', async (t) => {
+  const { opts } = await setup(t);
+  const catalog = new AgyModelCatalog(opts.getConfig().cacheDir);
+  const ready = Promise.withResolvers();
+  const discovery = new ModelDiscovery(catalog, 'fixture', {}, async publish => {
+    await ready.promise;
+    publish([{ modelId: 'old', name: 'Old' }], { name: 'Pro' }, false);
+  });
+  t.after(() => discovery.dispose());
+  const pending = discovery.ensure();
+  discovery.publish([{ modelId: 'new', name: 'New' }], undefined, true);
+  ready.resolve();
+  await pending;
+  assert.equal(catalog.defaultModelId(), 'new');
+  assert.equal(catalog.tier, undefined);
+  assert.deepEqual(catalog.toResolvedModelInfo('fixture', 'new').inputModalities, ['text', 'image']);
+});
+
+test('live config changes refresh the menu and route the next warm turn', async (t) => {
+  const { opts, calls } = await setup(t, ['--dynamic']);
+  let changes = 0;
+  const adapter = new AgyAcpAdapter({ ...opts, onCatalogLoaded() { changes++; } });
+  t.after(() => adapter.dispose());
+  const first = user('first');
+  const replay = await turn(adapter, 'large', [first]);
+  const models = await adapter.listModels('fixture');
+  assert.deepEqual(models.map(m => m.id), ['small', 'new']);
+  assert.deepEqual(models[0].inputModalities, ['text']);
+  assert.deepEqual((await adapter.resolveModel('fixture', 'new')).inputModalities, ['text']);
+  await turn(adapter, 'new', [first, assistant('fixture reply', replay), user('next')]);
+  const rpc = await calls();
+  assert.deepEqual(rpc.filter(c => c.method === 'session/set_config_option').map(c => c.params.configId),
+    ['model-picker', 'replacement']);
+  assert.equal(rpc.filter(c => c.method === 'session/new').length, 2);
+  assert.equal(changes, 2);
+});
+
+test('config updates in the session/new reply buffer reach the first turn', async (t) => {
+  const { opts, calls } = await setup(t, ['--dynamic', '--coalesced']);
+  const adapter = new AgyAcpAdapter(opts);
+  t.after(() => adapter.dispose());
+  assert.deepEqual((await adapter.listModels('fixture')).map(m => m.id), ['small', 'new']);
+  await turn(adapter, 'new', [user('first')]);
+  assert.equal((await calls()).find(c => c.method === 'session/set_config_option').params.configId, 'replacement');
+});
+
+test('a withdrawn model is rejected before a warm prompt is sent', async (t) => {
+  const { opts, calls } = await setup(t, ['--dynamic']);
+  const adapter = new AgyAcpAdapter(opts);
+  t.after(() => adapter.dispose());
+  const first = user('first');
+  const replay = await turn(adapter, 'large', [first]);
+  await assert.rejects(turn(adapter, 'large', [first, assistant('fixture reply', replay), user('next')]),
+    /unavailable on Fixture/);
+  assert.equal((await calls()).filter(c => c.method === 'session/prompt').length, 1);
+});
+
+test('loaded sessions accept idle config changes without a prompt', { timeout: 3000 }, async (t) => {
+  const { opts, calls } = await setup(t, ['--dynamic']);
+  const updated = Promise.withResolvers();
+  const client = new AcpWorkerClient({
+    agyPath: process.execPath, driver: opts.driver, cwd: opts.getConfig().workingDirectory, startupTimeoutMs: 2000,
+    onConfigModels(models) {
+      if (models.some(model => model.modelId === 'new')) updated.resolve();
+    },
+  });
+  t.after(() => client.dispose());
+  await client.loadSession({ sessionId: 'loaded' });
+  await updated.promise;
+  await client.setModel('loaded', 'new');
+  const rpc = await calls();
+  assert.equal(rpc.at(-1).params.configId, 'replacement');
+});
+
+test('auxiliary turns use the new session catalog and negotiated image support', async (t) => {
+  const { opts, calls } = await setup(t, ['--rotate', '--image']);
+  const adapter = new AgyAcpAdapter(opts);
+  t.after(() => adapter.dispose());
+  const initial = await adapter.listModels('fixture');
+  assert.deepEqual(initial[0].inputModalities, ['text', 'image']);
+  assert.equal(await adapter.runText({ prompt: 'test' }), 'fixture reply');
+  assert.equal(adapter.defaultModelId(), 'new');
+  assert.deepEqual((await adapter.resolveModel('fixture', 'new')).inputModalities, ['text', 'image']);
+  await assert.rejects(adapter.runText({ prompt: 'test', model: 'removed' }), /unavailable on Fixture/);
+  const rpc = await calls();
+  assert.equal(rpc.filter(c => c.method === 'session/close').length, 3);
+  assert.equal(rpc.filter(c => c.method === 'session/prompt').length, 1);
+});
+
+test('aborting queued turns frees both queues and disposal permits a clean restart', { timeout: 5000 }, async (t) => {
+  const { opts, calls } = await setup(t, ['--hold']);
+  const adapter = new AgyAcpAdapter(opts);
+  t.after(() => adapter.dispose());
+  const active = turn(adapter, 'small', [user('first')]);
+  while (!adapter.limiter.stats.inUse) await new Promise(resolve => setTimeout(resolve, 5));
+  const ctrl = new AbortController();
+  const requests = ['chat', 'other'].map(sessionId => Array.fromAsync(adapter.stream({
+    provider: 'fixture', model: 'small', sessionId, messages: [user('cancel')], signal: ctrl.signal,
+  })));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(adapter.limiter.stats.queued, 1);
+  ctrl.abort(new Error('cancelled'));
+  await Promise.all(requests.map(p => assert.rejects(p, /cancelled/)));
+  assert.equal(adapter.limiter.stats.queued, 0);
+  await active;
+  await adapter.dispose();
+  assert.equal(adapter.limiter.stats.inUse, 0);
+  await turn(adapter, 'small', [user('restart')]);
+  const rpc = await calls();
+  assert.equal(rpc.filter(c => c.method === 'initialize').length, 2);
+  assert.equal(rpc.filter(c => c.method === 'session/prompt').length, 2);
+});
+
+test('a separate thought level recovers the exact advertised ACP variant', () => {
+  const result = readSessionModels({
+    models: { availableModels: [{ modelId: 'x[high]', name: 'X (high)' }] },
+    configOptions: [
+      { type: 'select', category: 'model', id: 'model', currentValue: 'x', options: [{ value: 'x', name: 'X' }] },
+      { type: 'select', category: 'thought_level', id: 'effort', currentValue: 'high' },
+    ],
+  }, 'fixture');
+  assert.equal(result.currentModelId, 'x[high]');
+  assert.deepEqual(result.availableModels.map(m => m.modelId), ['x[high]', 'x']);
+});
+
+test('teardown interrupts active work, aborts queued work and suppresses late publication', { timeout: 5000 }, async (t) => {
+  const { opts, calls } = await setup(t, ['--hold']);
+  let publications = 0;
+  const adapter = new AgyAcpAdapter({ ...opts, onCatalogLoaded() { publications++; } });
+  t.after(() => adapter.dispose());
+  await adapter.listModels('fixture');
+  const active = Array.fromAsync(adapter.stream({
+    provider: 'fixture', model: 'small', sessionId: 'busy', messages: [user('first')],
+  }));
+  while (!(await calls()).some(c => c.method === 'session/prompt')) {
+    await new Promise(resolve => setTimeout(resolve, 5));
+  }
+  const queued = adapter.runText({ prompt: 'queued' });
+  const settled = Promise.allSettled([active, queued]);
+  await adapter.dispose();
+  assert.deepEqual((await settled).map(r => r.status), ['rejected', 'rejected']);
+  assert.deepEqual(adapter.limiter.stats, { limit: 1, inUse: 0, queued: 0 });
+  assert.equal(publications, 1);
+  assert.equal((await calls()).filter(c => c.method === 'session/prompt').length, 1);
+});
+
+test('a single ACP prompt survives repeated MCP handoffs with one shared slot', { timeout: 5000 }, async (t) => {
+  const { opts, calls } = await setup(t);
+  const adapter = new AgyAcpAdapter(opts);
+  t.after(() => adapter.dispose());
+  const messages = [user('lookup')];
+  const stream = () => Array.fromAsync(adapter.stream({
+    provider: 'fixture', model: 'small', messages, sessionId: 'chat',
+    tools: [{ name: 'lookup', parameters: { type: 'object' } }],
+  }));
+  for (let i = 0; i < 3; i++) {
+    const chunks = await stream();
+    const finish = chunks.at(-1);
+    assert.equal(finish.reason.kind, 'tool-calls');
+    const { block } = chunks.find(chunk => chunk.type === 'block-end' && chunk.block.type === 'tool-call');
+    assert.equal(adapter.limiter.stats.inUse, 0);
+    assert.equal(await adapter.runText({ prompt: 'nested' }), 'fixture reply');
+    messages.push({ ...assistant('', finish.replayState), content: [block] });
+    messages.push({ role: 'tool', toolCallId: block.id, content: [{ type: 'text', text: 'ok' }] });
+  }
+  const reply = await stream();
+  assert.equal(reply.find(chunk => chunk.type === 'text-delta').text, 'fixture reply');
+  assert.equal((await calls()).filter(c => c.method === 'session/prompt').length, 4);
 });

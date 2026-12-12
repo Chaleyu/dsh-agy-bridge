@@ -19,18 +19,9 @@ export interface AcpSessionState {
         })[];
     }[];
 }
-/** Some adapters expose effort variants only in the older models field. */
 export declare function readSessionModels(state: AcpSessionState, agentId: string): {
+    configId: string | undefined;
     currentModelId: string | undefined;
     availableModels: AcpAvailableModel[];
-    modelConfigId?: undefined;
-} | {
-    modelConfigId: string;
-    currentModelId: string | undefined;
-    availableModels: {
-        modelId: string;
-        name: string;
-        description: string | undefined;
-    }[];
 };
 export {};

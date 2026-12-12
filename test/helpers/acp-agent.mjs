@@ -13,6 +13,7 @@ if (args.includes('--version') || args.includes('--help')) {
   process.exit(0);
 }
 let nextId = 0;
+const bridges = new Map();
 const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...message }) + '\n');
 const options = [{
   id: 'model-picker', category: 'model', type: 'select', currentValue: 'small',
@@ -20,9 +21,47 @@ const options = [{
     { value: 'small', name: 'Small' }, { value: 'large', name: 'Large' },
   ] }],
 }];
-const state = fixed ? {} : agy
+const mixed = args.includes('--mixed');
+const dynamic = args.includes('--dynamic');
+const changed = [{ ...options[0], id: 'replacement', currentValue: 'small', options: [
+  { value: 'small', name: 'Small' }, { value: 'new', name: 'New' },
+] }];
+const state = mixed ? {
+  models: { currentModelId: 'small', availableModels: [
+    { modelId: 'small', name: 'Small' }, { modelId: 'legacy', name: 'Legacy' },
+  ] },
+  configOptions: options,
+} : args.includes('--empty') ? { configOptions: [{ ...options[0], currentValue: undefined, options: [] }] }
+  : fixed ? {} : agy
   ? { models: { currentModelId: 'small', availableModels: [{ modelId: 'small', name: 'Small' }] } }
   : { configOptions: options };
+
+async function prompt(id, params) {
+  if (args.includes('--hold')) await delay(300);
+  if (bridges.has(params.sessionId)) {
+    const bridge = bridges.get(params.sessionId);
+    const headers = Object.fromEntries(bridge.headers.map(h => [h.name, h.value]));
+    for (let step = 0; step < 3; step++) {
+      const result = await fetch(bridge.url, {
+        method: 'POST', headers,
+        body: JSON.stringify({ jsonrpc: '2.0', id: step, method: 'tools/call', params: { name: 'lookup' } }),
+      });
+      const response = await result.json();
+      if (response.result?.content[0].text !== 'ok') throw new Error('missing tool result');
+    }
+  }
+  if (dynamic) {
+    send({ method: 'session/update', params: {
+      sessionId: params.sessionId,
+      update: { sessionUpdate: 'config_option_update', configOptions: changed },
+    } });
+  }
+  send({ method: 'session/update', params: {
+    sessionId: params.sessionId,
+    update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'fixture reply' } },
+  } });
+  send({ id, result: { stopReason: 'end_turn' } });
+}
 
 for await (const line of createInterface({ input: process.stdin })) {
   const { id, method, params } = JSON.parse(line);
@@ -31,7 +70,9 @@ for await (const line of createInterface({ input: process.stdin })) {
   let result;
   switch (method) {
     case 'initialize':
-      result = { protocolVersion: 1, agentCapabilities: { loadSession: !fixed } };
+      result = { protocolVersion: 1, agentCapabilities: {
+        loadSession: !fixed, promptCapabilities: { image: args.includes('--image') },
+      } };
       break;
     case 'session/new':
       if (staleWorkerAt > 0) {
@@ -43,23 +84,42 @@ for await (const line of createInterface({ input: process.stdin })) {
         }
       }
       if (args.includes('--slow')) await delay(450);
+      const fresh = args.includes('--rotate') && nextId > 0;
       result = { sessionId: 'fixture-' + ++nextId, ...state };
+      if (params.mcpServers.length) bridges.set(result.sessionId, params.mcpServers[0]);
+      if (fresh) result.configOptions = [{ ...changed[0], id: 'model-picker', currentValue: 'new',
+        options: [{ value: 'new', name: 'New' }],
+      }];
+      if (args.includes('--coalesced')) {
+        const updates = [changed, [{ id: 'mode', type: 'select', category: 'mode', options: [] }]];
+        const frames = [{ id, result }, ...updates.map(configOptions => ({
+          method: 'session/update', params: {
+            sessionId: result.sessionId, update: { sessionUpdate: 'config_option_update', configOptions },
+          },
+        }))];
+        process.stdout.write(frames.map(frame => JSON.stringify({ jsonrpc: '2.0', ...frame }) + '\n').join(''));
+        continue;
+      }
       break;
     case 'session/load':
       result = state;
       break;
+    case 'session/set_model':
+      if (!mixed || !state.models.availableModels.some((model) => model.modelId === params.modelId)) {
+        throw new Error('unexpected legacy model');
+      }
+      result = {};
+      break;
     case 'session/set_config_option':
-      if (fixed || params.configId !== 'model-picker') throw new Error('unexpected model control');
-      result = state;
+      const selector = dynamic && params.value === 'new' ? changed[0] : options[0];
+      if (fixed || params.configId !== selector.id) throw new Error('unexpected model control');
+      result = { configOptions: [{ ...selector, currentValue: params.value }] };
       break;
     case 'session/prompt':
-      send({ method: 'session/update', params: {
-        sessionId: params.sessionId,
-        update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'fixture reply' } },
-      } });
-      result = { stopReason: 'end_turn' };
-      break;
+      void prompt(id, params);
+      continue;
     case 'session/close':
+      bridges.delete(params.sessionId);
       result = {};
       break;
     default:
@@ -67,4 +127,10 @@ for await (const line of createInterface({ input: process.stdin })) {
       continue;
   }
   send({ id, result });
+  if (method === 'session/load' && dynamic) {
+    setTimeout(() => send({ method: 'session/update', params: {
+      sessionId: params.sessionId,
+      update: { sessionUpdate: 'config_option_update', configOptions: changed },
+    } }), 10);
+  }
 }

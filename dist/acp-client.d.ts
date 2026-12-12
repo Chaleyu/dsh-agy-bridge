@@ -28,6 +28,7 @@ export declare class AcpWorkerClient {
     #private;
     constructor(opts: {
         agyPath: string;
+        onConfigModels?: (models: AcpAvailableModel[]) => void;
         driver?: AgentDriver;
         cwd?: string;
         startupTimeoutMs: number;

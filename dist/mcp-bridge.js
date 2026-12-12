@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import http from 'node:http';
+import manifest from '../package.json' with { type: 'json' };
 export const MCP_SERVER_NAME = 'dsh';
 const TOKEN_HEADER = 'x-dsh-mcp-token';
 /** Truncate UTF-8 text to at most `maxBytes` without splitting multi-byte code points. */
@@ -226,7 +227,7 @@ export class McpSessionEndpoint {
             sendResult({
                 protocolVersion: requestedVersion,
                 capabilities: { tools: {} },
-                serverInfo: { name: MCP_SERVER_NAME, version: '0.2.1' },
+                serverInfo: { name: MCP_SERVER_NAME, version: manifest.version },
             });
             return;
         }
@@ -351,10 +352,17 @@ export class LoopbackMcpBridge {
                 resolve(this.#url);
             });
         });
-        return this.#listenPromise;
+        try {
+            return await this.#listenPromise;
+        }
+        finally {
+            this.#listenPromise = undefined;
+        }
     }
     async createSessionEndpoint(opts) {
         const url = await this.ensureStarted();
+        if (this.#url !== url)
+            throw new Error('MCP bridge closed during startup');
         const token = crypto.randomBytes(24).toString('hex');
         const endpoint = new McpSessionEndpoint({
             token,
@@ -369,6 +377,7 @@ export class LoopbackMcpBridge {
         return endpoint;
     }
     async close() {
+        await this.#listenPromise?.catch(() => { });
         for (const endpoint of this.#endpoints.values()) {
             endpoint.dispose();
         }
@@ -378,7 +387,10 @@ export class LoopbackMcpBridge {
         this.#url = undefined;
         this.#listenPromise = undefined;
         if (srv) {
-            await new Promise((resolve) => srv.close(() => resolve()));
+            await new Promise((resolve) => {
+                srv.close(() => resolve());
+                srv.closeAllConnections();
+            });
         }
     }
     #handleHttpRequest(req, res) {

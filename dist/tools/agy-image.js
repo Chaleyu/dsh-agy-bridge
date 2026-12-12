@@ -403,7 +403,7 @@ export async function generateAgyImage(deps, request, signal) {
     catch (error) {
         return { ...base, code: 'AGY_ERROR', error: error instanceof Error ? error.message : String(error) };
     }
-    const family = request.model?.trim() || cfg.imageModel || cfg.defaultModel;
+    const family = request.model?.trim() || cfg.imageModel || adapter.defaultModelId();
     const model = family ? adapter.catalog.resolveRawModelId(family, effort) : '';
     base.model = model;
     if (!model) {

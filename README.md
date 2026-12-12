@@ -51,7 +51,10 @@ agy acp --stdio  ←→  LoopbackMcpBridge (127.0.0.1, 随机 Token)
 | 模块 | 职责 |
 | --- | --- |
 | `src/acp-client.ts`、`src/mcp-bridge.ts` | 官方 `agy acp --stdio` JSON-RPC 与回环 MCP 反向桥 |
-| `src/worker-pool.ts`、`src/adapter.ts` | ACP 热会话池、全局并发、空闲回收、会话恢复与适配器 |
+| `src/adapter.ts`、`src/worker-pool.ts` | DSH 模型适配、同一会话串行执行、跨后端并发调度 |
+| `src/acp-transport.ts`、`src/session-runtime.ts` | ACP 连接、进程替换、会话恢复、空闲回收 |
+| `src/turn-queue.ts`、`src/turn-usage.ts` | 流式事件队列与逐步用量统计 |
+| `src/model-discovery.ts`、`src/acp-models.ts` | 模型目录刷新、失败重试与 ACP 模型选项解析 |
 | `src/session-sync.ts`、`src/trajectory-db.ts` | 多轮上下文同步与轨迹恢复 |
 | `src/catalog.ts`、`src/binary.ts` | 模型目录发现、官方二进制定位与账单保护环境 |
 | `src/tools/*` | 深度搜索、子代理/委派指南、识图与官方 CLI 生图 |
@@ -234,21 +237,24 @@ agy 不是唯一的 ACP 后端。Host 半边启动时会扫描 PATH（含 `/opt/
 | `opencode` | `opencode-acp` | 直接 stdio |
 | `claude-code-acp` / `claude-agent-acp` | `claude-acp` | 直接 stdio |
 
-每个后端共用同一个 adapter、driver 接缝和全局信号量，所以它们**同时存在**而不是互相
-挤占。`additionalAcpAgents` 留空表示自动挂载所有探测到的后端；填 id 列表（如
-`['codex']`）则只挂这些；填 `['none']` 则退化为只挂 agy。每个后端有自己的
-信号量与模型目录缓存文件（`dsh-acp-bridge-catalog-<id>.json`），所以一个后端的
-慢握手或坏目录不会污染另一个；探测超时 1.5 s，超时后该 provider 先空列表，后续
-调用会自动重试。某个后端起不来只体现为该 provider 的 error，不会拖垮启动。
+每个后端有独立的连接、会话和模型缓存。所有后端共用 `poolSize` 控制的并发额度。
+`additionalAcpAgents` 留空时自动挂载所有可用后端，填写 `['codex']` 时额外挂载 Codex，
+填写 `['none']` 时只挂载 agy。
+
+首次打开菜单会立即显示磁盘缓存，并在后台查询后端。没有缓存时，菜单最多等待 250 毫秒。
+查询完成后，菜单自动更新。目录在最近一次成功更新 5 分钟后自动刷新。
+连接失败时保留上一次的列表，15 秒后自动重试，连续失败时等待时间逐次翻倍，最长 5 分钟。
+后端明确返回空目录时，会清除失效模型和订阅标识。图片输入能力以 ACP 握手结果为准。
 
 工具层（`agy_web_search` / `read_image_agy` / `agy_image` / `subagent_agy_ui`）
 仍然只走 agy；其它后端作为主对话模型使用。
 
 ## 模型与思考档位
 
-`agy acp` 返回的原始模型（如 `gemini-...-low/medium/high/xhigh`）会被合并为模型族：
-选择器只显示族名，思考档位作为 reasoning effort 暴露（`Low` / `Medium` / `High` / `XHigh`）。
-`defaultEffort` 只影响辅助调用与未显式指定 effort 的调用；主对话仍由 DSH 的模型/档位选择决定。
+模型菜单合并 `models` 和 `configOptions`。例如，`x[low]` 和 `x[high]` 在菜单中归入 `x`，
+可以通过推理档位切换。若后端同时提供 `x[high]` 和 `x-high`，选择 High 会使用 `x[high]`，
+也可单独选择 `x-high`。后端提供基础模型时，未指定档位且未配置默认档位的请求会使用基础模型。
+当前会话收到 `config_option_update` 后会同步可用模型和选择器。
 
 ## 工具
 

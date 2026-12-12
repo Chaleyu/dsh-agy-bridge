@@ -5,7 +5,7 @@ Single source of truth for the host and client contracts of dsh-acp-bridge. Keep
 ## Supported dsh
 
 - `engines.dsh` is `>=0.2.3-alpha.2 <0.3.0-0`.
-- Verified against the installed desktop profile (0.2.3-alpha.2) and the source clone `~/dev/deepseek-harness` (0.2.3-alpha.4).
+- Verified against the installed desktop profile (0.2.3-alpha.2) and the source clone `~/Git/deepseek-harness` (0.2.3-alpha.4).
 
 ## Client slot contracts
 
@@ -27,6 +27,13 @@ Single source of truth for the host and client contracts of dsh-acp-bridge. Keep
 - claude: `@zed-industries/claude-code-acp` adapter binary.
 - codex: `@agentclientprotocol/codex-acp` (homebrew).
 - `additionalAcpAgents`: empty mounts every detected agent, `none` mounts agy only.
+
+## ACP runtime
+
+- Each backend owns a transport, catalog and refresh timer. All inference paths share the configured semaphore. A suspended MCP tool call releases its permit before the host runs the tool.
+- The menu returns cached entries immediately or waits up to 250 ms for a cold catalog. Fresh entries expire after five minutes. Failed probes retry after 15 seconds with exponential backoff capped at five minutes. Transport failures preserve cached entries. An explicit empty catalog clears models and tier.
+- Model selection merges legacy `models` with grouped or flat `configOptions`. A shared ID uses `session/set_model`. Selector-only IDs use `session/set_config_option`. For duplicate effort spellings, `x[high]` owns the High choice and `x-high` stays selectable.
+- `config_option_update` refreshes session controls even between prompts. Image input follows the ACP handshake. See the host's `packages/acp/acp/src/session.ts` and `index.ts`. Changed catalogs notify `llm/models-updated` consumed by `packages/client/ui-model-selection/src/client/service.ts`.
 
 ## Verification gates
 

@@ -5,6 +5,7 @@ import { type Semaphore } from './concurrency.js';
 import { LoopbackMcpBridge } from './mcp-bridge.js';
 import type { ImageBytesLoader } from './session-sync.js';
 import type { AgyAuxTextOptions, AgyVisionOptions, ResolvedBridgeConfig } from './types.js';
+import type { CatalogEvents } from './model-discovery.js';
 import { AgyWorkerPool } from './worker-pool.js';
 /**
  * Resolve after `ms` at the latest. The awaited promise is intentionally left
@@ -12,17 +13,9 @@ import { AgyWorkerPool } from './worker-pool.js';
  * discovery it started still lands in the catalog for the next menu open.
  */
 export declare function withDeadline(promise: Promise<unknown>, ms: number): Promise<void>;
-/**
- * Native DeepSeek Harness `LlmAdapter` backed exclusively by the local official
- * Antigravity CLI (`agy acp --stdio`) and a loopback Streamable-HTTP Eager MCP bridge.
- *
- * Every Antigravity call in this plugin (main conversation, deep search,
- * subagents, image understanding, CLI image generation) shares one `Semaphore`,
- * so `poolSize` is a true process-wide concurrency limit.
- */
 export declare class AgyAcpAdapter extends LlmAdapter {
     #private;
-    constructor(opts: {
+    constructor(opts: CatalogEvents & {
         getConfig: () => ResolvedBridgeConfig;
         limiter: Semaphore;
         driver?: AgentDriver;
@@ -35,9 +28,6 @@ export declare class AgyAcpAdapter extends LlmAdapter {
         catalogDeadlineMs?: number;
         mcpBridge?: LoopbackMcpBridge;
         loadImage?: ImageBytesLoader;
-        onCatalogError?: (error: string | undefined) => void;
-        onCatalogLoaded?: () => void;
-        onTierUpdated?: (tierName: string | undefined) => void;
     });
     get driver(): AgentDriver;
     get catalog(): AgyModelCatalog;

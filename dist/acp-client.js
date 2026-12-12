@@ -53,6 +53,7 @@ function createDeferred() {
  */
 export class AcpWorkerClient {
     #agyPath;
+    #onConfigModels;
     #driver;
     #cwd;
     #startupTimeoutMs;
@@ -70,6 +71,7 @@ export class AcpWorkerClient {
     #starting;
     constructor(opts) {
         this.#agyPath = opts.agyPath;
+        this.#onConfigModels = opts.onConfigModels;
         this.#driver = opts.driver ?? agyDriver;
         this.#proxy = opts.proxy;
         if (opts.cwd) {
@@ -152,9 +154,15 @@ export class AcpWorkerClient {
         const res = (await this.#rpc('session/new', this.#sessionParams(opts), this.#startupTimeoutMs));
         if (!res?.sessionId)
             throw new Error(this.#driver.id + ' returned no ACP session id');
-        const models = readSessionModels(res, this.#driver.id);
+        const session = this.#sessions.get(res.sessionId);
+        if (!session)
+            throw new Error('ACP session closed during creation');
+        const models = readSessionModels(session.pendingOptions
+            ? { models: res.models && { availableModels: res.models.availableModels }, configOptions: session.pendingOptions }
+            : res, this.#driver.id);
         this.#sessions.set(res.sessionId, {
-            modelConfigId: models.modelConfigId,
+            configId: models.configId,
+            legacy: res.models,
             currentModelId: models.currentModelId,
             endpoint: opts.endpoint,
             ...(opts.allowedBuiltinTools && opts.allowedBuiltinTools.length > 0
@@ -187,13 +195,25 @@ export class AcpWorkerClient {
         await this.start();
         if (this.#sessions.has(opts.sessionId))
             throw new Error('ACP session is already attached');
-        this.#sessions.set(opts.sessionId, { endpoint: opts.endpoint });
+        this.#sessions.set(opts.sessionId, { endpoint: opts.endpoint, loading: true });
         try {
             const state = await this.#rpc('session/load', { sessionId: opts.sessionId, ...this.#sessionParams(opts) }, this.#startupTimeoutMs);
-            const models = readSessionModels(state ?? {}, this.#driver.id);
             const session = this.#sessions.get(opts.sessionId);
-            session.modelConfigId = models.modelConfigId;
-            session.currentModelId = models.currentModelId;
+            if (!session)
+                throw new Error('ACP session closed during load');
+            session.loading = false;
+            session.legacy = state?.models;
+            if (session.pendingOptions) {
+                this.#updateOptions(opts.sessionId, session.pendingOptions);
+                session.pendingOptions = undefined;
+            }
+            if (!session.updated) {
+                const models = readSessionModels(state ?? {}, this.#driver.id);
+                session.configId = models.configId;
+                session.currentModelId = models.currentModelId;
+                if (state?.models?.availableModels || models.configId)
+                    this.#onConfigModels?.(models.availableModels);
+            }
         }
         catch (error) {
             this.#sessions.delete(opts.sessionId);
@@ -202,16 +222,41 @@ export class AcpWorkerClient {
     }
     async setModel(sessionId, rawModelId) {
         const session = this.#sessions.get(sessionId);
-        if (session?.currentModelId === rawModelId)
+        if (!session)
+            throw new Error('ACP session is not attached');
+        if (session.currentModelId === rawModelId)
             return;
-        if (session?.modelConfigId) {
-            await this.#rpc('session/set_config_option', { sessionId, configId: session.modelConfigId, value: rawModelId }, this.#startupTimeoutMs);
+        session.updated = false;
+        if (session.configId && !session.legacy?.availableModels?.some(model => model.modelId === rawModelId)) {
+            const response = await this.#rpc('session/set_config_option', { sessionId, configId: session.configId, value: rawModelId }, this.#startupTimeoutMs);
+            if (!session.updated && response?.configOptions)
+                this.#updateOptions(sessionId, response.configOptions);
         }
         else {
             await this.#rpc('session/set_model', { sessionId, modelId: rawModelId }, this.#startupTimeoutMs);
         }
-        if (session)
+        if (!session.updated || !session.currentModelId)
             session.currentModelId = rawModelId;
+    }
+    #updateOptions(sessionId, configOptions) {
+        const session = this.#sessions.get(sessionId);
+        if (!session || !Array.isArray(configOptions))
+            return;
+        // Updates for unrelated controls must not synthesize an "Agent default" model.
+        const models = readSessionModels({
+            models: session.legacy && { availableModels: session.legacy.availableModels },
+            configOptions,
+        }, this.#driver.id);
+        if (!models.configId)
+            return;
+        if (session.loading) {
+            session.pendingOptions = configOptions;
+            return;
+        }
+        session.updated = true;
+        session.configId = models.configId;
+        session.currentModelId = models.currentModelId;
+        this.#onConfigModels?.(models.availableModels);
     }
     setStreamCallbacks(sessionId, callbacks) {
         const session = this.#sessions.get(sessionId);
@@ -253,7 +298,16 @@ export class AcpWorkerClient {
         }
     }
     async closeSession(sessionId) {
+        const session = this.#sessions.get(sessionId);
+        if (!session)
+            return;
         this.#sessions.delete(sessionId);
+        if (session.promptId !== undefined) {
+            this.cancelPrompt(sessionId);
+            const pending = this.#pendingRpcs.get(session.promptId);
+            this.#pendingRpcs.delete(session.promptId);
+            pending?.reject(new Error('ACP session closed'));
+        }
         if (!this.alive)
             return;
         try {
@@ -307,7 +361,7 @@ export class AcpWorkerClient {
                     this.#handleIncomingMessage(parsed);
                 }
                 catch (err) {
-                    this.#handleFatalClose(new Error(`Malformed JSON-RPC frame from agy: ${String(err)}`));
+                    this.#handleFatalClose(new Error(`Malformed JSON-RPC frame from ${this.#driver.id}: ${String(err)}`));
                     break;
                 }
             }
@@ -337,10 +391,16 @@ export class AcpWorkerClient {
             return;
         }
         if (msg.method === 'session/update') {
-            if (!session || typeof sessionId !== 'string' || session.promptId === undefined)
+            if (!session || typeof sessionId !== 'string')
                 return;
             const update = (msg.params?.update ?? {});
             const kind = update.sessionUpdate;
+            if (kind === 'config_option_update') {
+                this.#updateOptions(sessionId, update.configOptions);
+                return;
+            }
+            if (session.promptId === undefined)
+                return;
             if (kind === 'agent_thought_chunk' && update.content?.type === 'text' && update.content.text) {
                 session.callbacks?.onThoughtDelta?.(update.content.text);
                 return;
@@ -387,6 +447,13 @@ export class AcpWorkerClient {
                 pending.reject(new Error(`ACP RPC error (${String(msg.error.code ?? 'unknown')}): ${errMsg}`));
             }
             else {
+                // A single stdout chunk can contain both the reply and a config update.
+                // Reserve the ID synchronously, before the createSession continuation runs.
+                if (pending.method === 'session/new') {
+                    const id = msg.result?.sessionId;
+                    if (id)
+                        this.#sessions.set(id, { loading: true });
+                }
                 pending.resolve(msg.result);
             }
         }
@@ -397,7 +464,7 @@ export class AcpWorkerClient {
         }
         const id = ++this.#rpcId;
         const deferred = createDeferred();
-        this.#pendingRpcs.set(id, deferred);
+        this.#pendingRpcs.set(id, { ...deferred, method });
         let timer;
         if (timeoutMs && timeoutMs > 0) {
             timer = setTimeout(() => {

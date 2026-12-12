@@ -75,12 +75,13 @@ test('delegation guide is wrapped and stripped without touching other prompt tex
   assert.equal(stripDelegationGuide('no guide here'), 'no guide here');
 });
 
-test('one catalog cache file per ACP backend', async () => {
+test('one catalog cache file per ACP backend', async (t) => {
   const os = await import('node:os');
   const path = await import('node:path');
   const fsp = await import('node:fs');
   const { AgyModelCatalog } = await import('../dist/catalog.js');
   const dir = fsp.mkdtempSync(path.join(os.tmpdir(), 'acp-cat-'));
+  t.after(() => fsp.rmSync(dir, { recursive: true, force: true }));
   const agy = new AgyModelCatalog({ cacheDir: dir, cacheFile: 'agy.json' });
   agy.update([{ modelId: 'model-a', name: 'Model A' }]);
   const codex = new AgyModelCatalog({ cacheDir: dir, cacheFile: 'codex.json' });
@@ -112,20 +113,36 @@ test('an empty backend list means every detected agent, none means agy only', as
   assert.deepEqual(resolveBridgeConfig({ additionalAcpAgents: ['codex'] }).additionalAcpAgents, ['codex']);
 });
 
-test('bracketed effort tiers collapse into one family', async () => {
-  const { buildCatalogEntries } = await import('../dist/catalog.js');
-  const entries = buildCatalogEntries([
+test('bracketed effort tiers collapse into one family and preserve an advertised base route', async (t) => {
+  const { mkdtemp, rm } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { AgyModelCatalog } = await import('../dist/catalog.js');
+  const dir = await mkdtemp(join(tmpdir(), 'acp-family-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const catalog = new AgyModelCatalog(dir);
+  const { entries } = catalog.update([
     { modelId: 'gpt-6.2-sol[low]', name: '6.2 Sol (low)' },
     { modelId: 'gpt-6.2-sol[high]', name: '6.2 Sol (high)' },
     { modelId: 'gpt-6.2-astra[xhigh]', name: '6.2 Astra (xhigh)' },
     { modelId: 'gpt-6.2-astra[ultra]', name: '6.2 Astra (ultra)' },
+    { modelId: 'gpt-6.2-sol', name: '6.2 Sol' },
   ]);
   const ids = entries.map((entry) => entry.id);
   assert.deepEqual(ids, ['gpt-6.2-sol', 'gpt-6.2-astra'], 'tiers collapse per family');
   const sol = entries[0];
   assert.deepEqual([...sol.effortToRawModelId.keys()], ['low', 'high']);
   assert.equal(sol.name, '6.2 Sol');
+  assert.equal(catalog.resolveRawModelId(sol.id), 'gpt-6.2-sol');
+  assert.equal(catalog.resolveRawModelId(sol.id, 'high'), 'gpt-6.2-sol[high]');
   assert.deepEqual([...entries[1].effortToRawModelId.keys()], ['xhigh', 'ultra']);
+  const variants = ['x-high', 'x[high]', 'x-low'].map(modelId => ({ modelId, name: modelId }));
+  for (const order of [variants, variants.toReversed()]) {
+    const snapshot = catalog.update(order);
+    assert.deepEqual(snapshot.entries.map(entry => entry.id), ['x', 'x-high']);
+    assert.equal(catalog.resolveRawModelId('x', 'high'), 'x[high]');
+    assert.equal(catalog.resolveRawModelId('x-high'), 'x-high');
+  }
 });
 
 test('image sniffing identifies PNG dimensions', () => {

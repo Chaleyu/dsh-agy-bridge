@@ -27,6 +27,7 @@ export declare class AgyModelCatalog {
     #private;
     constructor(opts?: string | AgyModelCatalogOptions);
     get snapshot(): CatalogSnapshot | undefined;
+    get hasLiveModels(): boolean;
     get tier(): AcpSubscriptionTier | undefined;
     /**
      * First advertised model family. Used by auxiliary calls (search, image
@@ -36,7 +37,7 @@ export declare class AgyModelCatalog {
      */
     defaultModelId(): string | undefined;
     recordContextWindow(modelId: string, size: number): void;
-    update(rawModels: readonly AcpAvailableModel[], tier?: AcpSubscriptionTier): CatalogSnapshot;
+    update(rawModels: readonly AcpAvailableModel[], tier?: AcpSubscriptionTier, image?: boolean): CatalogSnapshot;
     toLlmModelInfos(provider: string): LlmModelInfo[];
     /**
      * Map a DSH `(model, reasoningEffort)` pair to the exact ACP `modelId` accepted by `agy`.

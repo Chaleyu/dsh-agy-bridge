@@ -1,1485 +1,21 @@
-import fs from 'node:fs';
-import { ToolCallId } from '@deepseek-ai/dsh-llm';
-import type {
-  GenerateOptions,
-  StreamChunk,
-  TokenUsage,
-} from '@deepseek-ai/dsh-llm';
-import { AcpWorkerClient, type AcpAgentCapabilitiesSummary, type AcpStreamCallbacks } from './acp-client.js';
+import type { GenerateOptions, StreamChunk } from '@deepseek-ai/dsh-llm';
+import { SharedTransport } from './acp-transport.js';
+import type { AgyModelCatalog } from './catalog.js';
 import { Semaphore, waitWithSignal } from './concurrency.js';
 import type { AgentDriver } from './driver.js';
-import { agyDriver } from './drivers/agy.js';
-import type { AgyModelCatalog } from './catalog.js';
-import {
-  computeToolsFingerprint,
-  type LoopbackMcpBridge,
-  type McpSessionEndpoint,
-} from './mcp-bridge.js';
-import {
-  buildIncrementalPromptParts,
-  buildInitialTurnPromptParts,
-  buildMcpToolResultContent,
-  computeHistoryPrefixDigest,
-  extractReplayMetadata,
-  extractSystemPrompt,
-  formatHarnessGuidelines,
-  planSessionSync,
-  type ImageBytesLoader,
-} from './session-sync.js';
-import {
-  convertDshMessagesToAgySteps,
-  hydrateAgyConversationDb,
-  repairAgyConversationDbTail,
-  resolveAgyConversationDbPath,
-  splitMessagesForTrajectorySync,
-} from './trajectory-db.js';
-import type {
-  AcpPromptPart,
-  AcpPromptResponse,
-  AcpPromptUsage,
-  AgyAuxTextOptions,
-  AgyReplayMetadata,
-  AgyVisionOptions,
-  PendingMcpToolCall,
-  ResolvedBridgeConfig,
-} from './types.js';
-
-type TurnQueueEvent =
-  | { kind: 'thought'; text: string }
-  | { kind: 'text'; text: string }
-  | { kind: 'tool-batch'; calls: PendingMcpToolCall[] }
-  | { kind: 'prompt-done'; response: AcpPromptResponse }
-  | { kind: 'error'; error: Error }
-  | { kind: 'aborted'; reason: Error };
-
-class AsyncEventQueue<T> {
-  readonly #items: T[] = [];
-  readonly #waiters: Array<(result: IteratorResult<T>) => void> = [];
-  #closed = false;
-
-  push(item: T): void {
-    if (this.#closed) return;
-    const waiter = this.#waiters.shift();
-    if (waiter) {
-      waiter({ value: item, done: false });
-    } else {
-      this.#items.push(item);
-    }
-  }
-
-  close(): void {
-    if (this.#closed) return;
-    this.#closed = true;
-    while (this.#waiters.length > 0) {
-      const waiter = this.#waiters.shift()!;
-      waiter({ value: undefined as unknown as T, done: true });
-    }
-  }
-
-  async next(): Promise<IteratorResult<T>> {
-    if (this.#items.length > 0) {
-      return { value: this.#items.shift()!, done: false };
-    }
-    if (this.#closed) {
-      return { value: undefined as unknown as T, done: true };
-    }
-    return new Promise<IteratorResult<T>>((resolve) => {
-      this.#waiters.push(resolve);
-    });
-  }
-}
-
-async function waitForSqliteWalClear(dbPath: string, maxWaitMs = 800): Promise<void> {
-  const walPath = `${dbPath}-wal`;
-  const deadline = Date.now() + maxWaitMs;
-  while (fs.existsSync(walPath) && Date.now() < deadline) {
-    await new Promise<void>((r) => setTimeout(r, 25));
-  }
-}
-
-export function mapAcpUsageToDsh(usage?: AcpPromptUsage): TokenUsage | undefined {
-  if (!usage) return undefined;
-  const inputTokens = Math.max(0, Math.round(usage.inputTokens ?? 0));
-  const rawOutput = Math.max(0, Math.round(usage.outputTokens ?? 0));
-  const cacheReadTokens =
-    typeof usage.cachedReadTokens === 'number'
-      ? Math.max(0, Math.round(usage.cachedReadTokens))
-      : 0;
-  const cacheWriteTokens =
-    typeof usage.cachedWriteTokens === 'number'
-      ? Math.max(0, Math.round(usage.cachedWriteTokens))
-      : 0;
-  const reasoningTokens =
-    typeof usage.thoughtTokens === 'number'
-      ? Math.max(0, Math.round(usage.thoughtTokens))
-      : undefined;
-  const knownPrompt = inputTokens + cacheReadTokens + cacheWriteTokens;
-  const rawTotal =
-    typeof usage.totalTokens === 'number' ? Math.max(0, Math.round(usage.totalTokens)) : undefined;
-  // Preserve @deepseek-ai/dsh-token-meter invariants:
-  // `reasoningTokens <= outputTokens` and `totalTokens === knownPrompt + outputTokens`.
-  const outputTokens =
-    reasoningTokens !== undefined &&
-    reasoningTokens > 0 &&
-    rawTotal !== undefined &&
-    rawTotal === knownPrompt + rawOutput + reasoningTokens
-      ? rawOutput + reasoningTokens
-      : Math.max(rawOutput, reasoningTokens ?? 0);
-  const totalTokens = knownPrompt + outputTokens;
-
-  return {
-    inputTokens,
-    outputTokens,
-    totalTokens,
-    cacheReadTokens,
-    cacheWriteTokens,
-    ...(typeof reasoningTokens === 'number' ? { reasoningTokens } : {}),
-  };
-}
-
-export const IMPLICIT_CACHE_TTL_MS = 3_300_000;
-export const MAX_EMPTY_OUTPUT_RETRIES = 2;
-
-function mergeContinuationUsage(
-  finalUsage: TokenUsage | undefined,
-  priorOutputTokens: number,
-  priorReasoningTokens: number,
-  fallbackUsage: TokenUsage | undefined,
-): TokenUsage | undefined {
-  if (!finalUsage) {
-    if (!fallbackUsage) return undefined;
-    if (priorOutputTokens <= fallbackUsage.outputTokens) return fallbackUsage;
-    const promptTokens =
-      fallbackUsage.inputTokens +
-      (fallbackUsage.cacheReadTokens ?? 0) +
-      (fallbackUsage.cacheWriteTokens ?? 0);
-    const outputTokens = priorOutputTokens;
-    const reasoningTokens =
-      fallbackUsage.reasoningTokens !== undefined || priorReasoningTokens > 0
-        ? Math.min(outputTokens, priorReasoningTokens)
-        : undefined;
-    return {
-      ...fallbackUsage,
-      outputTokens,
-      totalTokens: promptTokens + outputTokens,
-      ...(reasoningTokens !== undefined ? { reasoningTokens } : {}),
-    };
-  }
-  if (priorOutputTokens <= 0 && priorReasoningTokens <= 0) {
-    return finalUsage;
-  }
-  const promptTokens =
-    finalUsage.inputTokens +
-    (finalUsage.cacheReadTokens ?? 0) +
-    (finalUsage.cacheWriteTokens ?? 0);
-  const outputTokens = finalUsage.outputTokens + priorOutputTokens;
-  const hasReasoning =
-    typeof finalUsage.reasoningTokens === 'number' || priorReasoningTokens > 0;
-  const reasoningTokens = hasReasoning
-    ? Math.min(outputTokens, (finalUsage.reasoningTokens ?? 0) + priorReasoningTokens)
-    : undefined;
-  return {
-    ...finalUsage,
-    outputTokens,
-    totalTokens: promptTokens + outputTokens,
-    ...(reasoningTokens !== undefined ? { reasoningTokens } : {}),
-  };
-}
-
-export interface InFlightTurnUsageState {
-  emittedInput: number;
-  emittedOutput: number;
-  emittedCacheRead: number;
-  emittedCacheWrite: number;
-  emittedReasoning: number;
-  emittedSteps: number;
-  toolBatchCount: number;
-  pendingStepUsed?: number;
-  lastStepUsed?: number;
-  finalStepObservedUsed?: number;
-  compactionDetected?: boolean;
-  estimatedPrevTotalTokens?: number;
-  pendingInputDeltaTokens?: number;
-}
-
-export function createInFlightTurnUsageState(): InFlightTurnUsageState {
-  return {
-    emittedInput: 0,
-    emittedOutput: 0,
-    emittedCacheRead: 0,
-    emittedCacheWrite: 0,
-    emittedReasoning: 0,
-    emittedSteps: 0,
-    toolBatchCount: 0,
-  };
-}
-
-function estimatePromptPartsTokens(parts: readonly { type: string; text?: string }[]): number {
-  let chars = 0;
-  for (const part of parts) {
-    if (part.type === 'text' && part.text) {
-      chars += part.text.length;
-    } else {
-      chars += 1024;
-    }
-  }
-  return Math.max(1, Math.ceil(chars / 4));
-}
-
-/**
- * Estimate single-step `TokenUsage` for an intermediate tool-calling step (`j < K`)
- * from ACP's real-time `usage_update.used` count (or prompt-delta fallback when omitted)
- * so DSH's context-occupancy meter reflects single-step context pressure while preserving
- * exact end-of-turn cumulative billing and cache-hit ratios.
- */
-export function estimateIntermediateStepUsage(opts: {
-  stepUsedTokens: number;
-  emittedOutputChars: number;
-  emittedThoughtChars?: number;
-  cachedPromptBaseline: number;
-  authoritative?: boolean;
-}): { usage: TokenUsage; nextCachedPromptBaseline: number; compacted: boolean } {
-  const stepUsed = Math.max(0, Math.round(opts.stepUsedTokens));
-  const estOutput =
-    stepUsed === 0
-      ? 0
-      : Math.min(
-          Math.floor(stepUsed * 0.25),
-          Math.max(1, Math.ceil(Math.max(0, opts.emittedOutputChars) / 4)),
-        );
-  const thoughtChars = Math.max(0, opts.emittedThoughtChars ?? 0);
-  const totalOutChars = Math.max(1, opts.emittedOutputChars);
-  const estReasoning =
-    thoughtChars > 0 && estOutput > 0
-      ? Math.min(estOutput, Math.max(1, Math.round((estOutput * thoughtChars) / totalOutChars)))
-      : 0;
-  const stepPrompt = Math.max(0, stepUsed - estOutput);
-  const baseline = Math.max(0, Math.round(opts.cachedPromptBaseline));
-
-  // Detect mid-session / mid-turn internal `agy` `CHECKPOINT` compaction where prompt size
-  // drops sharply (>30% drop from a >=16k baseline): the compacted summary invalidates the
-  // old prefix cache on its first step and establishes `stepPrompt` as the new baseline.
-  const compacted =
-    baseline >= 16_000 && stepPrompt > 0 && stepPrompt < Math.floor(baseline * 0.7);
-  const stepCacheRead = compacted ? 0 : Math.min(stepPrompt, baseline);
-  const stepInput = stepPrompt - stepCacheRead;
-  // When `stepUsedTokens` came from an authoritative `usage_update` frame, anchor directly to
-  // `stepPrompt` so any prior heuristic overshoot cannot ratchet `#cachedPromptBaseline` upward.
-  const nextCachedPromptBaseline =
-    compacted || opts.authoritative ? stepPrompt : Math.max(baseline, stepPrompt);
-
-  return {
-    usage: {
-      inputTokens: stepInput,
-      outputTokens: estOutput,
-      totalTokens: stepPrompt + estOutput,
-      cacheReadTokens: stepCacheRead,
-      cacheWriteTokens: 0,
-      ...(opts.emittedThoughtChars !== undefined ? { reasoningTokens: estReasoning } : {}),
-    },
-    nextCachedPromptBaseline,
-    compacted,
-  };
-}
-
-/**
- * Reconcile ACP's cumulative `session/prompt` end-of-turn usage against intermediate
- * step usages emitted during tool loops so that:
- * 1. Across steps `1..K`, `sum(step.usage)` equals ACP's cumulative turn totals (including cache hit %);
- * 2. Final step `K` reports only step `K`'s single-step prompt size (avoiding `K × context` 100% spikes).
- */
-export function reconcileFinalStepUsage(
-  rawUsage: AcpPromptUsage | undefined,
-  turnState: InFlightTurnUsageState | undefined,
-): { usage: TokenUsage | undefined; nextCachedPromptBaseline: number } {
-  const full = mapAcpUsageToDsh(rawUsage);
-  if (!full) {
-    return { usage: undefined, nextCachedPromptBaseline: 0 };
-  }
-
-  const fullCacheRead = full.cacheReadTokens ?? 0;
-  const fullCacheWrite = full.cacheWriteTokens ?? 0;
-  const fullInput = full.inputTokens;
-  const fullOutput = full.outputTokens;
-  const fullPrompt = fullInput + fullCacheRead + fullCacheWrite;
-  const totalSteps = (turnState?.toolBatchCount ?? 0) + 1;
-
-  if (!turnState || totalSteps <= 1) {
-    return {
-      usage: full,
-      nextCachedPromptBaseline: fullPrompt,
-    };
-  }
-
-  if (turnState.emittedSteps === 0) {
-    const targetPrompt =
-      turnState.lastStepUsed && turnState.lastStepUsed > 0
-        ? Math.min(
-            fullPrompt,
-            Math.max(0, Math.round(turnState.lastStepUsed - fullOutput / totalSteps)),
-          )
-        : Math.round(fullPrompt / totalSteps);
-    const scale = fullPrompt > 0 ? targetPrompt / fullPrompt : 0;
-    const stepCacheRead = Math.round(fullCacheRead * scale);
-    const stepCacheWrite = Math.round(fullCacheWrite * scale);
-    const stepInput = Math.max(0, targetPrompt - stepCacheRead - stepCacheWrite);
-    const stepOutput = Math.round(fullOutput / totalSteps);
-    const stepReasoning =
-      typeof full.reasoningTokens === 'number'
-        ? Math.min(stepOutput, Math.round(full.reasoningTokens / totalSteps))
-        : undefined;
-    return {
-      usage: {
-        inputTokens: stepInput,
-        outputTokens: stepOutput,
-        totalTokens: targetPrompt + stepOutput,
-        cacheReadTokens: stepCacheRead,
-        cacheWriteTokens: stepCacheWrite,
-        ...(stepReasoning !== undefined ? { reasoningTokens: stepReasoning } : {}),
-      },
-      nextCachedPromptBaseline: targetPrompt,
-    };
-  }
-
-  const remOutput = Math.max(0, fullOutput - turnState.emittedOutput);
-  const finalObservedPrompt =
-    turnState.finalStepObservedUsed && turnState.finalStepObservedUsed > 0
-      ? Math.max(0, Math.round(turnState.finalStepObservedUsed - remOutput))
-      : undefined;
-
-  const emittedPrompt =
-    turnState.emittedInput + turnState.emittedCacheRead + turnState.emittedCacheWrite;
-  const missedIntermediateSteps = Math.max(0, turnState.toolBatchCount - turnState.emittedSteps);
-  let targetPrompt = Math.max(0, fullPrompt - emittedPrompt);
-  if (missedIntermediateSteps > 0) {
-    targetPrompt =
-      turnState.lastStepUsed && turnState.lastStepUsed > 0
-        ? Math.min(targetPrompt, Math.round(turnState.lastStepUsed))
-        : Math.round(targetPrompt / (missedIntermediateSteps + 1));
-  }
-  // If `agy` executed a hidden internal `CHECKPOINT` summarization call during the turn,
-  // `fullPrompt - emittedPrompt` includes that hidden 500k call even though the post-checkpoint
-  // final step ran on a much smaller prompt (`finalObservedPrompt`). Clamp only on genuine
-  // checkpoint cliffs so normal sparse-update turns preserve 100% exact cumulative totals.
-  const avgEmittedStepPrompt =
-    turnState.emittedSteps > 0 ? emittedPrompt / turnState.emittedSteps : 0;
-  const checkpointCliff =
-    Boolean(turnState.compactionDetected) ||
-    (avgEmittedStepPrompt >= 16_000 &&
-      finalObservedPrompt !== undefined &&
-      finalObservedPrompt > 0 &&
-      finalObservedPrompt < Math.floor(avgEmittedStepPrompt * 0.7));
-  if (
-    checkpointCliff &&
-    finalObservedPrompt !== undefined &&
-    finalObservedPrompt > 0 &&
-    targetPrompt > Math.round(finalObservedPrompt * 1.25)
-  ) {
-    targetPrompt = finalObservedPrompt;
-  }
-
-  let remInput = Math.max(0, fullInput - turnState.emittedInput);
-  let remCacheRead = Math.max(0, fullCacheRead - turnState.emittedCacheRead);
-  let remCacheWrite = Math.max(0, fullCacheWrite - turnState.emittedCacheWrite);
-  const remPromptSum = remInput + remCacheRead + remCacheWrite;
-
-  if (remPromptSum > targetPrompt && remPromptSum > 0) {
-    const scale = targetPrompt / remPromptSum;
-    remCacheRead = Math.round(remCacheRead * scale);
-    remCacheWrite = Math.round(remCacheWrite * scale);
-    remInput = Math.max(0, targetPrompt - remCacheRead - remCacheWrite);
-  }
-
-  // Prevent final-step `pressureTokens` from collapsing to 0 when intermediate heuristic sub-steps
-  // (e.g. split tool dispatches or mid-turn checkpoint resets) already over-emitted cumulative buckets.
-  const referenceSingleStepPrompt =
-    finalObservedPrompt ??
-    (turnState.lastStepUsed && turnState.lastStepUsed > remOutput
-      ? Math.round(turnState.lastStepUsed - remOutput)
-      : 0);
-  if (
-    referenceSingleStepPrompt > 0 &&
-    remInput + remCacheRead + remCacheWrite < Math.floor(referenceSingleStepPrompt * 0.5)
-  ) {
-    const cacheReadShare = fullPrompt > 0 ? fullCacheRead / fullPrompt : 0;
-    const cacheWriteShare = fullPrompt > 0 ? fullCacheWrite / fullPrompt : 0;
-    remCacheRead = Math.round(referenceSingleStepPrompt * cacheReadShare);
-    remCacheWrite = Math.round(referenceSingleStepPrompt * cacheWriteShare);
-    remInput = Math.max(0, referenceSingleStepPrompt - remCacheRead - remCacheWrite);
-  }
-
-  const stepPrompt = remInput + remCacheRead + remCacheWrite;
-  const remReasoning =
-    typeof full.reasoningTokens === 'number'
-      ? Math.min(remOutput, Math.max(0, full.reasoningTokens - turnState.emittedReasoning))
-      : turnState.emittedSteps > 0
-        ? 0
-        : undefined;
-
-  const observedFinalPrompt =
-    finalObservedPrompt && finalObservedPrompt > 0
-      ? finalObservedPrompt
-      : turnState.lastStepUsed && turnState.lastStepUsed > remOutput
-        ? Math.max(stepPrompt, Math.round(turnState.lastStepUsed - remOutput))
-        : stepPrompt;
-
-  return {
-    usage: {
-      inputTokens: remInput,
-      outputTokens: remOutput,
-      totalTokens: stepPrompt + remOutput,
-      cacheReadTokens: remCacheRead,
-      cacheWriteTokens: remCacheWrite,
-      ...(remReasoning !== undefined ? { reasoningTokens: remReasoning } : {}),
-    },
-    nextCachedPromptBaseline: stepPrompt > 0 || fullCacheRead > 0 ? observedFinalPrompt : 0,
-  };
-}
-
-function isStaleWorkerSpawnError(err: unknown): boolean {
-  const message = err instanceof Error ? err.message : String(err);
-  return (
-    /starting worker/i.test(message) &&
-    /fork\/exec/i.test(message) &&
-    /no such file or directory|ENOENT/i.test(message)
-  );
-}
-
-/** Owns one ACP transport, including its initialization and crash replacement. */
-class SharedTransport {
-  readonly #driver: AgentDriver;
-  #client?: AcpWorkerClient;
-  #opening?: Promise<AcpWorkerClient>;
-  #closed = false;
-
-  constructor(driver: AgentDriver = agyDriver) {
-    this.#driver = driver;
-  }
-
-  async get(cfg: ResolvedBridgeConfig): Promise<AcpWorkerClient> {
-    if (this.#closed) throw new Error('ACP transport disposed');
-    if (this.#opening) return this.#opening;
-    if (this.#client?.alive) return this.#client;
-    this.#opening = this.#open(cfg).finally(() => { this.#opening = undefined; });
-    return this.#opening;
-  }
-
-  async #open(cfg: ResolvedBridgeConfig): Promise<AcpWorkerClient> {
-    await this.#client?.dispose();
-    const agyPath = this.#driver.discoverBinary(cfg.agyPath);
-    const perSession = await this.#driver.supportsSessionPerProcess(agyPath);
-    if (this.#closed) throw new Error('ACP transport disposed');
-    const client = new AcpWorkerClient({
-      agyPath,
-      driver: this.#driver,
-      cwd: cfg.workingDirectory,
-      startupTimeoutMs: cfg.startupTimeoutMs,
-      extraArgs: this.#driver.sessionProcessArgs(perSession),
-      ...(cfg.proxy ? { proxy: cfg.proxy } : {}),
-    });
-    this.#client = client;
-    try {
-      await client.start();
-      return client;
-    } catch (error) {
-      await client.dispose();
-      throw error;
-    }
-  }
-
-  async recycle(stale: AcpWorkerClient): Promise<void> {
-    if (this.#closed) return;
-    if (this.#client === stale) this.#client = undefined;
-    await stale.dispose();
-    await this.#opening?.catch(() => {});
-  }
-
-  async dispose(): Promise<void> {
-    this.#closed = true;
-    await this.#client?.dispose();
-    await this.#opening?.catch(() => {});
-  }
-}
-
-/** Session-local stream, bridge and replay state. */
-export class SessionRuntime {
-  readonly id: string;
-  readonly #getConfig: () => ResolvedBridgeConfig;
-  readonly #mcpBridge: LoopbackMcpBridge;
-  readonly #catalog: AgyModelCatalog;
-  readonly #loadImage?: ImageBytesLoader;
-  readonly #driver: AgentDriver;
-
-  readonly #transport: SharedTransport;
-  readonly #ownsTransport: boolean;
-  readonly #onIdle?: () => void;
-  #client?: AcpWorkerClient;
-  #endpoint?: McpSessionEndpoint;
-  #activeAcpSessionId?: string;
-  #activeRawModelId?: string;
-  #lastToolsFingerprint?: string;
-  #lastHistoryPrefixDigest?: string;
-  #cachedPromptBaseline = 0;
-  #inFlightPrompt?: Promise<AcpPromptResponse>;
-  #inFlightTurnUsage?: InFlightTurnUsageState;
-
-  #busy = false;
-  #lastUsedAt = Date.now();
-  #idleTimer?: NodeJS.Timeout;
-  #boundKey?: string;
-
-  constructor(opts: {
-    id: string;
-    transport?: SharedTransport;
-    onIdle?: () => void;
-    getConfig: () => ResolvedBridgeConfig;
-    mcpBridge: LoopbackMcpBridge;
-    catalog: AgyModelCatalog;
-    loadImage?: ImageBytesLoader;
-    driver?: AgentDriver;
-  }) {
-    this.id = opts.id;
-    this.#driver = opts.driver ?? agyDriver;
-    this.#transport = opts.transport ?? new SharedTransport(this.#driver);
-    this.#ownsTransport = !opts.transport;
-    this.#onIdle = opts.onIdle;
-    this.#getConfig = opts.getConfig;
-    this.#mcpBridge = opts.mcpBridge;
-    this.#catalog = opts.catalog;
-    this.#loadImage = opts.loadImage;
-  }
-
-  get busy(): boolean {
-    return this.#busy;
-  }
-
-  get hasPendingToolTurn(): boolean {
-    return Boolean(this.#inFlightPrompt && (this.#endpoint?.pendingCount ?? 0) > 0);
-  }
-
-  get lastUsedAt(): number {
-    return this.#lastUsedAt;
-  }
-
-  get boundKey(): string | undefined {
-    return this.#boundKey;
-  }
-
-  setBoundKey(key: string | undefined): void {
-    this.#boundKey = key;
-  }
-
-  get activeAcpSessionId(): string | undefined {
-    return this.#activeAcpSessionId;
-  }
-
-  /** Ensure `agy` is started and fetch catalog models via a lightweight probe session if needed. */
-  async probeCatalog(): Promise<AcpAgentCapabilitiesSummary> {
-    const cfg = this.#getConfig();
-    let client = await this.#ensureClient(cfg);
-    let caps = await client.start();
-    if (!this.#catalog.snapshot) {
-      const opened = await this.#createSession(client, cfg, { cwd: cfg.workingDirectory });
-      if (opened.client !== client) {
-        client = opened.client;
-        caps = client.capabilities ?? caps;
-      }
-      const sess = opened.created;
-      if (sess.availableModels.length > 0) {
-        this.#catalog.update(sess.availableModels, sess.tier);
-      } else if (sess.currentModelId) {
-        // ACP servers that advertise no catalog (codex-acp today) still report
-        // the model the session actually runs. Listing that real id keeps the
-        // provider selectable instead of empty, and setModel stays a no-op.
-        this.#catalog.update(
-          [{ modelId: sess.currentModelId, name: sess.currentModelId }],
-          sess.tier,
-        );
-      }
-      await client.closeSession(sess.sessionId);
-    }
-    this.#scheduleIdleTimer(cfg.idleTtlMs);
-    return caps;
-  }
-
-  async *streamTurn(options: GenerateOptions<string>): AsyncGenerator<StreamChunk> {
-    if (options.signal?.aborted) {
-      throw options.signal.reason ?? new Error('Request aborted before start');
-    }
-
-    this.#clearIdleTimer();
-    this.#busy = true;
-    const now = Date.now();
-    // Cloud Code implicit prompt caches on warm ACP sessions routinely survive 15–55 minutes.
-    // Clearing at 4.5 minutes caused irreversible `uncachedInputTokens` spikes on step 1 of resumed loops.
-    if (now - this.#lastUsedAt > IMPLICIT_CACHE_TTL_MS) {
-      this.#cachedPromptBaseline = 0;
-    }
-    this.#lastUsedAt = now;
-
-    const cfg = this.#getConfig();
-    let targetRawModelId = this.#catalog.resolveRawModelId(
-      options.model,
-      options.reasoningEffort,
-    );
-    const toolsFp = computeToolsFingerprint(options.tools);
-    const systemPrompt = extractSystemPrompt(options.messages, options.system);
-
-    try {
-      let client = await this.#ensureClient(cfg);
-
-      const pendingIds = this.#endpoint?.getDispatchedCallIds() ?? new Set<string>();
-      const syncPlan = planSessionSync({
-        messages: options.messages,
-        explicitSystem: options.system,
-        activeAcpSessionId: this.#activeAcpSessionId,
-        lastToolsFingerprint: this.#lastToolsFingerprint,
-        currentToolsFingerprint: toolsFp,
-        lastHistoryPrefixDigest: this.#lastHistoryPrefixDigest,
-        pendingToolCallIds: pendingIds,
-        allowResumeFromReplay:
-          cfg.resumeSessions &&
-          !!options.sessionId &&
-          (options.purpose === undefined || options.purpose === 'compaction'),
-        dshSessionId: options.sessionId,
-        purpose: options.purpose,
-      });
-
-      const priorWarmSessionId = this.#activeAcpSessionId;
-      if (syncPlan.kind !== 'resolve-pending-tools') {
-        const replace = syncPlan.kind !== 'warm-incremental';
-        await this.#abortInFlightTurn(replace);
-        if (replace || !this.#activeAcpSessionId) {
-          this.#endpoint?.dispose();
-          this.#endpoint = undefined;
-        }
-      }
-      let endpoint = await this.#ensureEndpoint(cfg, options);
-      let resumed = false;
-      const reloadSessionId =
-        syncPlan.kind === 'resume-incremental'
-          ? syncPlan.resumeAcpSessionId
-          : syncPlan.kind === 'warm-incremental' && !this.#activeAcpSessionId
-            ? priorWarmSessionId
-            : undefined;
-      let resumedAfterClosingToolTail = false;
-      if (reloadSessionId && client.capabilities?.loadSession) {
-        try {
-          const resumeDbPath = this.#driver.id === 'agy' && resolveAgyConversationDbPath(reloadSessionId);
-          if (resumeDbPath && fs.existsSync(resumeDbPath)) {
-            await waitForSqliteWalClear(resumeDbPath);
-            const repair = repairAgyConversationDbTail({
-              dbPath: resumeDbPath,
-              sessionId: reloadSessionId,
-            });
-            resumedAfterClosingToolTail = repair.appendedClosingStep;
-            if (repair.repaired && repair.remainingSteps === 0) {
-              throw new Error('Repaired session has zero remaining steps');
-            }
-          }
-          await client.loadSession({ sessionId: reloadSessionId, endpoint, cwd: cfg.workingDirectory });
-          this.#activeAcpSessionId = reloadSessionId;
-          resumed = true;
-        } catch {
-          // Even a timed-out load may have received the URL. Revoke it before trajectory rebuild.
-          endpoint?.dispose();
-          this.#endpoint = undefined;
-          endpoint = await this.#ensureEndpoint(cfg, options);
-        }
-      }
-      const queue = new AsyncEventQueue<TurnQueueEvent>();
-      const detachBatch = endpoint?.onNextBatch((calls) => {
-        queue.push({ kind: 'tool-batch', calls });
-      });
-
-      const callbacks: AcpStreamCallbacks = {
-        onThoughtDelta: (text) => queue.push({ kind: 'thought', text }),
-        onTextDelta: (text) => queue.push({ kind: 'text', text }),
-        onUsageUpdate: (used, size) => {
-          this.#catalog.recordContextWindow(targetRawModelId, size);
-          if (used > 0 && this.#inFlightTurnUsage) {
-            this.#inFlightTurnUsage.pendingStepUsed = used;
-            this.#inFlightTurnUsage.lastStepUsed = used;
-            this.#inFlightTurnUsage.finalStepObservedUsed = used;
-          }
-        },
-      };
-
-      const onAbort = () => {
-        const reason =
-          options.signal?.reason instanceof Error
-            ? options.signal.reason
-            : new Error(String(options.signal?.reason ?? 'Request aborted'));
-        if (this.#activeAcpSessionId) {
-          client.cancelPrompt(this.#activeAcpSessionId);
-        }
-        endpoint?.cancelAllPending(reason.message);
-        queue.push({ kind: 'aborted', reason });
-      };
-      options.signal?.addEventListener('abort', onAbort, { once: true });
-
-      let delivered = false;
-      try {
-        if (syncPlan.kind === 'resolve-pending-tools' && this.#inFlightPrompt) {
-          client.setStreamCallbacks(this.#activeAcpSessionId!, callbacks);
-          this.#attachPromptCompletion(this.#inFlightPrompt, queue);
-          let resolvedChars = 0;
-          for (const res of syncPlan.resolutions) {
-            const content = await buildMcpToolResultContent({
-              content: res.content,
-              trailingNotes: res.trailingNotes,
-              loadImage: this.#loadImage,
-              signal: options.signal,
-            });
-            for (const item of content) {
-              resolvedChars += item.type === 'text' ? item.text.length : 1024;
-            }
-            endpoint?.resolveToolCall(res.toolCallId, {
-              content,
-              isError: res.isError,
-            });
-          }
-          if (this.#inFlightTurnUsage) {
-            this.#inFlightTurnUsage.pendingInputDeltaTokens = Math.max(
-              1,
-              Math.ceil(resolvedChars / 4),
-            );
-          }
-        } else {
-          const routingBridgeToolNames =
-            options.purpose !== undefined && !endpoint?.hasTools
-              ? undefined
-              : endpoint?.bridgeToolNames ?? [];
-
-          let latestAnchorMeta: AgyReplayMetadata | undefined;
-          for (let i = options.messages.length - 1; i >= 0; i--) {
-            const candidate = extractReplayMetadata(options.messages[i]!);
-            if (candidate) {
-              latestAnchorMeta = candidate;
-              break;
-            }
-          }
-          const restoreBaselineFromAnchor = (acpSessionId: string) => {
-            if (
-              this.#cachedPromptBaseline === 0 &&
-              latestAnchorMeta?.acpSessionId === acpSessionId &&
-              typeof latestAnchorMeta.cachedPromptBaseline === 'number' &&
-              latestAnchorMeta.cachedPromptBaseline > 0 &&
-              typeof latestAnchorMeta.baselineUpdatedAt === 'number' &&
-              now - latestAnchorMeta.baselineUpdatedAt <= IMPLICIT_CACHE_TTL_MS
-            ) {
-              this.#cachedPromptBaseline = latestAnchorMeta.cachedPromptBaseline;
-            }
-          };
-
-          let promptParts: AcpPromptPart[] | undefined;
-          if (
-            (syncPlan.kind === 'warm-incremental' && this.#activeAcpSessionId) ||
-            (syncPlan.kind === 'resume-incremental' && resumed && this.#activeAcpSessionId)
-          ) {
-            if (resumed || this.#activeRawModelId !== targetRawModelId) {
-              await client.setModel(this.#activeAcpSessionId, targetRawModelId);
-              this.#activeRawModelId = targetRawModelId;
-            }
-            restoreBaselineFromAnchor(this.#activeAcpSessionId);
-            let effectiveTail = syncPlan.tailMessages;
-            if (
-              syncPlan.kind === 'resume-incremental' &&
-              syncPlan.anchorHadToolCalls &&
-              resumedAfterClosingToolTail
-            ) {
-              let firstNonTool = 0;
-              while (firstNonTool < effectiveTail.length && effectiveTail[firstNonTool]!.role === 'tool') {
-                firstNonTool++;
-              }
-              effectiveTail = effectiveTail.slice(firstNonTool);
-            }
-            promptParts = await buildIncrementalPromptParts({
-              tailMessages: effectiveTail,
-              priorSystemPrompt: syncPlan.priorSystemPrompt,
-              loadImage: this.#loadImage,
-              signal: options.signal,
-            });
-            if (resumed && options.purpose !== 'compaction') {
-              const routing = formatHarnessGuidelines(undefined, routingBridgeToolNames ?? false);
-              if (routing) promptParts.unshift({ type: 'text', text: routing });
-            }
-          } else {
-            const opened = await this.#openFreshSession(client, endpoint, options, cfg);
-            targetRawModelId = opened.rawModelId;
-            client = opened.client;
-            const split = splitMessagesForTrajectorySync(options.messages);
-            const freshSessionId = this.#activeAcpSessionId!;
-            const dbPath = split.hasPriorTurns && this.#driver.id === 'agy' && client.capabilities?.loadSession
-              ? resolveAgyConversationDbPath(freshSessionId)
-              : undefined;
-            const convertedSteps = dbPath && fs.existsSync(dbPath)
-              ? convertDshMessagesToAgySteps({
-                  historyMessages: split.historyMessages,
-                  explicitSystem: options.system,
-                  tools: options.tools,
-                  bridgeToolNames: routingBridgeToolNames ?? false,
-                })
-              : [];
-
-            if (convertedSteps.length > 0 && dbPath) {
-              await client.closeSession(freshSessionId);
-              this.#clearActiveSessionState();
-              await waitForSqliteWalClear(dbPath);
-              hydrateAgyConversationDb({
-                dbPath,
-                sessionId: freshSessionId,
-                steps: convertedSteps,
-              });
-              await client.loadSession({
-                sessionId: freshSessionId,
-                endpoint,
-                cwd: cfg.workingDirectory,
-              });
-              await client.setModel(freshSessionId, targetRawModelId);
-              this.#activeAcpSessionId = freshSessionId;
-              this.#activeRawModelId = targetRawModelId;
-
-              const priorSystemPrompt = extractSystemPrompt(
-                options.messages,
-                options.system,
-                split.historyMessages.length,
-              );
-              promptParts = await buildIncrementalPromptParts({
-                tailMessages: split.tailMessages,
-                priorSystemPrompt,
-                loadImage: this.#loadImage,
-                signal: options.signal,
-              });
-              if (options.purpose !== 'compaction') {
-                const routing = formatHarnessGuidelines(
-                  undefined,
-                  routingBridgeToolNames ?? false,
-                );
-                if (routing) promptParts.unshift({ type: 'text', text: routing });
-              }
-            } else {
-              promptParts = await buildInitialTurnPromptParts({
-                historyMessages: split.historyMessages,
-                messages: split.tailMessages,
-                systemPrompt,
-                bridgeToolNames: routingBridgeToolNames,
-                loadImage: this.#loadImage,
-                signal: options.signal,
-              });
-            }
-          }
-
-          const turnUsage = createInFlightTurnUsageState();
-          turnUsage.estimatedPrevTotalTokens = this.#cachedPromptBaseline;
-          turnUsage.pendingInputDeltaTokens = estimatePromptPartsTokens(promptParts);
-          this.#inFlightTurnUsage = turnUsage;
-          if (options.signal?.aborted) throw options.signal.reason;
-          client.setStreamCallbacks(this.#activeAcpSessionId!, callbacks);
-          const promptPromise = client.prompt(
-            this.#activeAcpSessionId!,
-            promptParts,
-            cfg.requestTimeoutMs > 0 ? cfg.requestTimeoutMs : undefined,
-          );
-          this.#inFlightPrompt = promptPromise;
-          promptPromise.then(
-            () => {
-              if (this.#inFlightPrompt === promptPromise) {
-                this.#inFlightPrompt = undefined;
-              }
-            },
-            () => {
-              if (this.#inFlightPrompt === promptPromise) {
-                this.#inFlightPrompt = undefined;
-              }
-            },
-          );
-          this.#attachPromptCompletion(promptPromise, queue);
-        }
-
-        // Stream events out as DSH StreamChunks
-        let nextBlockIndex = 0;
-        let stepOutputChars = 0;
-        let stepThoughtChars = 0;
-        let hasVisibleText = false;
-        let pendingLeadingWhitespace = '';
-        let emptyOutputRetries = 0;
-        let accumulatedRetryOutputTokens = 0;
-        let accumulatedRetryReasoningTokens = 0;
-        let lastEmptyAttemptUsage: TokenUsage | undefined;
-        let openBlock:
-          | { index: number; type: 'reasoning' | 'text'; text: string }
-          | undefined;
-
-        const closeOpenBlock = (): StreamChunk | undefined => {
-          if (!openBlock) return undefined;
-          const chunk: StreamChunk = {
-            type: 'block-end',
-            index: openBlock.index,
-            block:
-              openBlock.type === 'reasoning'
-                ? { type: 'reasoning', text: openBlock.text }
-                : { type: 'text', text: openBlock.text },
-          };
-          openBlock = undefined;
-          return chunk;
-        };
-
-        const buildReplayEnvelope = () => {
-          const historyPrefixDigest = computeHistoryPrefixDigest(
-            options.messages,
-            options.messages.length,
-            options.system,
-          );
-          const meta: AgyReplayMetadata = {
-            version: 1,
-            dshSessionId: options.sessionId,
-            acpSessionId: this.#activeAcpSessionId ?? '',
-            rawModelId: targetRawModelId,
-            syncedMessageCount: options.messages.length + 1,
-            toolsFingerprint: toolsFp,
-            historyPrefixDigest,
-            ...(this.#cachedPromptBaseline > 0
-              ? {
-                  cachedPromptBaseline: this.#cachedPromptBaseline,
-                  baselineUpdatedAt: Date.now(),
-                }
-              : {}),
-          };
-          this.#lastToolsFingerprint = toolsFp;
-          this.#lastHistoryPrefixDigest = historyPrefixDigest;
-          return { response: meta };
-        };
-
-        while (true) {
-          const step = await queue.next();
-          if (step.done) break;
-          const ev = step.value;
-
-          if (ev.kind === 'thought') {
-            if (!hasVisibleText) pendingLeadingWhitespace = '';
-            if (openBlock && openBlock.type !== 'reasoning') {
-              yield closeOpenBlock()!;
-            }
-            if (!openBlock) {
-              openBlock = { index: nextBlockIndex++, type: 'reasoning', text: '' };
-              yield { type: 'block-start', index: openBlock.index, blockType: 'reasoning' };
-            }
-            openBlock.text += ev.text;
-            stepOutputChars += ev.text.length;
-            stepThoughtChars += ev.text.length;
-            yield { type: 'reasoning-delta', index: openBlock.index, text: ev.text };
-            continue;
-          }
-
-          if (ev.kind === 'text') {
-            if (!hasVisibleText) {
-              if (ev.text.trim().length === 0) {
-                pendingLeadingWhitespace += ev.text;
-                continue;
-              }
-              hasVisibleText = true;
-            }
-            const textChunk =
-              pendingLeadingWhitespace.length > 0
-                ? pendingLeadingWhitespace + ev.text
-                : ev.text;
-            pendingLeadingWhitespace = '';
-            if (openBlock && openBlock.type !== 'text') {
-              yield closeOpenBlock()!;
-            }
-            if (!openBlock) {
-              openBlock = { index: nextBlockIndex++, type: 'text', text: '' };
-              yield { type: 'block-start', index: openBlock.index, blockType: 'text' };
-            }
-            openBlock.text += textChunk;
-            stepOutputChars += textChunk.length;
-            yield { type: 'text-delta', index: openBlock.index, text: textChunk };
-            continue;
-          }
-
-          if (ev.kind === 'tool-batch') {
-            pendingLeadingWhitespace = '';
-            const closed = closeOpenBlock();
-            if (closed) yield closed;
-
-            for (const call of ev.calls) {
-              const idx = nextBlockIndex++;
-              const callId = ToolCallId(call.toolCallId);
-              stepOutputChars += call.toolName.length + call.argumentsJson.length;
-              yield { type: 'block-start', index: idx, blockType: 'tool-call' };
-              yield {
-                type: 'tool-call-delta',
-                index: idx,
-                id: callId,
-                name: call.toolName,
-                argumentsDelta: call.argumentsJson,
-              };
-              yield {
-                type: 'block-end',
-                index: idx,
-                block: {
-                  type: 'tool-call',
-                  id: callId,
-                  name: call.toolName,
-                  arguments: call.argumentsJson,
-                },
-              };
-            }
-
-            const turnUsage = this.#inFlightTurnUsage;
-            if (turnUsage) {
-              turnUsage.toolBatchCount += 1;
-              const estOutTokens = Math.max(1, Math.ceil(stepOutputChars / 4));
-              const fallbackStepUsed =
-                (turnUsage.estimatedPrevTotalTokens ?? this.#cachedPromptBaseline) +
-                (turnUsage.pendingInputDeltaTokens ?? 1) +
-                estOutTokens;
-              const hasAuthoritativeUsed =
-                turnUsage.pendingStepUsed !== undefined && turnUsage.pendingStepUsed > 0;
-              const stepUsed = hasAuthoritativeUsed
-                ? turnUsage.pendingStepUsed!
-                : fallbackStepUsed;
-              turnUsage.pendingStepUsed = undefined;
-              turnUsage.finalStepObservedUsed = undefined;
-              turnUsage.pendingInputDeltaTokens = 0;
-
-              if (stepUsed > 0) {
-                const { usage: stepUsage, nextCachedPromptBaseline, compacted } =
-                  estimateIntermediateStepUsage({
-                    stepUsedTokens: stepUsed,
-                    emittedOutputChars: stepOutputChars,
-                    emittedThoughtChars: stepThoughtChars,
-                    cachedPromptBaseline: this.#cachedPromptBaseline,
-                    authoritative: hasAuthoritativeUsed,
-                  });
-                if (compacted) {
-                  turnUsage.compactionDetected = true;
-                }
-                this.#cachedPromptBaseline = nextCachedPromptBaseline;
-                const stepPromptTokens =
-                  stepUsage.inputTokens +
-                  (stepUsage.cacheReadTokens ?? 0) +
-                  (stepUsage.cacheWriteTokens ?? 0);
-                const visibleOutTokens = Math.max(
-                  0,
-                  stepUsage.outputTokens - (stepUsage.reasoningTokens ?? 0),
-                );
-                // Reasoning (`thought`) tokens are not re-injected verbatim as raw prompt text
-                // on subsequent steps; exclude them so fallback steps never drift upward.
-                turnUsage.estimatedPrevTotalTokens = stepPromptTokens + visibleOutTokens;
-                turnUsage.lastStepUsed = stepUsed;
-                turnUsage.emittedInput += stepUsage.inputTokens;
-                turnUsage.emittedOutput += stepUsage.outputTokens;
-                turnUsage.emittedCacheRead += stepUsage.cacheReadTokens ?? 0;
-                turnUsage.emittedCacheWrite += stepUsage.cacheWriteTokens ?? 0;
-                turnUsage.emittedReasoning += stepUsage.reasoningTokens ?? 0;
-                turnUsage.emittedSteps += 1;
-                yield { type: 'usage', usage: stepUsage };
-              }
-            }
-
-            delivered = true;
-            yield {
-              type: 'finish',
-              reason: { kind: 'tool-calls' },
-              replayState: buildReplayEnvelope(),
-            };
-            queue.close();
-            break;
-          }
-
-          if (ev.kind === 'prompt-done') {
-            const turnUsage = this.#inFlightTurnUsage;
-            this.#inFlightTurnUsage = undefined;
-            this.#inFlightPrompt = undefined;
-            const closed = closeOpenBlock();
-            if (closed) yield closed;
-
-            const { usage, nextCachedPromptBaseline } = reconcileFinalStepUsage(
-              ev.response.usage,
-              turnUsage,
-            );
-            if (usage) {
-              this.#cachedPromptBaseline = nextCachedPromptBaseline;
-            }
-
-            // Upstream Gemini occasionally concludes a heavy multi-step tool loop with reasoning
-            // followed only by "\n" or "" (`stopReason: 'end_turn'`). `agy`'s built-in empty-output
-            // check only catches zero-length strings, letting "\n" slip through and swallowing the
-            // user-visible reply. Automatically nudge the exact same warm ACP session to emit the
-            // actual final answer before closing the turn.
-            const canContinueEmptyOutput =
-              !hasVisibleText &&
-              ev.response.stopReason !== 'max_tokens' &&
-              ev.response.stopReason !== 'cancelled' &&
-              emptyOutputRetries < MAX_EMPTY_OUTPUT_RETRIES &&
-              !options.signal?.aborted &&
-              Boolean(this.#activeAcpSessionId) &&
-              client.alive;
-
-            if (canContinueEmptyOutput) {
-              pendingLeadingWhitespace = '';
-              if (usage) {
-                accumulatedRetryOutputTokens += usage.outputTokens;
-                accumulatedRetryReasoningTokens += usage.reasoningTokens ?? 0;
-                lastEmptyAttemptUsage = usage;
-              }
-              emptyOutputRetries += 1;
-              stepOutputChars = 0;
-              stepThoughtChars = 0;
-
-              const continuationParts: AcpPromptPart[] = [
-                {
-                  type: 'text',
-                  text: 'Your previous response contained no visible text output (empty or whitespace only). Provide your complete response directly now without repeating completed tool calls.',
-                },
-              ];
-              const retryTurnUsage = createInFlightTurnUsageState();
-              retryTurnUsage.estimatedPrevTotalTokens = this.#cachedPromptBaseline;
-              retryTurnUsage.pendingInputDeltaTokens = estimatePromptPartsTokens(continuationParts);
-              this.#inFlightTurnUsage = retryTurnUsage;
-
-              const retryPromise = client.prompt(
-                this.#activeAcpSessionId!,
-                continuationParts,
-                cfg.requestTimeoutMs > 0 ? cfg.requestTimeoutMs : undefined,
-              );
-              this.#inFlightPrompt = retryPromise;
-              retryPromise.then(
-                () => {
-                  if (this.#inFlightPrompt === retryPromise) {
-                    this.#inFlightPrompt = undefined;
-                  }
-                },
-                () => {
-                  if (this.#inFlightPrompt === retryPromise) {
-                    this.#inFlightPrompt = undefined;
-                  }
-                },
-              );
-              this.#attachPromptCompletion(retryPromise, queue);
-              continue;
-            }
-
-            pendingLeadingWhitespace = '';
-            const finalUsage = mergeContinuationUsage(
-              usage,
-              accumulatedRetryOutputTokens,
-              accumulatedRetryReasoningTokens,
-              lastEmptyAttemptUsage,
-            );
-            if (finalUsage) {
-              yield { type: 'usage', usage: finalUsage };
-            }
-
-            const stopReason =
-              ev.response.stopReason === 'max_tokens'
-                ? ({ kind: 'max-tokens' } as const)
-                : ({ kind: 'stop' } as const);
-
-            delivered = true;
-            yield {
-              type: 'finish',
-              reason: stopReason,
-              replayState: buildReplayEnvelope(),
-            };
-            queue.close();
-            break;
-          }
-
-          if (ev.kind === 'aborted') {
-            this.#inFlightTurnUsage = undefined;
-            // Preserve #inFlightPrompt so finally -> #abortInFlightTurn() awaits the cancelled
-            // session/prompt flush before closing the session and releasing SQLite locks.
-            queue.close();
-            throw ev.reason;
-          }
-
-          if (ev.kind === 'error') {
-            this.#inFlightTurnUsage = undefined;
-            this.#inFlightPrompt = undefined;
-            queue.close();
-            throw ev.error;
-          }
-        }
-      } finally {
-        options.signal?.removeEventListener('abort', onAbort);
-        detachBatch?.();
-        queue.close();
-        if (this.#activeAcpSessionId) client.setStreamCallbacks(this.#activeAcpSessionId);
-        if (!delivered || options.purpose === 'compaction') {
-          endpoint?.dispose();
-          this.#endpoint = undefined;
-          await this.#abortInFlightTurn(true);
-        }
-      }
-    } finally {
-      this.#busy = false;
-      this.#lastUsedAt = Date.now();
-      this.#scheduleIdleTimer(cfg.idleTtlMs);
-    }
-  }
-
-  /**
-   * Run one auxiliary text/vision turn (search, image understanding) on a
-   * fresh ACP session over the same warm transport. The caller (AgyWorkerPool)
-   * owns the global concurrency slot, so this never bypasses the queue.
-   */
-  async runAuxTurn(opts: {
-    parts: readonly AcpPromptPart[];
-    model?: string;
-    reasoningEffort?: string;
-    signal?: AbortSignal;
-    timeoutMs?: number;
-    builtinTools?: readonly string[];
-    allowedBuiltinTools?: readonly string[];
-  }): Promise<string> {
-    if (opts.signal?.aborted) {
-      throw opts.signal.reason ?? new Error('Request aborted before start');
-    }
-    const cfg = this.#getConfig();
-    let client = await this.#ensureClient(cfg);
-    const family = opts.model?.trim() || cfg.defaultModel || this.#catalog.defaultModelId();
-    if (!family) {
-      throw new Error(
-        'dsh-acp-bridge: no Antigravity model is available. Run `agy login` and make sure `agy acp` advertises models.',
-      );
-    }
-    const rawModelId = this.#catalog.resolveRawModelId(family, opts.reasoningEffort ?? cfg.defaultEffort);
-    const opened = await this.#createSession(client, cfg, {
-      cwd: cfg.workingDirectory,
-      enabledTools: opts.builtinTools ?? [],
-      ...((opts.allowedBuiltinTools ?? opts.builtinTools)
-        ? { allowedBuiltinTools: opts.allowedBuiltinTools ?? opts.builtinTools }
-        : {}),
-    });
-    client = opened.client;
-    const created = opened.created;
-    try {
-      if (created.availableModels.length > 0) {
-        this.#catalog.update(created.availableModels, created.tier);
-        if (!created.availableModels.some((m) => m.modelId === rawModelId)) {
-          throw new Error(
-            `dsh-acp-bridge: model '${rawModelId}' is not available on this Google subscription (${created.tier?.name ?? 'unknown tier'}).`,
-          );
-        }
-      }
-      if (created.currentModelId !== rawModelId) {
-        await client.setModel(created.sessionId, rawModelId);
-      }
-      const text: string[] = [];
-      const onAbort = () => client.cancelPrompt(created.sessionId);
-      opts.signal?.addEventListener('abort', onAbort, { once: true });
-      client.setStreamCallbacks(created.sessionId, {
-        onTextDelta: (delta) => text.push(delta),
-        // Reasoning is intentionally not surfaced: auxiliary turn callers want
-        // the final answer text only, but keeping the callback avoids a warning.
-        onThoughtDelta: () => undefined,
-      });
-      try {
-        opts.signal?.throwIfAborted();
-        await client.prompt(
-          created.sessionId,
-          opts.parts,
-          opts.timeoutMs ?? (cfg.requestTimeoutMs > 0 ? cfg.requestTimeoutMs : undefined),
-        );
-      } finally {
-        opts.signal?.removeEventListener('abort', onAbort);
-        client.setStreamCallbacks(created.sessionId);
-      }
-      if (opts.signal?.aborted) {
-        throw opts.signal.reason ?? new Error('Request aborted');
-      }
-      const output = text.join('').trim();
-      if (!output) {
-        throw new Error('dsh-acp-bridge: AGY auxiliary turn returned no text output');
-      }
-      return output;
-    } finally {
-      await client.closeSession(created.sessionId);
-    }
-  }
-  async dispose(): Promise<void> {
-    this.#clearIdleTimer();
-    this.#endpoint?.dispose();
-    this.#endpoint = undefined;
-    this.#inFlightTurnUsage = undefined;
-    this.#inFlightPrompt = undefined;
-    const sessionId = this.#activeAcpSessionId;
-    this.#clearActiveSessionState();
-    const client = this.#client;
-    this.#client = undefined;
-    if (sessionId) await client?.closeSession(sessionId);
-    if (this.#ownsTransport) await this.#transport.dispose();
-  }
-
-  async #ensureClient(cfg: ResolvedBridgeConfig): Promise<AcpWorkerClient> {
-    const client = await this.#transport.get(cfg);
-    if (client !== this.#client) {
-      this.#endpoint?.dispose();
-      this.#endpoint = undefined;
-      this.#clearActiveSessionState();
-      this.#inFlightPrompt = undefined;
-      this.#inFlightTurnUsage = undefined;
-      this.#client = client;
-    }
-    return client;
-  }
-
-  async #createSession(
-    client: AcpWorkerClient,
-    cfg: ResolvedBridgeConfig,
-    opts: Parameters<AcpWorkerClient['createSession']>[0],
-  ): Promise<{ client: AcpWorkerClient; created: Awaited<ReturnType<AcpWorkerClient['createSession']>> }> {
-    try {
-      return { client, created: await client.createSession(opts) };
-    } catch (err) {
-      if (!isStaleWorkerSpawnError(err)) throw err;
-      await this.#transport.recycle(client);
-      const fresh = await this.#transport.get(cfg);
-      this.#client = fresh;
-      return { client: fresh, created: await fresh.createSession(opts) };
-    }
-  }
-
-  async #ensureEndpoint(cfg: ResolvedBridgeConfig, options: GenerateOptions<string>): Promise<McpSessionEndpoint | undefined> {
-    if (!this.#endpoint && !options.tools?.some((tool) => !tool.deferLoading)) return;
-    this.#endpoint ??= await this.#mcpBridge.createSessionEndpoint({
-      maxToolOutputBytes: cfg.maxToolOutputBytes,
-      batchWindowMs: cfg.batchWindowMs,
-    });
-    this.#endpoint.setTools(options.tools);
-    return this.#endpoint;
-  }
-
-  async #openFreshSession(
-    client: AcpWorkerClient,
-    endpoint: McpSessionEndpoint | undefined,
-    options: Pick<GenerateOptions<string>, 'model' | 'reasoningEffort'>,
-    cfg: ResolvedBridgeConfig,
-  ): Promise<{ rawModelId: string; client: AcpWorkerClient }> {
-    if (this.#activeAcpSessionId) {
-      await client.closeSession(this.#activeAcpSessionId);
-      this.#clearActiveSessionState();
-    }
-
-    const opened = await this.#createSession(client, cfg, {
-      endpoint,
-      cwd: cfg.workingDirectory,
-    });
-    client = opened.client;
-    const created = opened.created;
-
-    this.#activeAcpSessionId = created.sessionId;
-    if (created.availableModels.length > 0) {
-      this.#catalog.update(created.availableModels, created.tier);
-    }
-
-    const targetRawModelId = this.#catalog.resolveRawModelId(
-      options.model,
-      options.reasoningEffort,
-    );
-
-    const modelAvailable =
-      created.availableModels.length === 0 ||
-      created.availableModels.some((m) => m.modelId === targetRawModelId);
-    if (!modelAvailable) {
-      throw new Error(
-        `dsh-acp-bridge: model '${targetRawModelId}' is unavailable on ${cfg.providerName}. Available: ${created.availableModels.map((m) => m.modelId).join(', ')}`,
-      );
-    }
-
-    if (created.currentModelId !== targetRawModelId) {
-      await client.setModel(created.sessionId, targetRawModelId);
-    }
-
-    this.#activeRawModelId = targetRawModelId;
-    return { rawModelId: targetRawModelId, client };
-  }
-
-  async #abortInFlightTurn(closeExistingSession: boolean): Promise<void> {
-    let settledInTime = true;
-    const inFlight = this.#inFlightPrompt;
-    if (inFlight && this.#activeAcpSessionId && this.#client?.alive) {
-      settledInTime = false;
-      // Signal session/cancel BEFORE rejecting suspended MCP calls so `agy` exits with
-      // `stopReason: 'cancelled'` instead of triggering an extra LLM retry round-trip.
-      this.#client.cancelPrompt(this.#activeAcpSessionId);
-      this.#endpoint?.cancelAllPending('Turn superseded');
-      await Promise.race([
-        inFlight.then(
-          () => {
-            settledInTime = true;
-          },
-          () => {
-            settledInTime = true;
-          },
-        ),
-        new Promise<void>((r) => {
-          const timer = setTimeout(r, 5_000);
-          timer.unref?.();
-        }),
-      ]);
-    } else {
-      this.#endpoint?.cancelAllPending('Turn superseded');
-    }
-    this.#inFlightTurnUsage = undefined;
-    this.#inFlightPrompt = undefined;
-    if (closeExistingSession || !settledInTime) {
-      if (this.#activeAcpSessionId && this.#client?.alive) {
-        await this.#client.closeSession(this.#activeAcpSessionId);
-      }
-      this.#clearActiveSessionState();
-    }
-  }
-
-  #clearActiveSessionState(): void {
-    this.#activeAcpSessionId = undefined;
-    this.#activeRawModelId = undefined;
-    this.#lastToolsFingerprint = undefined;
-    this.#lastHistoryPrefixDigest = undefined;
-    this.#cachedPromptBaseline = 0;
-  }
-
-  #attachPromptCompletion(
-    promptPromise: Promise<AcpPromptResponse>,
-    queue: AsyncEventQueue<TurnQueueEvent>,
-  ): void {
-    promptPromise.then(
-      (response) => {
-        queue.push({ kind: 'prompt-done', response });
-      },
-      (err: unknown) => {
-        const error = err instanceof Error ? err : new Error(String(err));
-        queue.push({ kind: 'error', error });
-      },
-    );
-  }
-
-  #scheduleIdleTimer(idleTtlMs: number): void {
-    this.#clearIdleTimer();
-    if (idleTtlMs <= 0) return;
-    this.#idleTimer = setTimeout(() => {
-      if (!this.#busy && !this.hasPendingToolTurn) {
-        this.#onIdle?.();
-        void this.dispose();
-      } else {
-        this.#scheduleIdleTimer(idleTtlMs);
-      }
-    }, idleTtlMs);
-    this.#idleTimer.unref?.();
-  }
-
-  #clearIdleTimer(): void {
-    if (this.#idleTimer) {
-      clearTimeout(this.#idleTimer);
-      this.#idleTimer = undefined;
-    }
-  }
-}
-
-interface AgyPoolOptions {
+import type { LoopbackMcpBridge } from './mcp-bridge.js';
+import { ModelDiscovery, type CatalogEvents } from './model-discovery.js';
+import { SessionRuntime } from './session-runtime.js';
+import { extractReplayMetadata, type ImageBytesLoader } from './session-sync.js';
+import type { AcpPromptPart, AgyAuxTextOptions, AgyVisionOptions, ResolvedBridgeConfig } from './types.js';
+
+export { SessionRuntime, SessionRuntime as AgyWorkerSlot } from './session-runtime.js';
+export {
+  IMPLICIT_CACHE_TTL_MS, MAX_EMPTY_OUTPUT_RETRIES, createInFlightTurnUsageState,
+  estimateIntermediateStepUsage, mapAcpUsageToDsh, reconcileFinalStepUsage, type InFlightTurnUsageState,
+} from './turn-usage.js';
+
+interface AgyPoolOptions extends CatalogEvents {
   getConfig: () => ResolvedBridgeConfig;
   driver?: AgentDriver;
   mcpBridge: LoopbackMcpBridge;
@@ -1491,36 +27,50 @@ interface AgyPoolOptions {
 
 /** Multiplex independent DSH conversations over one long-lived ACP connection. */
 export class AgyWorkerPool {
-  readonly #sessions = new Map<string | symbol, SessionRuntime>();
+  readonly #sessions = new Map<string | symbol, { runtime: SessionRuntime; gate: Semaphore }>();
   #transport: SharedTransport;
-  readonly #locks = new Map<SessionRuntime, Promise<void>>();
   readonly #opts: AgyPoolOptions;
-  #probe?: Promise<void>;
+  #discovery: ModelDiscovery;
+  #lifetime = new AbortController();
 
   constructor(opts: AgyPoolOptions) {
     this.#opts = opts;
-    this.#transport = new SharedTransport(opts.driver);
+    this.#discovery = this.#createDiscovery();
+    this.#transport = this.#createTransport();
   }
 
-  /** The bridge-wide concurrency semaphore (also used by CLI image generation). */
+  #createTransport(): SharedTransport {
+    const discovery = this.#discovery;
+    return new SharedTransport(this.#opts.driver, (models, image) =>
+      discovery.publish(models, this.#opts.catalog.tier, image));
+  }
+
+  #createDiscovery(): ModelDiscovery {
+    return new ModelDiscovery(this.#opts.catalog, this.#opts.driver?.id ?? 'agy', this.#opts, async (onModels) => {
+      const probe = new SessionRuntime({ ...this.#opts, transport: this.#transport, id: 'catalog', onModels });
+      try {
+        await probe.probeCatalog();
+      } finally {
+        await probe.dispose();
+      }
+    });
+  }
+
   get limiter(): Semaphore {
     return this.#opts.limiter;
   }
 
-  async ensureCatalogLoaded(): Promise<void> {
-    if (this.#opts.catalog.snapshot) return;
-    return this.#probe ??= this.#probeCatalog().finally(() => { this.#probe = undefined; });
+  refreshCatalog(): Promise<void> {
+    return this.#discovery.refresh();
   }
 
-  async #probeCatalog(): Promise<void> {
-    const probe = new SessionRuntime({ ...this.#opts, transport: this.#transport, id: 'catalog' });
-    try {
-      // Discovery exchanges ACP metadata only. One cold backend must not occupy
-      // the inference slot a different backend needs to answer a conversation.
-      await probe.probeCatalog();
-    } finally {
-      await probe.dispose();
-    }
+  ensureCatalogLoaded(): Promise<void> {
+    return this.#discovery.ensure();
+  }
+
+  #signal(signal?: AbortSignal): AbortSignal {
+    const lifetime = this.#lifetime.signal;
+    return AbortSignal.any(signal ? [signal, lifetime] : [lifetime]);
   }
 
   /** Acquire the shared slot using the *current* `poolSize` (live settings). */
@@ -1530,8 +80,11 @@ export class AgyWorkerPool {
   }
 
   async *stream(options: GenerateOptions<string>): AsyncGenerator<StreamChunk> {
-    if (options.signal?.aborted) throw options.signal.reason;
-    await waitWithSignal(this.ensureCatalogLoaded(), options.signal);
+    const lifetime = this.#lifetime.signal;
+    const signal = this.#signal(options.signal);
+    signal.throwIfAborted();
+    await waitWithSignal(this.ensureCatalogLoaded(), signal);
+    signal.throwIfAborted();
     const usesConversationSession =
       Boolean(options.sessionId) &&
       (options.purpose === undefined || options.purpose === 'compaction');
@@ -1543,7 +96,7 @@ export class AgyWorkerPool {
       for (let i = options.messages.length - 1; i >= 0; i--) {
         const replay = extractReplayMetadata(options.messages[i]!);
         if (!replay) continue;
-        for (const [candidate, runtime] of this.#sessions) {
+        for (const [candidate, { runtime }] of this.#sessions) {
           if (typeof candidate === 'symbol' && runtime.activeAcpSessionId === replay.acpSessionId) key = candidate;
         }
         break;
@@ -1551,31 +104,28 @@ export class AgyWorkerPool {
     }
     let slot = this.#sessions.get(key);
     if (!slot) {
-      slot = new SessionRuntime({
+      const gate = new Semaphore(1);
+      const runtime = new SessionRuntime({
         ...this.#opts, transport: this.#transport, id: String(key),
-        onIdle: () => { this.#sessions.delete(key); },
+        onModels: this.#discovery.publish,
+        onIdle: () => {
+          if (gate.stats.inUse) return false;
+          if (this.#sessions.get(key)?.gate === gate) this.#sessions.delete(key);
+          return true;
+        },
       });
+      slot = { runtime, gate };
       this.#sessions.set(key, slot);
     }
-    const previous = this.#locks.get(slot);
-    let release!: () => void;
-    const lock = new Promise<void>(resolve => { release = resolve; });
-    this.#locks.set(slot, lock);
-    await previous;
-    // The slot covers the active ACP prompt only: a turn that yields a tool-call
-    // finish releases it before DSH executes tools, so a tool that calls back
-    // into this pool (search / vision) can always acquire a slot without deadlock.
+    const { runtime, gate } = slot;
+    const unlock = await gate.acquire(signal);
     let releaseSlot: (() => void) | undefined;
-    let slotReleased = false;
-    const releaseSlotOnce = (): void => {
-      if (slotReleased) return;
-      slotReleased = true;
-      releaseSlot?.();
-    };
     let iterator: AsyncGenerator<StreamChunk> | undefined;
     try {
-      releaseSlot = await this.#acquire(options.signal);
-      iterator = slot.streamTurn(options);
+      releaseSlot = await this.#acquire(signal);
+      signal.throwIfAborted();
+      lifetime.addEventListener('abort', releaseSlot, { once: true });
+      iterator = runtime.streamTurn({ ...options, signal });
       // Iterate explicitly so the slot is released BEFORE a tool-call finish is
       // handed to DSH. Tools then run while the ACP prompt is parked, and can
       // acquire a slot themselves even when poolSize is 1 (no self-deadlock).
@@ -1583,19 +133,22 @@ export class AgyWorkerPool {
         const step = await iterator.next();
         if (step.done) break;
         if (step.value.type === 'finish' && step.value.reason.kind === 'tool-calls') {
-          releaseSlotOnce();
+          releaseSlot();
         }
         yield step.value;
       }
     } finally {
-      releaseSlotOnce();
-      try { await iterator?.return?.(undefined); } catch { /* stream already settled */ }
-      release();
-      if (this.#locks.get(slot) === lock) {
-        this.#locks.delete(slot);
-        if (typeof key === 'symbol' && !slot.hasPendingToolTurn) {
-          this.#sessions.delete(key);
-          await slot.dispose();
+      if (releaseSlot) {
+        lifetime.removeEventListener('abort', releaseSlot);
+        releaseSlot();
+      }
+      try {
+        await iterator?.return(undefined);
+      } finally {
+        unlock();
+        if (!gate.stats.inUse && (!runtime.activeAcpSessionId || (typeof key === 'symbol' && !runtime.hasPendingToolTurn))) {
+          if (this.#sessions.get(key) === slot) this.#sessions.delete(key);
+          await runtime.dispose();
         }
       }
     }
@@ -1619,23 +172,16 @@ export class AgyWorkerPool {
     parts: readonly AcpPromptPart[],
     opts: AgyAuxTextOptions | AgyVisionOptions,
   ): Promise<string> {
-    if (opts.signal?.aborted) throw opts.signal.reason;
-    await waitWithSignal(this.ensureCatalogLoaded(), opts.signal);
-    const release = await this.#acquire(opts.signal);
+    const signal = this.#signal(opts.signal);
+    signal.throwIfAborted();
+    await waitWithSignal(this.ensureCatalogLoaded(), signal);
+    signal.throwIfAborted();
+    const release = await this.#acquire(signal);
     const runtime = new SessionRuntime({
-      ...this.#opts, transport: this.#transport, id: 'aux',
+      ...this.#opts, transport: this.#transport, id: 'aux', onModels: this.#discovery.publish,
     });
     try {
-      return await runtime.runAuxTurn({
-        parts,
-        ...(opts.model ? { model: opts.model } : {}),
-        ...(opts.reasoningEffort ? { reasoningEffort: opts.reasoningEffort } : {}),
-        ...(opts.signal ? { signal: opts.signal } : {}),
-        ...('builtinTools' in opts && opts.builtinTools ? { builtinTools: opts.builtinTools } : {}),
-        ...('allowedBuiltinTools' in opts && opts.allowedBuiltinTools
-          ? { allowedBuiltinTools: opts.allowedBuiltinTools }
-          : {}),
-      });
+      return await runtime.runAuxTurn({ ...opts, parts, signal });
     } finally {
       release();
       await runtime.dispose();
@@ -1643,13 +189,15 @@ export class AgyWorkerPool {
   }
 
   async dispose(): Promise<void> {
-    await Promise.allSettled([...this.#sessions.values()].map(slot => slot.dispose()));
+    this.#lifetime.abort(new Error('ACP pool disposed'));
+    this.#discovery.dispose();
+    const transport = this.#transport;
+    const slots = [...this.#sessions.values()];
     this.#sessions.clear();
-    await this.#transport.dispose();
-    // The host can restart this adapter instance after disposal. Reopen lazily on first use.
-    this.#transport = new SharedTransport(this.#opts.driver);
+    this.#lifetime = new AbortController();
+    this.#discovery = this.#createDiscovery();
+    this.#transport = this.#createTransport();
+    await Promise.allSettled(slots.map(slot => slot.runtime.dispose()));
+    await transport.dispose();
   }
 }
-
-// Preserve the public constructor exported by ./core.
-export { SessionRuntime as AgyWorkerSlot };

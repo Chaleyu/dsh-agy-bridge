@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
+import manifest from '../package.json' with { type: 'json' };
 import type { ToolSchema } from '@deepseek-ai/dsh-llm';
 import type {
   McpToolCallResolution,
@@ -280,7 +281,7 @@ export class McpSessionEndpoint {
       sendResult({
         protocolVersion: requestedVersion,
         capabilities: { tools: {} },
-        serverInfo: { name: MCP_SERVER_NAME, version: '0.2.1' },
+        serverInfo: { name: MCP_SERVER_NAME, version: manifest.version },
       });
       return;
     }
@@ -414,7 +415,11 @@ export class LoopbackMcpBridge {
       });
     });
 
-    return this.#listenPromise;
+    try {
+      return await this.#listenPromise;
+    } finally {
+      this.#listenPromise = undefined;
+    }
   }
 
   async createSessionEndpoint(opts: {
@@ -422,6 +427,7 @@ export class LoopbackMcpBridge {
     batchWindowMs: number;
   }): Promise<McpSessionEndpoint> {
     const url = await this.ensureStarted();
+    if (this.#url !== url) throw new Error('MCP bridge closed during startup');
     const token = crypto.randomBytes(24).toString('hex');
     const endpoint = new McpSessionEndpoint({
       token,
@@ -437,6 +443,7 @@ export class LoopbackMcpBridge {
   }
 
   async close(): Promise<void> {
+    await this.#listenPromise?.catch(() => {});
     for (const endpoint of this.#endpoints.values()) {
       endpoint.dispose();
     }
@@ -446,7 +453,10 @@ export class LoopbackMcpBridge {
     this.#url = undefined;
     this.#listenPromise = undefined;
     if (srv) {
-      await new Promise<void>((resolve) => srv.close(() => resolve()));
+      await new Promise<void>((resolve) => {
+        srv.close(() => resolve());
+        srv.closeAllConnections();
+      });
     }
   }
 

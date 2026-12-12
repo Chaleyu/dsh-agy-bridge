@@ -15,7 +15,7 @@ export async function waitWithSignal(pending, signal) {
     }
 }
 function abortReason(signal) {
-    return signal.reason instanceof Error ? signal.reason : new Error('Request aborted while waiting for an agy slot');
+    return signal.reason instanceof Error ? signal.reason : new Error('Request aborted while waiting for an ACP slot');
 }
 export class Semaphore {
     #limit;

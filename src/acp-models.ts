@@ -17,28 +17,40 @@ export interface AcpSessionState {
   }[];
 }
 
-/** Some adapters expose effort variants only in the older models field. */
 export function readSessionModels(state: AcpSessionState, agentId: string) {
   const legacy = state.models;
-  if (legacy?.availableModels?.length) {
-    return { currentModelId: legacy.currentModelId, availableModels: legacy.availableModels };
+  const selects = state.configOptions?.filter((option) => option.type === 'select');
+  const selector = selects?.find((option) => option.category === 'model') ??
+    selects?.find((option) => !option.category && option.id === 'model');
+  const available = new Map((legacy?.availableModels ?? []).map((model) => [model.modelId, model]));
+
+  for (const item of selector?.options ?? []) {
+    for (const option of 'options' in item ? item.options : [item]) {
+      if (!available.has(option.value)) {
+        available.set(option.value, {
+          modelId: option.value, name: option.name, description: option.description ?? undefined,
+        });
+      }
+    }
   }
-  const selector = state.configOptions?.find((option) => option.type === 'select' &&
-    (option.category === 'model' || option.id === 'model'));
-  if (selector) {
-    const values = (selector.options ?? []).flatMap((item) => 'options' in item ? item.options : [item]);
-    return {
-      modelConfigId: selector.id,
-      currentModelId: selector.currentValue,
-      availableModels: values.map((item) => ({
-        modelId: item.value, name: item.name, description: item.description ?? undefined,
-      })),
-    };
+  let currentModelId = legacy?.currentModelId ?? selector?.currentValue;
+  const effort = selects?.find(option => option.category === 'thought_level')?.currentValue;
+  if (!legacy?.currentModelId && selector?.currentValue && effort) {
+    const bracketed = selector.currentValue + '[' + effort + ']';
+    const suffixed = selector.currentValue + '-' + effort;
+    if (available.has(bracketed)) currentModelId = bracketed;
+    else if (available.has(suffixed)) currentModelId = suffixed;
   }
-  // ACP permits agents with a fixed default and no model-selection API.
-  // agy uses an empty catalog to report that login is required.
-  if (agentId !== 'agy' && !legacy?.currentModelId) {
-    return { currentModelId: 'default', availableModels: [{ modelId: 'default', name: 'Agent default' }] };
+  if (!available.size && currentModelId) {
+    available.set(currentModelId, { modelId: currentModelId, name: currentModelId });
   }
-  return { currentModelId: legacy?.currentModelId, availableModels: [] };
+  if (!available.size && !currentModelId && !selector && !legacy && agentId !== 'agy') {
+    currentModelId = 'default';
+    available.set('default', { modelId: 'default', name: 'Agent default' });
+  }
+  return {
+    configId: selector?.id,
+    currentModelId,
+    availableModels: [...available.values()],
+  };
 }

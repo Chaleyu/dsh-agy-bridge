@@ -14,6 +14,7 @@ import { waitWithSignal, type Semaphore } from './concurrency.js';
 import { LoopbackMcpBridge } from './mcp-bridge.js';
 import type { ImageBytesLoader } from './session-sync.js';
 import type { AgyAuxTextOptions, AgyVisionOptions, ResolvedBridgeConfig } from './types.js';
+import type { CatalogEvents } from './model-discovery.js';
 import { AgyWorkerPool } from './worker-pool.js';
 
 /**
@@ -36,14 +37,6 @@ export async function withDeadline(promise: Promise<unknown>, ms: number): Promi
   }
 }
 
-/**
- * Native DeepSeek Harness `LlmAdapter` backed exclusively by the local official
- * Antigravity CLI (`agy acp --stdio`) and a loopback Streamable-HTTP Eager MCP bridge.
- *
- * Every Antigravity call in this plugin (main conversation, deep search,
- * subagents, image understanding, CLI image generation) shares one `Semaphore`,
- * so `poolSize` is a true process-wide concurrency limit.
- */
 export class AgyAcpAdapter extends LlmAdapter {
   readonly #getConfig: () => ResolvedBridgeConfig;
   readonly #driver: AgentDriver;
@@ -51,14 +44,8 @@ export class AgyAcpAdapter extends LlmAdapter {
   readonly #mcpBridge: LoopbackMcpBridge;
   readonly #pool: AgyWorkerPool;
   readonly #catalogDeadlineMs: number;
-  #lastTierName?: string;
-  #onCatalogError?: (error: string | undefined) => void;
-  #onCatalogLoaded?: () => void;
-  #discovery?: Promise<void>;
-  #retryAfter = 0;
-  #onTierUpdated?: (tierName: string | undefined) => void;
 
-  constructor(opts: {
+  constructor(opts: CatalogEvents & {
     getConfig: () => ResolvedBridgeConfig;
     limiter: Semaphore;
     driver?: AgentDriver;
@@ -71,9 +58,6 @@ export class AgyAcpAdapter extends LlmAdapter {
     catalogDeadlineMs?: number;
     mcpBridge?: LoopbackMcpBridge;
     loadImage?: ImageBytesLoader;
-    onCatalogError?: (error: string | undefined) => void;
-    onCatalogLoaded?: () => void;
-    onTierUpdated?: (tierName: string | undefined) => void;
   }) {
     super();
     this.#getConfig = opts.getConfig;
@@ -86,13 +70,12 @@ export class AgyAcpAdapter extends LlmAdapter {
         getMaxContextWindow: () => this.#getConfig().maxContextWindow,
         listModels: this.#driver.listModels.bind(this.#driver),
       });
-    this.#lastTierName = this.#catalog.tier?.name;
     this.#catalogDeadlineMs = Math.max(0, opts.catalogDeadlineMs ?? 0);
     this.#mcpBridge = opts.mcpBridge ?? new LoopbackMcpBridge();
-    this.#onCatalogError = opts.onCatalogError;
-    this.#onCatalogLoaded = opts.onCatalogLoaded;
-    this.#onTierUpdated = opts.onTierUpdated;
     this.#pool = new AgyWorkerPool({
+      onCatalogError: opts.onCatalogError,
+      onCatalogLoaded: opts.onCatalogLoaded,
+      onTierUpdated: opts.onTierUpdated,
       getConfig: this.#getConfig,
       driver: this.#driver,
       mcpBridge: this.#mcpBridge,
@@ -155,7 +138,7 @@ export class AgyAcpAdapter extends LlmAdapter {
     const cfg = this.#getConfig();
     const tierName = this.#catalog.tier?.name;
     const displayName =
-      tierName && cfg.providerName === DEFAULT_PROVIDER_NAME
+      this.#driver.id === 'agy' && tierName && cfg.providerName === DEFAULT_PROVIDER_NAME
         ? `Antigravity (${tierName})`
         : cfg.providerName;
     return {
@@ -165,40 +148,12 @@ export class AgyAcpAdapter extends LlmAdapter {
   }
 
   override async listModels(provider: string): Promise<readonly LlmModelInfo[]> {
-    if (!this.#catalog.snapshot && Date.now() >= this.#retryAfter) {
-      const probe = this.#discover();
-      if (this.#catalogDeadlineMs > 0) {
-        await withDeadline(probe, this.#catalogDeadlineMs);
-      } else {
-        await probe;
-      }
-    }
-    if (this.#catalog.snapshot) {
-      this.#notifyTierIfChanged();
-      this.#onCatalogError?.(undefined);
+    const probe = this.#pool.refreshCatalog();
+    if (!this.#catalog.snapshot?.entries.length) {
+      if (this.#catalogDeadlineMs > 0) await withDeadline(probe, this.#catalogDeadlineMs);
+      else await probe;
     }
     return this.#catalog.toLlmModelInfos(provider);
-  }
-
-  #discover(): Promise<void> {
-    return this.#discovery ??= this.#pool.ensureCatalogLoaded().then(() => {
-      if (!this.#catalog.snapshot) throw new Error(this.#driver.id + ' returned no models');
-      this.#retryAfter = 0;
-      this.#notifyTierIfChanged();
-      this.#onCatalogError?.(undefined);
-      this.#onCatalogLoaded?.();
-    }).catch((error: unknown) => {
-      this.#retryAfter = Date.now() + 15_000;
-      this.#onCatalogError?.(error instanceof Error ? error.message : String(error));
-    }).finally(() => { this.#discovery = undefined; });
-  }
-
-  #notifyTierIfChanged(): void {
-    const nextTier = this.#catalog.tier?.name;
-    if (nextTier !== this.#lastTierName) {
-      this.#lastTierName = nextTier;
-      this.#onTierUpdated?.(nextTier);
-    }
   }
 
   override async resolveModel(
@@ -209,15 +164,13 @@ export class AgyAcpAdapter extends LlmAdapter {
     if (signal?.aborted) {
       throw signal.reason ?? new Error('Model resolution aborted');
     }
-    if (!this.#catalog.snapshot) {
-      await waitWithSignal(this.#discover(), signal);
-    }
+    await waitWithSignal(this.#pool.refreshCatalog(), signal);
     return this.#catalog.toResolvedModelInfo(provider, model);
   }
 
   override stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
     const cfg = this.#getConfig();
-    const model = options.model?.trim() || cfg.defaultModel || this.defaultModelId() || options.model;
+    const model = options.model?.trim() || cfg.defaultModel || options.model;
     // The configured default thinking level applies whenever DSH leaves the
     // effort unset (main turns, subagent turns); an explicit DSH choice wins.
     const reasoningEffort =

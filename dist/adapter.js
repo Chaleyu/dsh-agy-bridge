@@ -25,14 +25,6 @@ export async function withDeadline(promise, ms) {
         clearTimeout(timer);
     }
 }
-/**
- * Native DeepSeek Harness `LlmAdapter` backed exclusively by the local official
- * Antigravity CLI (`agy acp --stdio`) and a loopback Streamable-HTTP Eager MCP bridge.
- *
- * Every Antigravity call in this plugin (main conversation, deep search,
- * subagents, image understanding, CLI image generation) shares one `Semaphore`,
- * so `poolSize` is a true process-wide concurrency limit.
- */
 export class AgyAcpAdapter extends LlmAdapter {
     #getConfig;
     #driver;
@@ -40,12 +32,6 @@ export class AgyAcpAdapter extends LlmAdapter {
     #mcpBridge;
     #pool;
     #catalogDeadlineMs;
-    #lastTierName;
-    #onCatalogError;
-    #onCatalogLoaded;
-    #discovery;
-    #retryAfter = 0;
-    #onTierUpdated;
     constructor(opts) {
         super();
         this.#getConfig = opts.getConfig;
@@ -58,13 +44,12 @@ export class AgyAcpAdapter extends LlmAdapter {
                     getMaxContextWindow: () => this.#getConfig().maxContextWindow,
                     listModels: this.#driver.listModels.bind(this.#driver),
                 });
-        this.#lastTierName = this.#catalog.tier?.name;
         this.#catalogDeadlineMs = Math.max(0, opts.catalogDeadlineMs ?? 0);
         this.#mcpBridge = opts.mcpBridge ?? new LoopbackMcpBridge();
-        this.#onCatalogError = opts.onCatalogError;
-        this.#onCatalogLoaded = opts.onCatalogLoaded;
-        this.#onTierUpdated = opts.onTierUpdated;
         this.#pool = new AgyWorkerPool({
+            onCatalogError: opts.onCatalogError,
+            onCatalogLoaded: opts.onCatalogLoaded,
+            onTierUpdated: opts.onTierUpdated,
             getConfig: this.#getConfig,
             driver: this.#driver,
             mcpBridge: this.#mcpBridge,
@@ -116,7 +101,7 @@ export class AgyAcpAdapter extends LlmAdapter {
     providerInfo(provider) {
         const cfg = this.#getConfig();
         const tierName = this.#catalog.tier?.name;
-        const displayName = tierName && cfg.providerName === DEFAULT_PROVIDER_NAME
+        const displayName = this.#driver.id === 'agy' && tierName && cfg.providerName === DEFAULT_PROVIDER_NAME
             ? `Antigravity (${tierName})`
             : cfg.providerName;
         return {
@@ -125,53 +110,25 @@ export class AgyAcpAdapter extends LlmAdapter {
         };
     }
     async listModels(provider) {
-        if (!this.#catalog.snapshot && Date.now() >= this.#retryAfter) {
-            const probe = this.#discover();
-            if (this.#catalogDeadlineMs > 0) {
+        const probe = this.#pool.refreshCatalog();
+        if (!this.#catalog.snapshot?.entries.length) {
+            if (this.#catalogDeadlineMs > 0)
                 await withDeadline(probe, this.#catalogDeadlineMs);
-            }
-            else {
+            else
                 await probe;
-            }
-        }
-        if (this.#catalog.snapshot) {
-            this.#notifyTierIfChanged();
-            this.#onCatalogError?.(undefined);
         }
         return this.#catalog.toLlmModelInfos(provider);
-    }
-    #discover() {
-        return this.#discovery ??= this.#pool.ensureCatalogLoaded().then(() => {
-            if (!this.#catalog.snapshot)
-                throw new Error(this.#driver.id + ' returned no models');
-            this.#retryAfter = 0;
-            this.#notifyTierIfChanged();
-            this.#onCatalogError?.(undefined);
-            this.#onCatalogLoaded?.();
-        }).catch((error) => {
-            this.#retryAfter = Date.now() + 15_000;
-            this.#onCatalogError?.(error instanceof Error ? error.message : String(error));
-        }).finally(() => { this.#discovery = undefined; });
-    }
-    #notifyTierIfChanged() {
-        const nextTier = this.#catalog.tier?.name;
-        if (nextTier !== this.#lastTierName) {
-            this.#lastTierName = nextTier;
-            this.#onTierUpdated?.(nextTier);
-        }
     }
     async resolveModel(provider, model, signal) {
         if (signal?.aborted) {
             throw signal.reason ?? new Error('Model resolution aborted');
         }
-        if (!this.#catalog.snapshot) {
-            await waitWithSignal(this.#discover(), signal);
-        }
+        await waitWithSignal(this.#pool.refreshCatalog(), signal);
         return this.#catalog.toResolvedModelInfo(provider, model);
     }
     stream(options) {
         const cfg = this.#getConfig();
-        const model = options.model?.trim() || cfg.defaultModel || this.defaultModelId() || options.model;
+        const model = options.model?.trim() || cfg.defaultModel || options.model;
         // The configured default thinking level applies whenever DSH leaves the
         // effort unset (main turns, subagent turns); an explicit DSH choice wins.
         const reasoningEffort = options.reasoningEffort ?? cfg.defaultEffort;

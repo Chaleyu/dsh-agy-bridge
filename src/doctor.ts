@@ -42,7 +42,7 @@ export async function runAgyDoctor(opts?: {
       stateDirWritable,
       rawModelCount: 0,
       familyModels: [],
-      error: `Antigravity state directory is not writable: ${stateDir}`,
+      error: `${driver.id} state directory is not writable: ${stateDir}`,
     };
   }
 
@@ -83,7 +83,7 @@ export async function runAgyDoctor(opts?: {
       familyModels,
       ...(session.availableModels.length === 0
         ? {
-            error:
+            error: driver.id !== 'agy' ? driver.id + ' returned no models' :
               'No models returned by `agy acp`. Run `agy login` in your terminal to sign in to your Google AI subscription.',
           }
         : {}),
