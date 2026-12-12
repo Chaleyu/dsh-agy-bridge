@@ -4,7 +4,7 @@ import { agyDriver } from './drivers/agy.js';
 import { driverForAgent } from './drivers/generic.js';
 import { runAgyDoctor } from './doctor.js';
 function printHelp() {
-    console.log(`dsh-acp-bridge — TOS-safe Antigravity ACP provider for DeepSeek Harness
+    console.log(`dsh-acp-bridge — Local ACP providers for DeepSeek Harness / 本地 ACP 提供方
 
 Usage:
   dsh-acp-bridge doctor [--all] [--json] [--agy-path <path>]
@@ -12,8 +12,8 @@ Usage:
 
 Commands:
   --all     Check agy and every detected ACP backend / 检查 agy 和所有已检测到的 ACP 后端
-  doctor    Verify local official 'agy' CLI installation, subscription tier,
-            ACP capabilities, and discovered model families (uses zero tokens).
+  doctor    Check agy, subscription tier, ACP capabilities and available models
+            检查 agy、订阅等级、ACP 能力和可用模型
 `);
 }
 async function main() {

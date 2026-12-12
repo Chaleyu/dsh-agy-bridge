@@ -122,22 +122,27 @@ test('bracketed effort tiers collapse into one family and preserve an advertised
   const { AgyModelCatalog } = await import('../dist/catalog.js');
   const dir = await mkdtemp(join(tmpdir(), 'acp-family-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
-  const catalog = new AgyModelCatalog(dir);
+  const { createGenericAcpDriver } = await import('../dist/drivers/generic.js');
+  const { listModels } = createGenericAcpDriver({ id: 'codex', displayName: 'Codex', binaryPath: 'codex-acp', argv: [], pluginVersion: 'test' });
+  const catalog = new AgyModelCatalog({ cacheDir: dir, listModels });
   const { entries } = catalog.update([
     { modelId: 'gpt-6.2-sol[low]', name: '6.2 Sol (low)' },
     { modelId: 'gpt-6.2-sol[high]', name: '6.2 Sol (high)' },
-    { modelId: 'gpt-6.2-astra[xhigh]', name: '6.2 Astra (xhigh)' },
-    { modelId: 'gpt-6.2-astra[ultra]', name: '6.2 Astra (ultra)' },
+    { modelId: 'gpt-6.3-astra[xhigh]', name: '6.3 Astra (xhigh)' },
+    { modelId: 'gpt-6.3-astra[ultra]', name: '6.3 Astra (ultra)' },
+    { modelId: 'gpt-6.3-astra[persistent]', name: '6.3 Astra (persistent)' },
     { modelId: 'gpt-6.2-sol', name: '6.2 Sol' },
   ]);
   const ids = entries.map((entry) => entry.id);
-  assert.deepEqual(ids, ['gpt-6.2-sol', 'gpt-6.2-astra'], 'tiers collapse per family');
+  assert.deepEqual(ids, ['gpt-6.2-sol', 'gpt-6.3-astra'], 'tiers collapse per family');
   const sol = entries[0];
   assert.deepEqual([...sol.effortToRawModelId.keys()], ['low', 'high']);
-  assert.equal(sol.name, '6.2 Sol');
+  assert.equal(sol.name, 'GPT-6.2 Sol');
+  assert.equal(entries[1].name, 'GPT-6.3 Astra');
+  assert.equal(catalog.resolveRawModelId(entries[1].id, 'persistent'), 'gpt-6.3-astra[persistent]');
   assert.equal(catalog.resolveRawModelId(sol.id), 'gpt-6.2-sol');
   assert.equal(catalog.resolveRawModelId(sol.id, 'high'), 'gpt-6.2-sol[high]');
-  assert.deepEqual([...entries[1].effortToRawModelId.keys()], ['xhigh', 'ultra']);
+  assert.deepEqual([...entries[1].effortToRawModelId.keys()], ['xhigh', 'ultra', 'persistent']);
   const variants = ['x-high', 'x[high]', 'x-low'].map(modelId => ({ modelId, name: modelId }));
   for (const order of [variants, variants.toReversed()]) {
     const snapshot = catalog.update(order);

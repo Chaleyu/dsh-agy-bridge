@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process';
 import { accessSync, constants } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { findCodexCli } from '../binary.js';
 import { buildCatalogEntries } from '../catalog.js';
 export function createGenericAcpDriver(spec) {
     const stateDir = spec.stateDir ?? join(homedir(), '.' + spec.id);
@@ -22,6 +23,11 @@ export function createGenericAcpDriver(spec) {
         },
         sanitizeEnv: (baseEnv, proxy) => {
             const env = { ...(baseEnv ?? process.env) };
+            if (spec.id === 'codex' && !env.CODEX_PATH) {
+                const cli = findCodexCli(env.PATH ?? '');
+                if (cli)
+                    env.CODEX_PATH = cli;
+            }
             if (proxy && proxy.trim().length > 0) {
                 env.HTTPS_PROXY = proxy;
                 env.HTTP_PROXY = proxy;
@@ -56,7 +62,16 @@ export function createGenericAcpDriver(spec) {
         supportsSessionPerProcess: async () => false,
         acpArgv: (extraArgs = []) => [...spec.argv, ...extraArgs],
         sessionProcessArgs: () => [],
-        listModels: (rawModels, observedContextWindows, maxContextWindow) => buildCatalogEntries(rawModels, observedContextWindows, maxContextWindow),
+        listModels: (rawModels, observedContextWindows, maxContextWindow) => {
+            const entries = buildCatalogEntries(rawModels, observedContextWindows, maxContextWindow);
+            if (spec.id === 'codex') {
+                for (const entry of entries) {
+                    if (/^gpt-\d/i.test(entry.id) && /^\d/.test(entry.name))
+                        entry.name = 'GPT-' + entry.name;
+                }
+            }
+            return entries;
+        },
         capabilities: (caps) => ({
             protocolVersion: caps.protocolVersion,
             image: caps.image,

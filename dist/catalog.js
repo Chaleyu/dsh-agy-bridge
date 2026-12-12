@@ -13,9 +13,10 @@ const EFFORT_LABELS = {
     xhigh: { name: 'XHigh', description: 'Maximum extended thinking budget' },
     max: { name: 'Max', description: 'Unbounded maximum reasoning depth' },
     ultra: { name: 'Ultra', description: 'Maximum reasoning with automatic task delegation' },
+    persistent: { name: 'Persistent', description: 'Keep working on long-running tasks' },
 };
 const EFFORT_PATTERN = EFFORT_ORDER.join('|');
-const EFFORT_SUFFIX_RE = new RegExp(`^(.+)-(${EFFORT_PATTERN})$`, 'i');
+const EFFORT_SUFFIX_RE = new RegExp(`^(.+)-(${EFFORT_ORDER.filter(id => id !== 'persistent').join('|')})$`, 'i');
 /** codex-acp advertises tiers with a bracketed suffix, e.g. `gpt-6.2-sol[xhigh]`. */
 const BRACKET_EFFORT_RE = new RegExp(`^(.+?)\\[(${EFFORT_PATTERN})\\]$`, 'i');
 const PAREN_EFFORT_NAME_RE = new RegExp(`\\s*\\((${EFFORT_PATTERN})\\)\\s*$`, 'i');

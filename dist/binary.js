@@ -22,7 +22,7 @@ function expandTilde(input) {
     }
     return input;
 }
-function isExecutableFile(candidate) {
+export function isExecutableFile(candidate) {
     try {
         const stat = fs.statSync(candidate);
         if (!stat.isFile())
@@ -40,12 +40,20 @@ function searchPathForBinary(names, envPath = process.env.PATH ?? '') {
     const dirs = envPath.split(path.delimiter).filter(Boolean);
     for (const dir of dirs) {
         for (const name of names) {
-            const candidate = path.join(dir, name);
+            const candidate = path.resolve(dir, name);
             if (isExecutableFile(candidate))
                 return candidate;
         }
     }
     return undefined;
+}
+export function findCodexCli(envPath) {
+    const names = process.platform === 'win32' ? ['codex.exe', 'codex.cmd'] : ['codex'];
+    const cli = searchPathForBinary(names, envPath);
+    if (cli || process.platform !== 'darwin')
+        return cli;
+    const desktop = '/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex';
+    return isExecutableFile(desktop) ? desktop : undefined;
 }
 /**
  * Discover the official local `agy` executable without invoking any unofficial endpoints.

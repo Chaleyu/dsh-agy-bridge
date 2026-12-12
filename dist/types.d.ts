@@ -1,6 +1,6 @@
 import type { ReasoningEffortId } from '@deepseek-ai/dsh-llm';
 /** Recognized reasoning effort levels in ascending order of compute effort. */
-export declare const EFFORT_ORDER: readonly ["minimal", "low", "medium", "high", "extra", "xhigh", "max", "ultra"];
+export declare const EFFORT_ORDER: readonly ["minimal", "low", "medium", "high", "extra", "xhigh", "max", "ultra", "persistent"];
 export type AgyEffortSlug = (typeof EFFORT_ORDER)[number];
 /** Raw model entry advertised by `agy acp` in `session/new`. */
 export interface AcpAvailableModel {

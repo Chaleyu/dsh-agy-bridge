@@ -25,7 +25,7 @@ function expandTilde(input: string): string {
   return input;
 }
 
-function isExecutableFile(candidate: string): boolean {
+export function isExecutableFile(candidate: string): boolean {
   try {
     const stat = fs.statSync(candidate);
     if (!stat.isFile()) return false;
@@ -41,11 +41,19 @@ function searchPathForBinary(names: readonly string[], envPath = process.env.PAT
   const dirs = envPath.split(path.delimiter).filter(Boolean);
   for (const dir of dirs) {
     for (const name of names) {
-      const candidate = path.join(dir, name);
+      const candidate = path.resolve(dir, name);
       if (isExecutableFile(candidate)) return candidate;
     }
   }
   return undefined;
+}
+
+export function findCodexCli(envPath: string): string | undefined {
+  const names = process.platform === 'win32' ? ['codex.exe', 'codex.cmd'] : ['codex'];
+  const cli = searchPathForBinary(names, envPath);
+  if (cli || process.platform !== 'darwin') return cli;
+  const desktop = '/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex';
+  return isExecutableFile(desktop) ? desktop : undefined;
 }
 
 /**

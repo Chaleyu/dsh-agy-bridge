@@ -1,12 +1,5 @@
 import type { AcpCapableAgent } from '../agents.js';
 import type { AgentDriver } from '../driver.js';
-/**
- * A driver for any local ACP-speaking agent that is not agy.
- *
- * The only vendor-specific bits are the argv that starts the ACP stdio server
- * and the binary that owns its credentials; catalog grouping and capability
- * mapping are shared with every other driver.
- */
 export interface GenericAcpSpec {
     /** Discovery id, also the provider id prefix (`<id>-acp`). */
     id: string;

@@ -4,16 +4,10 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { HarnessError } from '@deepseek-ai/dsh-llm';
 import type { AcpCapableAgent } from '../agents.js';
+import { findCodexCli } from '../binary.js';
 import { buildCatalogEntries } from '../catalog.js';
 import type { AgentDriver } from '../driver.js';
 
-/**
- * A driver for any local ACP-speaking agent that is not agy.
- *
- * The only vendor-specific bits are the argv that starts the ACP stdio server
- * and the binary that owns its credentials; catalog grouping and capability
- * mapping are shared with every other driver.
- */
 export interface GenericAcpSpec {
   /** Discovery id, also the provider id prefix (`<id>-acp`). */
   id: string;
@@ -45,6 +39,10 @@ export function createGenericAcpDriver(spec: GenericAcpSpec): AgentDriver {
     },
     sanitizeEnv: (baseEnv?: NodeJS.ProcessEnv, proxy?: string): NodeJS.ProcessEnv => {
       const env: NodeJS.ProcessEnv = { ...(baseEnv ?? process.env) };
+      if (spec.id === 'codex' && !env.CODEX_PATH) {
+        const cli = findCodexCli(env.PATH ?? '');
+        if (cli) env.CODEX_PATH = cli;
+      }
       if (proxy && proxy.trim().length > 0) {
         env.HTTPS_PROXY = proxy;
         env.HTTP_PROXY = proxy;
@@ -79,8 +77,15 @@ export function createGenericAcpDriver(spec: GenericAcpSpec): AgentDriver {
     supportsSessionPerProcess: async (): Promise<boolean> => false,
     acpArgv: (extraArgs = []) => [...spec.argv, ...extraArgs],
     sessionProcessArgs: (): readonly string[] => [],
-    listModels: (rawModels, observedContextWindows, maxContextWindow) =>
-      buildCatalogEntries(rawModels, observedContextWindows, maxContextWindow),
+    listModels: (rawModels, observedContextWindows, maxContextWindow) => {
+      const entries = buildCatalogEntries(rawModels, observedContextWindows, maxContextWindow);
+      if (spec.id === 'codex') {
+        for (const entry of entries) {
+          if (/^gpt-\d/i.test(entry.id) && /^\d/.test(entry.name)) entry.name = 'GPT-' + entry.name;
+        }
+      }
+      return entries;
+    },
     capabilities: (caps) => ({
       protocolVersion: caps.protocolVersion,
       image: caps.image,

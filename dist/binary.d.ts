@@ -3,6 +3,8 @@
  * falls back from Google AI Pro/Ultra subscription OAuth to pay-per-token API keys.
  */
 export declare const STRIPPED_AUTH_ENV_KEYS: readonly ["GEMINI_API_KEY", "GOOGLE_API_KEY", "AGY_ADC_AUTH", "DSH_AGY_LOCAL_KEY"];
+export declare function isExecutableFile(candidate: string): boolean;
+export declare function findCodexCli(envPath: string): string | undefined;
 /**
  * Discover the official local `agy` executable without invoking any unofficial endpoints.
  */

@@ -116,6 +116,7 @@ test('a generic ACP driver keeps the argv the backend expects', () => {
     argv: [],
     pluginVersion: '0.0.0-test',
   });
+  assert.equal(headless.sanitizeEnv({ CODEX_PATH: '/custom/codex' }).CODEX_PATH, '/custom/codex');
   assert.deepEqual(headless.acpArgv(), []);
   assert.deepEqual(headless.acpArgv(['--verbose']), ['--verbose']);
   assert.equal(headless.id, 'codex');
@@ -128,6 +129,9 @@ test('a generic ACP driver keeps the argv the backend expects', () => {
     argv: ['--experimental-acp'],
     pluginVersion: '0.0.0-test',
   });
+  const models = [{ modelId: 'gpt-6.3-astra', name: '6.3 Astra' }, { modelId: 'gpt-6.2-sol', name: 'GPT-6.2 Sol' }];
+  assert.deepEqual(headless.listModels(models).map(entry => entry.name), ['GPT-6.3 Astra', 'GPT-6.2 Sol']);
+  assert.deepEqual(subcommand.listModels(models).map(entry => entry.name), models.map(model => model.name));
   assert.deepEqual(subcommand.acpArgv(), ['--experimental-acp']);
   assert.deepEqual(subcommand.sessionProcessArgs(true), []);
 });
