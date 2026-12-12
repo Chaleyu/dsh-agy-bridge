@@ -18,7 +18,7 @@ export const agyDriver: AgentDriver = {
   id: 'agy',
   history: agyHistory,
   clientInfo: { name: manifest.name, version: manifest.version },
-  tempDirPrefix: 'dsh-acp-bridge-',
+  tempDirPrefix: 'dsh-chord-',
 
   discoverBinary: resolveAgyBinary,
   sanitizeEnv: createSanitizedAgyEnv,

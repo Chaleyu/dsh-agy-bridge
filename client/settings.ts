@@ -25,7 +25,7 @@ export interface SettingsContext {
   };
 }
 
-export default { id: 'dsh-acp-bridge-settings', factory };
+export default { id: 'dsh-chord-settings', factory };
 
 function factory(require: RequireModule) {
   const React = require('react');
@@ -36,7 +36,7 @@ function factory(require: RequireModule) {
 
   const SECTION_ID = 'acp-bridge';
 
-  const AGENTS_ROUTE = '/api/dsh-acp-bridge/agents';
+  const AGENTS_ROUTE = '/api/dsh-chord/agents';
 
   const PICKER_PREF = 'acp-bridge:model-picker';
   const QUOTA_PREF = 'acp-bridge:sidebar-quota';
@@ -45,7 +45,7 @@ function factory(require: RequireModule) {
 
   const COPY = {
     zh: {
-      label: 'ACP Bridge',
+      label: 'DSH Chord',
       bridgeConfigTitle: '桥接配置',
       poolSize: ['并发上限', '所有 ACP 后端共享，可设为 1 至 8。'],
       idleMinutes: ['空闲回收（分钟）', '超过此时间后关闭空闲会话，填 0 保持常驻。'],
@@ -71,7 +71,7 @@ function factory(require: RequireModule) {
       quotaHint: '悬停查看 DeepSeek 余额或 GLM 额度，点击查看明细。双环的外环和数字表示 5 小时已用比例，内环表示每周已用比例。其他提供方自动隐藏。',
     },
     en: {
-      label: 'ACP Bridge',
+      label: 'DSH Chord',
       bridgeConfigTitle: 'Bridge settings',
       poolSize: ['Concurrency limit', 'Allow 1 to 8 simultaneous requests across all ACP backends.'],
       idleMinutes: ['Idle timeout (minutes)', 'Close idle sessions after this interval. Set to 0 to keep them open.'],
@@ -390,7 +390,7 @@ function factory(require: RequireModule) {
         try {
           controller = createConfigController(scope);
         } catch (error) {
-          console.warn('[dsh-acp-bridge] config controller unavailable', error);
+          console.warn('[dsh-chord] config controller unavailable', error);
         }
         return () => {
           const previous = controller;
@@ -404,10 +404,10 @@ function factory(require: RequireModule) {
       style.textContent = CSS;
       document.head.appendChild(style);
       if (typeof ctx.effect === 'function') {
-        ctx.effect(() => () => style.remove(), 'dsh-acp-bridge: settings surface teardown');
+        ctx.effect(() => () => style.remove(), 'dsh-chord: settings surface teardown');
       }
     } catch (error) {
-      console.warn('[dsh-acp-bridge] settings stylesheet skipped', error);
+      console.warn('[dsh-chord] settings stylesheet skipped', error);
     }
     try {
       const pageProps = () => (controller ? { hooks: { acpConfig: controller.store }, ...controller.actions } : {});
@@ -421,7 +421,7 @@ function factory(require: RequireModule) {
         ctx.slots.register({ name: 'settings.section.icon', id: SECTION_ID }, BridgeIcon),
       );
     } catch (error) {
-      console.warn('[dsh-acp-bridge] settings section registration failed', error);
+      console.warn('[dsh-chord] settings section registration failed', error);
     }
   }
 

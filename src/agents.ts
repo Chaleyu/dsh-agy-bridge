@@ -47,7 +47,7 @@ export function mountAgents(ctx: AgentsMountContext, mounted: ReadonlyMap<string
   ctx.inject(['webServer'], (scope) => {
     return scope.webServer?.register({
       kind: 'exact',
-      path: '/api/dsh-acp-bridge/agents',
+      path: '/api/dsh-chord/agents',
       handler: (_req: unknown, res: { writeHead(status: number, headers: Record<string, string>): void; end(body: string): void }) => {
         const agents = candidates.flatMap(({ id, name }) => {
           const provider = mounted.get(id);

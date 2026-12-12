@@ -51,11 +51,11 @@ test('the settings route lists only mounted providers and honors custom route ID
   assert.equal(routes.length, 1);
   assert.ok(routes[0]);
   assert.equal(routes[0].kind, 'exact');
-  assert.equal(routes[0].path, '/api/dsh-acp-bridge/agents');
+  assert.equal(routes[0].path, '/api/dsh-chord/agents');
   let status = 0;
   let body = '';
   await routes[0].handler(
-    { url: '/api/dsh-acp-bridge/agents?force=1' },
+    { url: '/api/dsh-chord/agents?force=1' },
     { writeHead: (code) => { status = code; }, end: (value) => { body = value; } },
   );
   assert.equal(status, 200);

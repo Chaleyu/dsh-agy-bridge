@@ -406,7 +406,7 @@ test('mountZui waits for the same two services as the upstream plugin', async ()
 
 test('client.js registers the package id, not the bundled upstream ids', async () => {
   const bundle = await mountClientBundle(new URL('client.js', root));
-  assert.deepEqual(bundle.registrations.map((entry) => entry.id), ['dsh-acp-bridge']);
+  assert.deepEqual(bundle.registrations.map((entry) => entry.id), ['dsh-chord']);
   assert.deepEqual([...bundle.module.inject], ['slots']);
   assert.equal(typeof bundle.module.apply, 'function');
   assert.ok(!bundle.injectCalls.some((services) => services.includes('slots') && services.includes('configForms')));
@@ -445,6 +445,7 @@ test('bridge and appearance share the only settings page', async () => {
     bundle.window.document.documentElement.lang = lang;
     const page: ElementStub = section.Component({});
     const [agents, config, appearance] = page.children;
+    assert.equal(agents.props.t.label, 'DSH Chord');
     assert.equal(agents.props.t.agentsTitle, lang === 'en' ? 'Local ACP agents' : '本地 ACP Agent');
     const panel = config.children[0];
     const form = panel.type({ ...panel.props, useAcpConfig: () => ({ writable: true, fields: {} }) });

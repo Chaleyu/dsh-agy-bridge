@@ -1,4 +1,4 @@
-# dsh-acp-bridge
+# dsh-chord
 
 A DeepSeek Harness plugin: one package bridging local ACP agents (Antigravity, Claude Code, Codex CLI) and providing the Zui-derived UI layer.
 

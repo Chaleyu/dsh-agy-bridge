@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/Chaleyu/dsh-agy-bridge/main/icon.svg" width="112" height="112" alt="ACP Bridge">
+  <img src="https://raw.githubusercontent.com/Chaleyu/dsh-chord/main/icon.svg" width="112" height="112" alt="DSH Chord">
 </p>
 
-# dsh-acp-bridge
+# DSH Chord
 
 将本地 ACP 代理接入 DeepSeek Harness（DSH）。在同一处选择模型、设置并发上限、调整界面，并查看当前模型的余额或额度。
 
@@ -14,18 +14,26 @@ Use local ACP agents in DeepSeek Harness (DSH). Choose a model, limit concurrenc
 
 Use Node.js 22.13 or later and a [supported DSH version](docs/compatibility.md). Run `agy login` for Antigravity. Authenticate other agents with their own CLI.
 
-仓库名为 `dsh-agy-bridge`，包名和命令为 `dsh-acp-bridge`。迁移时先停用已安装的旧桥接插件或独立的 `dsh-zui`，避免重复注册。
+从本项目的旧版 `dsh-acp-bridge` 迁移时，请先备份配置并移除旧版，避免重复注册。在 `cordis.patch.yml` 中保留 `id: acp-bridge`，若该条目有 `name: dsh-acp-bridge`，请改为 `name: dsh-chord`。若已安装独立的 `dsh-zui`，请先停用。
 
-The repository is `dsh-agy-bridge`. The package and CLI are `dsh-acp-bridge`. Disable any older bridge or standalone `dsh-zui` before migrating to avoid duplicate registrations.
+When migrating from this project's former `dsh-acp-bridge` package, back up your profile and remove the old package first. In `cordis.patch.yml`, keep `id: acp-bridge` and change `name: dsh-acp-bridge` to `name: dsh-chord` if present. Disable standalone `dsh-zui` to avoid duplicate registrations.
+
+**GitHub**
 
 ```bash
-dsh plugin --profile desktop add github:Chaleyu/dsh-agy-bridge
+dsh plugin --profile desktop add github:Chaleyu/dsh-chord
 dsh plugin --profile desktop list
 ```
 
-如需固定版本，在 GitHub 地址后加 `#<commit-sha>`。启用后刷新界面，打开「设置 → ACP Bridge」。本地开发安装见[开发与验证](#development)。
+如需固定版本，在 GitHub 地址后加 `#<commit-sha>`。启用后刷新界面，打开「设置 → DSH Chord」。本地开发安装见[开发与验证](#development)。
 
-Append `#<commit-sha>` to pin a revision. Enable the plugin, reload the interface and open **Settings → ACP Bridge**. For a local build, see [Development](#development).
+Append `#<commit-sha>` to pin a revision. Enable the plugin, reload the interface and open **Settings → DSH Chord**. For a local build, see [Development](#development).
+
+**npm（发布后可用 / once published）**
+
+```bash
+dsh plugin --profile desktop add dsh-chord
+```
 
 ## 本地代理 / Local agents
 

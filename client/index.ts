@@ -24,7 +24,7 @@ declare global {
 }
 
 window.__ModuleLoader__.load({
-  id: 'dsh-acp-bridge',
+  id: 'dsh-chord',
   factory(require) {
     return {
       inject: ['slots'],
@@ -36,11 +36,11 @@ window.__ModuleLoader__.load({
               try {
                 return feature.apply(scope);
               } catch (error) {
-                console.error('[dsh-acp-bridge] bundled apply failed', registration.id, error);
+                console.error('[dsh-chord] bundled apply failed', registration.id, error);
               }
             });
           } catch (error) {
-            console.error('[dsh-acp-bridge] bundled factory failed', registration.id, error);
+            console.error('[dsh-chord] bundled factory failed', registration.id, error);
           }
         }
       },

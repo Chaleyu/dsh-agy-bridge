@@ -31,14 +31,17 @@ async function checkHost(version: string, revision: string) {
     const local = createRequire(manifest);
     const load = (name: string) => import(pathToFileURL(local.resolve(name)).href);
     const { evaluatePluginCompatibility, getDshRuntimeVersion } = await load('@deepseek-ai/dsh-app-boot');
-    const plugin = local('dsh-acp-bridge/package.json');
+    const plugin = local('dsh-chord/package.json');
     assert.equal(getDshRuntimeVersion(), version);
     assert.equal(evaluatePluginCompatibility(plugin), undefined);
-    assert.equal(typeof (await load('dsh-acp-bridge')).apply, 'function');
+    const entry = await load('dsh-chord');
+    assert.equal(entry.name, plugin.name);
+    assert.equal(typeof entry.apply, 'function');
+    assert.equal(plugin.bin[plugin.name], 'dist/cli.js');
     console.log('Loaded', plugin.name, plugin.version, 'on DSH', version);
     for (const file of ['test', 'src', 'client', 'vendor', 'scripts/client-options.ts', 'scripts/bump-version.ts', '.githooks/pre-commit', 'tsconfig.json']) cpSync(file, join(workspace, file), { recursive: true });
     for (const file of ['dist', 'client.js', 'package.json', 'icon.svg']) {
-      cpSync(join(workspace, 'node_modules/dsh-acp-bridge', file), join(workspace, file), { recursive: true });
+      cpSync(join(workspace, 'node_modules/dsh-chord', file), join(workspace, file), { recursive: true });
     }
     execFileSync(process.execPath, [resolve('node_modules/typescript/bin/tsc'), '--noEmit'], { cwd: workspace, stdio: 'inherit' });
     const tests = readdirSync(join(workspace, 'test')).filter(file => file.endsWith('.test.ts')).map(file => join('test', file));

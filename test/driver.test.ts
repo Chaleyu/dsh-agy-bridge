@@ -82,7 +82,7 @@ test('agy driver pins the ACP argv and per-session opt-in', () => {
 test('agy driver reports a missing configured binary verbatim', () => {
   assert.throws(
     () => agyDriver.discoverBinary('/nonexistent/agy-for-test'),
-    /dsh-acp-bridge: configured Antigravity CLI binary was not found or is not executable: \/nonexistent\/agy-for-test/,
+    /dsh-chord: configured Antigravity CLI binary was not found or is not executable: \/nonexistent\/agy-for-test/,
   );
 });
 
@@ -121,7 +121,7 @@ test('a generic ACP driver keeps the argv the backend expects', () => {
   assert.deepEqual(headless.acpArgv(), []);
   assert.deepEqual(headless.acpArgv(['--verbose']), ['--verbose']);
   assert.equal(headless.id, 'codex');
-  assert.equal(headless.tempDirPrefix, 'dsh-acp-bridge-codex-');
+  assert.equal(headless.tempDirPrefix, 'dsh-chord-codex-');
 
   const subcommand = createGenericAcpDriver({
     id: 'gemini',

@@ -165,7 +165,7 @@ export class AcpWorkerClient {
   async start(): Promise<AcpAgentCapabilitiesSummary> {
     if (this.#capabilities && this.alive) return this.#capabilities;
     if (this.#closed) {
-      throw this.#closeError ?? new Error('dsh-acp-bridge: worker client already closed');
+      throw this.#closeError ?? new Error('dsh-chord: worker client already closed');
     }
 
     return this.#starting ??= this.#initialize();
@@ -404,7 +404,7 @@ export class AcpWorkerClient {
   }
 
   async dispose(): Promise<void> {
-    this.#handleFatalClose(new Error('dsh-acp-bridge: worker disposed'));
+    this.#handleFatalClose(new Error('dsh-chord: worker disposed'));
     const proc = this.#proc;
     this.#proc = undefined;
     if (proc?.pid && proc.exitCode === null && proc.signalCode === null) {
@@ -527,7 +527,7 @@ export class AcpWorkerClient {
 
   #rpc<K extends keyof RpcMethodMap>(method: K, params: RpcParams[K], timeoutMs?: number): Promise<RpcMethodMap[K]> {
     if (!this.alive || !this.#proc) {
-      return Promise.reject(this.#closeError ?? new Error('dsh-acp-bridge: worker is not running'));
+      return Promise.reject(this.#closeError ?? new Error('dsh-chord: worker is not running'));
     }
     const id = ++this.#rpcId;
     const deferred = createDeferred<RpcMethodMap[K]>();
@@ -566,7 +566,7 @@ export class AcpWorkerClient {
 
   #writeJsonRpc(payload: Record<string, unknown>): void {
     if (!this.#proc || this.#closed) {
-      throw this.#closeError ?? new Error('dsh-acp-bridge: cannot write to closed worker');
+      throw this.#closeError ?? new Error('dsh-chord: cannot write to closed worker');
     }
     this.#proc.stdin.write(JSON.stringify({ jsonrpc: '2.0', ...payload }) + '\n');
   }

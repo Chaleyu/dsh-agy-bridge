@@ -21,8 +21,8 @@ export function createGenericAcpDriver(spec: GenericAcpSpec): AgentDriver {
   const stateDir = spec.stateDir ?? join(homedir(), '.' + spec.id);
   return {
     id: spec.id,
-    clientInfo: { name: 'dsh-acp-bridge', version: spec.pluginVersion },
-    tempDirPrefix: 'dsh-acp-bridge-' + spec.id + '-',
+    clientInfo: { name: 'dsh-chord', version: spec.pluginVersion },
+    tempDirPrefix: 'dsh-chord-' + spec.id + '-',
 
     discoverBinary: (explicitPath?: string): string => {
       if (explicitPath && explicitPath.trim().length > 0) return explicitPath.trim();

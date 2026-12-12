@@ -1,17 +1,17 @@
 {
-  "name": "dsh-acp-bridge",
-  "version": "0.4.3",
+  "name": "dsh-chord",
+  "version": "0.4.4",
   "icon": "./icon.svg",
-  "description": "Local ACP providers for DeepSeek Harness with a shared concurrency limit, official ACP subagent integration, model selection and sidebar quota.",
+  "description": "DSH Chord brings local ACP agents, model switching, subagent tracking and quota monitoring to DeepSeek Harness.",
   "type": "module",
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/Chaleyu/dsh-agy-bridge.git"
+    "url": "git+https://github.com/Chaleyu/dsh-chord.git"
   },
-  "homepage": "https://github.com/Chaleyu/dsh-agy-bridge#readme",
+  "homepage": "https://github.com/Chaleyu/dsh-chord#readme",
   "bugs": {
-    "url": "https://github.com/Chaleyu/dsh-agy-bridge/issues"
+    "url": "https://github.com/Chaleyu/dsh-chord/issues"
   },
   "engines": {
     "node": ">=22.13.0",
@@ -32,7 +32,7 @@
     "./package.json": "./package.json"
   },
   "bin": {
-    "dsh-acp-bridge": "dist/cli.js"
+    "dsh-chord": "dist/cli.js"
   },
   "files": [
     "icon.svg",
@@ -99,11 +99,13 @@
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "esbuild": "^0.28.2",
-    "typescript": "^5.9.3"
+    "typescript": "^5.9.3",
+    "yaml": "^2.9.1"
   },
   "keywords": [
     "dsh",
     "dsh-plugin",
+    "chord",
     "deepseek-harness",
     "antigravity",
     "agy",

@@ -1,6 +1,6 @@
 # Compatibility
 
-Single source of truth for the host and client contracts of dsh-acp-bridge. Keep it minimal: decisions and declared limitations only, with evidence pointers into the dsh source tree.
+Single source of truth for the host and client contracts of dsh-chord. Keep it minimal: decisions and declared limitations only, with evidence pointers into the dsh source tree.
 
 ## Supported dsh
 

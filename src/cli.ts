@@ -5,11 +5,11 @@ import { driverForAgent } from './drivers/generic.js';
 import { runAgyDoctor } from './doctor.js';
 
 function printHelp(): void {
-  console.log(`dsh-acp-bridge — Local ACP providers for DeepSeek Harness / 本地 ACP 提供方
+  console.log(`dsh-chord — Local ACP providers for DeepSeek Harness / 本地 ACP 提供方
 
 Usage:
-  dsh-acp-bridge doctor [--all] [--json] [--agy-path <path>]
-  dsh-acp-bridge --help
+  dsh-chord doctor [--all] [--json] [--agy-path <path>]
+  dsh-chord --help
 
 Commands:
   --all     Check agy and every detected ACP backend / 检查 agy 和所有已检测到的 ACP 后端
@@ -68,7 +68,7 @@ async function main(): Promise<void> {
     return;
   }
 
-  console.log('=== dsh-acp-bridge Doctor ===');
+  console.log('=== dsh-chord Doctor ===');
   console.log(`Status:             ${report.ok ? 'OK' : 'FAILED'}`);
   console.log(`Official agy path:  ${report.agyPath ?? '(not found)'}`);
   if (report.agyVersion) {

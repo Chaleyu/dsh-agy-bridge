@@ -1,4 +1,4 @@
 - insert:
     - id: acp-bridge
-      name: dsh-acp-bridge
+      name: dsh-chord
       config: {}

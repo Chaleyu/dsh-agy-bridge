@@ -21,7 +21,7 @@ import { AgySearchProvider } from './tools/search-provider.js';
 import { registerAgySearchTool } from './tools/search-tool.js';
 import { bindAcpSubagentTool, registerAgySubagentTool } from './tools/subagent-tool.js';
 
-export const name = 'dsh-acp-bridge';
+export const name = 'dsh-chord';
 
 export const inject = ['llm', 'tools', 'web', 'subagents', 'systemPrompt'] as const;
 
@@ -70,11 +70,11 @@ export function apply(ctx: Context, config: RawPluginConfig = {}): void {
       });
       mountedBackends.set(agent.id, providerId);
     } catch (error) {
-      ctx.logger?.warn?.('dsh-acp-bridge: skipped ACP backend ' + agent.id + ': ' + String(error));
+      ctx.logger?.warn?.('dsh-chord: skipped ACP backend ' + agent.id + ': ' + String(error));
     }
   }
   const routes = [...mountedBackends.values()].join(',');
-  ctx.logger?.info?.('dsh-acp-bridge: ACP provider routes: ' + routes);
+  ctx.logger?.info?.('dsh-chord: ACP provider routes: ' + routes);
 
   const tracker = installSessionModelTracker(ctx, initial.providerId);
   const disposers: Array<() => void> = [];
@@ -83,14 +83,14 @@ export function apply(ctx: Context, config: RawPluginConfig = {}): void {
     try {
       mountZui(ctx, initial.quota);
     } catch (error) {
-      ctx.logger?.warn?.('dsh-acp-bridge: zui half unavailable: ' + String(error));
+      ctx.logger?.warn?.('dsh-chord: zui half unavailable: ' + String(error));
     }
   }
 
   try {
     mountAgents(ctx, mountedBackends);
   } catch (error) {
-    ctx.logger?.warn?.('dsh-acp-bridge: agents half unavailable: ' + String(error));
+    ctx.logger?.warn?.('dsh-chord: agents half unavailable: ' + String(error));
   }
 
   const searchProvider = new AgySearchProvider(() => adapter);
@@ -104,7 +104,7 @@ export function apply(ctx: Context, config: RawPluginConfig = {}): void {
       try {
         disposeSearchProvider = ctx.web.registerSearchProvider(searchProvider);
       } catch (error) {
-        ctx.logger?.warn?.(`dsh-acp-bridge: failed to register the global search provider: ${String(error)}`);
+        ctx.logger?.warn?.(`dsh-chord: failed to register the global search provider: ${String(error)}`);
         disposeSearchProvider = undefined;
       }
       return;
@@ -118,11 +118,11 @@ export function apply(ctx: Context, config: RawPluginConfig = {}): void {
       const changed = await applySearchTakeover(providerSelectionEditor(ctx), enabled);
       if (changed.length > 0) {
         ctx.logger?.info?.(
-          `dsh-acp-bridge: ${enabled ? 'took over' : 'restored'} global web search (rows: ${changed.join(', ')})`,
+          `dsh-chord: ${enabled ? 'took over' : 'restored'} global web search (rows: ${changed.join(', ')})`,
         );
       }
     } catch (error) {
-      ctx.logger?.warn?.(`dsh-acp-bridge: failed to update the global search selection: ${String(error)}`);
+      ctx.logger?.warn?.(`dsh-chord: failed to update the global search selection: ${String(error)}`);
     }
   };
 
