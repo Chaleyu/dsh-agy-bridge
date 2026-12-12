@@ -23,17 +23,34 @@ test('quota keeps all windows and distinguishes unknown, exhausted, stale and em
   const render = (snap: ReturnType<typeof parseQuota> | null, error?: string) => JSON.stringify(QuotaPanel({ quota: { snap, error }, lang: 'en', t: makeT(null, 'en') }));
   const button = (snap: object, error?: string) =>
     QuotaButton({ lang: 'zh', t: makeT(null, 'zh'), quota: { snap, error } }).children[0].props;
-  const usage = (five: number, week: number | null, number?: number) => parseQuota({ ok: true, quota: { limits: [
+  const usage = (five: number | null, week: number | null, number?: number) => parseQuota({ ok: true, quota: { limits: [
     { type: 'TOKENS_LIMIT', unit: 3, number: 5, percentage: five },
     { type: 'CREDIT_LIMIT', unit: 6, number, percentage: week },
   ] } });
   const rings = (...args: Parameters<typeof usage>) => JSON.stringify(button(usage(...args)).children);
-  assert.equal(button(usage(40, 16)).label, '每周限额 · 剩余 84%');
+  assert.equal(button(usage(40, 16)).label, '5 小时已用 40% · 每周已用 16%');
   assert.equal(button(usage(40, null)).label, '5 小时限额 · 剩余 60%');
-  assert.doesNotMatch(button(usage(40, 16), 'offline').label, /84%/);
+  assert.doesNotMatch(button(usage(40, 16), 'offline').label, /%/);
   assert.doesNotMatch(JSON.stringify(button(snap).children), /dsc-quota-ring/);
-  assert.match(rings(60, 25.5), /"data-kind":"fiveHour","data-tone":"warn".*?"strokeDashoffset":60/);
-  assert.match(rings(60, 25.5), /"data-kind":"weekly","data-tone":"ok".*?"strokeDashoffset":25.5/);
+  const ringNodes = (five: number | null, week: number) => button(usage(five, week)).children.children[1].children[0].children[0] as ElementStub[];
+  assert.deepEqual(ringNodes(60, 25.5).map(ring => [
+    ring.props['data-kind'], ring.props['data-tone'], ring.children[1].props.strokeDashoffset,
+  ]), [['fiveHour', 'warn', 40], ['weekly', 'ok', 74.5]]);
+  assert.equal(button(usage(59.9, 85)).children.children[0], '59.9%');
+  assert.equal(button(usage(0, 100)).children.children[0], '0%');
+  assert.match(rings(59.9, 60), /"fiveHour","data-tone":"ok".*?"weekly","data-tone":"warn"/);
+  assert.match(rings(85, 84.9), /"fiveHour","data-tone":"error".*?"weekly","data-tone":"warn"/);
+  const trigger = button(usage(100, 0)).children;
+  assert.equal(trigger.props['aria-expanded'], false);
+  assert.doesNotMatch(render(usage(100, 0)), /dsc-quota-ring/);
+  const icon = trigger.children[1];
+  const [outer, inner] = icon.children[0].children[0];
+  assert.equal(icon.props.height, 24);
+  assert.equal(outer.children[0].props.r * 2 + icon.props.strokeWidth, icon.props.height);
+  assert.equal(outer.children[1].props.strokeDashoffset, 0);
+  assert.ok(inner.children[0].props.r < outer.children[0].props.r);
+  assert.equal(ringNodes(null, 40)[0]!.children[0].props.r, outer.children[0].props.r);
+  assert.equal(rings(0, 100).match(/dsc-quota-arc/g)?.length, 1);
   assert.match(rings(0, 85, 1), /"data-kind":"weekly","data-tone":"error"/);
   assert.doesNotMatch(rings(0, 85, 2), /"data-kind":"weekly"/);
   assert.doesNotMatch(rings(100, null), /dsc-quota-arc/);

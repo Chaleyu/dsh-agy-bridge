@@ -106,6 +106,7 @@ const DICTS = {
     'quota.unavailable': '暂时无法读取账户余额',
     'quota.empty': '暂无额度数据',
     'quota.source': '用量来源：{name}',
+    'quota.dual': '5 小时已用 {five}% · 每周已用 {week}%',
     'quota.left': '剩余 {value}%',
     'quota.other': '其他额度',
     'quota.updatedAt': '更新于 {time}',
@@ -217,6 +218,7 @@ const DICTS = {
     'quota.unavailable': 'Account balance unavailable',
     'quota.empty': 'No quota data',
     'quota.source': 'Usage source: {name}',
+    'quota.dual': '5-hour usage {five}% · Weekly usage {week}%',
     'quota.left': '{value}% left',
     'quota.other': 'Other quota',
     'quota.updatedAt': 'Updated {time}',
@@ -440,17 +442,18 @@ const CSS = [
   '.dsc-team-switch::after{content:"";position:absolute;inset:0;border-radius:var(--dsw-radius-md)}',
   '.dsc-team-row:has(.dsc-team-switch:focus-visible){background:var(--dsw-alias-interactive-bg-hover)}',
   '@media (hover:hover){.dsc-team-row:has(.dsc-team-switch:not(:disabled)):hover{background:var(--dsw-alias-interactive-bg-hover)}}',
-  `${SIDEBAR_COLUMN}{margin-right:-12px;padding-right:12px;border-right:none}`,
-  `${SIDEBAR_COLUMN}+div{background-color:var(--dsw-alias-bg-base);border-left:.5px solid var(--dsw-alias-border-l3);border-bottom-left-radius:12px;corner-bottom-left-shape:round}`,
+  `${SIDEBAR_COLUMN}{margin-right:calc(-1 * var(--dsw-radius-lg,16px));padding-right:var(--dsw-radius-lg,16px);border-right:none}`,
+  `${SIDEBAR_COLUMN}+div{background-color:var(--dsw-alias-bg-base);border-left:.5px solid var(--dsw-alias-border-l3);border-bottom-left-radius:var(--dsw-radius-lg,16px);corner-bottom-left-shape:round}`,
   `${SIDEBAR_COLUMN} .dsc-quota-trigger{margin-inline-end:6px}`,
   `div:has(>div${QUOTA_FOOTER}.dsc-quota-trigger,>div${QUOTA_FOOTER}>.dsc-quota-trigger){flex-direction:row-reverse;align-items:center}`,
   `div:has(${QUOTA_FOOTER}.dsc-quota-trigger,${QUOTA_FOOTER}>.dsc-quota-trigger){width:auto;flex:none}`,
   `div:has(${QUOTA_FOOTER}.dsc-quota-trigger,${QUOTA_FOOTER}>.dsc-quota-trigger)+div{flex:1;min-width:0}`,
   '.dsc-quota-trigger,.dsc-quota-mark{corner-shape:round}',
   '.dsc-quota-trigger{box-sizing:border-box;display:grid;place-items:center;flex:none;margin-inline-start:auto;width:36px;height:36px;border:none;padding:0;border-radius:50%;background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer}',
+  '.dsc-quota-trigger[data-dual=true]{display:flex;align-items:center;gap:5px;width:auto;padding:0 6px;border-radius:18px;font-size:12px;font-variant-numeric:tabular-nums}',
   '.dsc-quota-trigger:is(:hover,[aria-expanded=true]){background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}',
   '.dsc-quota-trigger[data-stale=true]{color:var(--dsw-alias-state-warn-primary)}',
-  '.dsc-quota-mark{box-sizing:border-box;display:grid;place-items:center;width:23px;height:23px;border:2px solid currentColor;border-radius:50%}',
+  '.dsc-quota-mark{box-sizing:border-box;display:grid;place-items:center;width:24px;height:24px;border:2px solid currentColor;border-radius:50%}',
   '.dsc-quota-mark:before{content:"";width:7px;height:7px;border-radius:1.5px;background:currentColor;opacity:.55;transform:rotate(45deg)}',
 
   '.dsc-modelpop-main{flex:0 1 auto;width:max-content;max-width:100%;min-width:0;max-height:min(280px,38dvh);overflow:hidden auto;display:flex;flex-direction:column;gap:1px}',
@@ -2414,24 +2417,25 @@ export default {
       return matches.length === 1 ? matches[0]!.usedPct : null;
     }
 
-    function quotaRings(rows: Usage[]) {
-      const rings = ['fiveHour', 'weekly'].flatMap((kind) => {
-        const used = uniqueUsage(rows, kind);
+    function quotaRings(fiveHour: number | null, weekly: number | null) {
+      const dual = fiveHour !== null && weekly !== null;
+      const rings = Object.entries({ fiveHour, weekly }).flatMap(([kind, used]) => {
         if (used === null) return [];
-        const circle = { cx: 12, cy: 12, r: kind === 'weekly' ? 6.1 : 9.9 };
+        const offset = dual ? 100 - used : used;
+        const circle = { cx: 12, cy: 12, r: dual && kind === 'weekly' ? 6.5 : 10.5 };
         return [
           h(
             'g',
             { key: kind, className: 'dsc-quota-ring', 'data-kind': kind, 'data-tone': quotaTone(used) },
             h('circle', { ...circle, opacity: 0.24 }),
-            used < 100
+            offset < 100
               ? h('circle', {
                   ...circle,
                   className: 'dsc-quota-arc',
                   pathLength: 100,
                   strokeDasharray: 100,
-                  strokeDashoffset: used,
-                  strokeLinecap: 'round',
+                  strokeDashoffset: offset,
+                  strokeLinecap: dual ? 'butt' : 'round',
                 })
               : null,
           ),
@@ -2863,19 +2867,24 @@ export default {
       const onClose = useCallback(() => setOpen(false), []);
       const label = t(deepseek ? 'quota.deepseek' : 'quota.title');
       const stale = Boolean(quota.error || quota.snap?.stale);
-      const rings = !stale && quotaRings(quota.snap?.windows ?? EMPTY);
-      const hint = quotaHint(quota, t, label);
+      const rows = stale ? EMPTY : quota.snap?.windows ?? EMPTY;
+      const five = uniqueUsage(rows, 'fiveHour');
+      const week = uniqueUsage(rows, 'weekly');
+      const dual = five !== null && week !== null;
+      const rings = quotaRings(five, week);
+      const hint = dual ? t('quota.dual', { five, week }) : quotaHint(quota, t, label);
       const trigger = h('button', {
         ref: anchorRef,
         type: 'button',
         className: 'dsc-quota-trigger',
         title: primitives?.Tooltip ? undefined : hint,
-        'aria-label': label,
+        'aria-label': dual ? hint : label,
         'aria-expanded': open,
         'aria-haspopup': 'dialog',
+        'data-dual': dual,
         'data-stale': stale,
         onClick: () => setOpen(value => !value),
-      }, rings || h('span', { className: 'dsc-quota-mark', 'aria-hidden': true }));
+      }, dual ? five + '%' : null, rings || h('span', { className: 'dsc-quota-mark', 'aria-hidden': true }));
       return h(React.Fragment, null,
         primitives?.Tooltip
           ? h(primitives.Tooltip, { label: hint, side: 'top', portal: true, disabled: open, children: trigger })

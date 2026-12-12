@@ -68,7 +68,7 @@ function factory(require: RequireModule) {
       pickerHint:
         '厂商图标双栏面板与思考强度滑杆，兼容原生模型菜单的插件选项（如智能体团队）。关闭后使用 DSH 原生模型选择器。',
       quotaTitle: '侧栏显示余额与额度',
-      quotaHint: '悬停在侧栏底部圆环上查看 DeepSeek 余额或 GLM 剩余额度，点击查看明细。其他提供方自动隐藏。',
+      quotaHint: '悬停查看 DeepSeek 余额或 GLM 额度，点击查看明细。双环的外环和数字表示 5 小时已用比例，内环表示每周已用比例。其他提供方自动隐藏。',
     },
     en: {
       label: 'ACP Bridge',
@@ -95,7 +95,7 @@ function factory(require: RequireModule) {
         'Two-column panel with vendor icons and an effort slider; keeps plugin options of the native model menu (such as agent teams). Turn it off to use the stock picker.',
       quotaTitle: 'Balance and quota in the sidebar',
       quotaHint:
-        'Hover over the ring at the bottom of the sidebar for your DeepSeek balance or remaining GLM quota. Click for details. Hidden for other providers.',
+        'Hover for your DeepSeek balance or GLM quota. Click for details. With two rings, the outer ring and number show 5-hour usage, and the inner ring shows weekly usage. Hidden for other providers.',
     },
   } as const;
 
