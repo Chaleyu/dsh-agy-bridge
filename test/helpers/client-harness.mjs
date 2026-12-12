@@ -64,7 +64,10 @@ function reactStub() {
 }
 
 export async function mountClientBundle(file, options = {}) {
-  const code = await (await import('node:fs/promises')).readFile(file, 'utf8');
+  const source = await (await import('node:fs/promises')).readFile(file, 'utf8');
+  const code = options.inspectQuota
+    ? source.replace('function parseQuota(payload)', 'window.inspectQuota = { parseQuota, QuotaPanel }; function parseQuota(payload)')
+    : source;
 
   const document = {
     head: elementStub('head'), body: elementStub('body'), documentElement: elementStub('html'),

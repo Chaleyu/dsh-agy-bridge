@@ -105,6 +105,9 @@
       'directory.workflow': '工作流目录',
       'directory.commands': '命令目录',
       'quota.title': 'GLM 额度',
+      'quota.empty': '暂无额度数据',
+      'quota.exhausted': '已用尽',
+      'quota.other': '其他额度',
       'quota.updatedAt': '更新于 {time}',
       'quota.staleSince': '数据可能过期 · 缓存于 {time}',
       'quota.refresh': '刷新',
@@ -204,6 +207,9 @@
       'directory.workflow': 'Workflow directory',
       'directory.commands': 'Command directory',
       'quota.title': 'GLM quota',
+      'quota.empty': 'No quota data',
+      'quota.exhausted': 'Exhausted',
+      'quota.other': 'Other quota',
       'quota.updatedAt': 'Updated {time}',
       'quota.staleSince': 'May be out of date · cached {time}',
       'quota.refresh': 'Refresh',
@@ -487,9 +493,9 @@
     '.dsc-quota-status[data-stale=true]{color:var(--dsw-alias-state-warn-primary)}',
     '.dsc-quota-error{font-size:12px;line-height:18px;overflow-wrap:anywhere;color:var(--dsw-alias-state-error-primary)}',
     '.dsc-quota-row{display:flex;flex-direction:column;gap:3px;margin-top:8px}',
-    '.dsc-quota-rowhead{display:flex;align-items:baseline;gap:8px;min-width:0}',
-    '.dsc-quota-label{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dsw-alias-label-secondary)}',
-    '.dsc-quota-value{flex:none;font-size:18px;line-height:22px;font-weight:500;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-primary)}',
+    '.dsc-quota-rowhead{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px;min-width:0}',
+    '.dsc-quota-label{flex:1 1 5em;min-width:0;overflow-wrap:anywhere;color:var(--dsw-alias-label-secondary)}',
+    '.dsc-quota-value{max-width:100%;overflow-wrap:anywhere;flex:none;font-size:18px;line-height:22px;font-weight:500;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-primary)}',
     '.dsc-quota-value[data-tone=warn]{color:var(--dsw-alias-state-warn-primary)}',
     '.dsc-quota-value[data-tone=error]{color:var(--dsw-alias-state-error-primary)}',
     '.dsc-quota-bar{height:4px;border-radius:999px;background:var(--dsw-alias-interactive-bg-hover);overflow:hidden}',
@@ -2133,11 +2139,11 @@
         return quotaLimitType(limit) === 'TIME_LIMIT' && Number(limit.unit) === 5 && Number(limit.number) === 1;
       }
 
-      /** percentage → 0–100 的整数（已用）；不是有限数字就是 null（面板显示 --）。 */
       function toPercent(value) {
+        if (typeof value !== 'number' && (typeof value !== 'string' || !value.trim())) return null;
         const number = Number(value);
         if (!Number.isFinite(number)) return null;
-        return Math.max(0, Math.min(100, Math.round(number)));
+        return Math.max(0, Math.min(100, number));
       }
 
       /** nextResetTime → 毫秒 epoch；缺失 / 非法就是 null（不显示重置时间）。 */
@@ -2146,17 +2152,6 @@
         return Number.isFinite(number) && number > 0 ? number : null;
       }
 
-      /**
-       * 路由 payload → 归一化结构：
-       *   { kind: 'ok', fiveHour, weekly, tool, level, fetchedAt, stale, cached, lastError, resets }
-       * 每个窗口存在才非 null：{ usedPct, resetAt }。匹配规则照官方 quota/limit 响应（见上面三个 is*Limit）。
-       * 先判 stale 再判 cached：stale 一定来自缓存，但它的意思是「上游已经失败，这是旧数据」。
-       *
-       * resets 恒为 null、不渲染——给日后的「重置卡」留位。ZCode 的重置卡（ContextTrigger 的 loading
-       * 「正在重置」那一套）走的是 ZCode 自己的账号接口：要 ZCode 登录 JWT + 业务 JWT 两个凭据，
-       * 仅凭 Coding Plan 的 API key 调不了，所以这里不做。日后拿到了同等凭据，在这里填上每个窗口的
-       * 重置状态，QuotaPanel 里标了「重置卡放这里」的位置照「有才画」补上即可。
-       */
       function parseQuota(payload) {
         if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return { kind: 'noroute' };
         if (payload.ok !== true) {
@@ -2165,19 +2160,21 @@
         }
         const quota = payload.quota && typeof payload.quota === 'object' ? payload.quota : {};
         const limits = Array.isArray(quota.limits) ? quota.limits : EMPTY;
-        const find = (predicate) => limits.find((limit) => predicate(limit));
-        const windowOf = (limit) => (limit ? { usedPct: toPercent(limit.percentage), resetAt: toEpoch(limit.nextResetTime) } : null);
+        const windows = limits.filter(limit => limit && typeof limit === 'object' && !Array.isArray(limit)).map(limit => ({
+          kind: isFiveHourLimit(limit) ? 'fiveHour' : isWeeklyLimit(limit) ? 'weekly' : isToolLimit(limit) ? 'tool' : 'other',
+          type: quotaLimitType(limit),
+          name: typeof limit.name === 'string' ? limit.name.trim() : '',
+          usedPct: toPercent(limit.percentage),
+          resetAt: toEpoch(limit.nextResetTime),
+        }));
         return {
           kind: 'ok',
-          fiveHour: windowOf(find(isFiveHourLimit)),
-          weekly: windowOf(find(isWeeklyLimit)),
-          tool: windowOf(find(isToolLimit)),
+          windows,
           level: typeof quota.level === 'string' && quota.level !== '' ? quota.level : null,
           fetchedAt: Number.isFinite(payload.fetchedAt) ? payload.fetchedAt : Date.now(),
           stale: payload.stale === true,
           cached: payload.cached === true,
           lastError: typeof payload.lastError === 'string' ? payload.lastError : null,
-          resets: null,
         };
       }
 
@@ -2185,10 +2182,10 @@
        * 打一条路由。404 / 2xx 非 JSON / 未配置 → { miss }，由 fetchQuota 换下一条；
        * 网络错误 / 其它 HTTP 状态 / 上游失败 → { kind: 'failed' }，不再试第二条（同一条上游，再打一遍只是加压）。
        */
-      async function fetchQuotaRoute(route, force) {
+      async function fetchQuotaRoute(route, force, signal) {
         let response;
         try {
-          response = await fetch(route + (force ? '?force=1' : ''), { headers: { accept: 'application/json' } });
+          response = await fetch(route + (force ? '?force=1' : ''), { signal, headers: { accept: 'application/json' } });
         } catch (error) {
           return { kind: 'failed', error: String((error && error.message) || error) };
         }
@@ -2207,8 +2204,8 @@
         return parsed.kind === 'ok' || parsed.kind === 'failed' ? parsed : { miss: parsed.kind };
       }
 
-      async function fetchQuota(force) {
-        const result = await fetchQuotaRoute(QUOTA_ROUTE, force);
+      async function fetchQuota(force, signal) {
+        const result = await fetchQuotaRoute(QUOTA_ROUTE, force, signal);
         return result.miss === undefined ? result : { kind: result.miss };
       }
 
@@ -2223,7 +2220,6 @@
        */
       function useQuota(enabled) {
         const [view, setView] = useState(QUOTA_INITIAL);
-        const inflight = useRef(null);
         const runRef = useRef(null);
         useEffect(() => {
           if (!enabled) {
@@ -2233,6 +2229,8 @@
           }
           let alive = true;
           let timer = null;
+          const lifetime = new AbortController();
+          let inflight = null;
           let lastActivity = Date.now();
           let failures = 0;
           const visible = () => document.visibilityState === 'visible';
@@ -2243,9 +2241,9 @@
             }
           };
           const run = (force) => {
-            if (inflight.current !== null) return inflight.current;
+            if (inflight !== null) return inflight;
             setView((current) => ({ ...current, loading: true }));
-            const task = fetchQuota(force)
+            const task = fetchQuota(force, AbortSignal.any([lifetime.signal, AbortSignal.timeout(25_000)]))
               .then((result) => {
                 if (!alive) return;
                 if (result.kind === 'ok') {
@@ -2265,9 +2263,9 @@
                 setView((current) => ({ snap: current.snap, error: String((error && error.message) || error), absent: null, loading: false }));
               })
               .finally(() => {
-                inflight.current = null;
+                inflight = null;
               });
-            inflight.current = task;
+            inflight = task;
             return task;
           };
           const schedule = (delay) => {
@@ -2306,6 +2304,7 @@
             alive = false;
             clear();
             runRef.current = null;
+            lifetime.abort();
             document.removeEventListener('keydown', markActivity);
             document.removeEventListener('pointerdown', markActivity);
             document.removeEventListener('wheel', markActivity);
@@ -2327,7 +2326,7 @@
             'div',
             { className: 'dsc-quota-rowhead' },
             h('span', { className: 'dsc-quota-label' }, label),
-            h('span', { className: 'dsc-quota-value', 'data-tone': tone }, usage.usedPct === null ? '--' : usage.usedPct + '%'),
+            h('span', { className: 'dsc-quota-value', 'data-tone': tone }, usage.usedPct === null ? '--' : usage.usedPct === 100 ? t('quota.exhausted') + ' 100%' : usage.usedPct + '%'),
           ),
           h('div', { className: 'dsc-quota-bar' }, h('div', { className: 'dsc-quota-fill', 'data-tone': tone, style: { width: (usage.usedPct ?? 0) + '%' } })),
           usage.resetAt === null ? null : h('div', { className: 'dsc-quota-reset' }, t('quota.resetsAt', { time: when(usage.resetAt) })),
@@ -2344,19 +2343,14 @@
         const snap = quota.snap;
         const busy = quota.loading;
         const level = snap && typeof snap.level === 'string' ? snap.level : null;
-        const rows = snap
-          ? [
-              { id: 'fiveHour', label: t('quota.window.fiveHour'), usage: snap.fiveHour, when: clock },
-              { id: 'weekly', label: t('quota.window.weekly'), usage: snap.weekly, when: day },
-              { id: 'tool', label: t('quota.window.tool'), usage: snap.tool, when: day },
-            ]
-          : EMPTY;
+        const rows = snap?.windows ?? EMPTY;
+        const stale = snap && (snap.stale || !!quota.error);
         let status = null;
         if (snap) {
           status = h(
             'div',
-            { key: 'status', className: 'dsc-quota-status', 'data-stale': snap.stale ? 'true' : undefined, title: snap.stale && snap.lastError ? snap.lastError : undefined },
-            t(snap.stale ? 'quota.staleSince' : 'quota.updatedAt', { time: clock(snap.fetchedAt) }),
+            { key: 'status', className: 'dsc-quota-status', 'data-stale': stale ? 'true' : undefined, title: quota.error || snap.lastError || undefined },
+            t(stale ? 'quota.staleSince' : 'quota.updatedAt', { time: clock(snap.fetchedAt) }),
           );
         } else if (busy) {
           status = h('div', { key: 'status', className: 'dsc-quota-status' }, t('directory.loading'));
@@ -2387,8 +2381,12 @@
             ),
           ),
           status,
-          // （重置卡放这里：snap.resets 有值时再画。它现在恒为 null，见 parseQuota。）
-          rows.filter((row) => row.usage).map((row) => quotaRow({ ...row, t })),
+          snap && !rows.length ? h('div', { className: 'dsc-quota-status' }, t('quota.empty')) : null,
+          rows.map((usage, index) => quotaRow({
+            id: usage.kind + '-' + index, usage, t,
+            label: [usage.kind === 'other' ? usage.type || t('quota.other') : t('quota.window.' + usage.kind), usage.name].filter(Boolean).join(' · '),
+            when: usage.kind === 'fiveHour' ? clock : day,
+          })),
           h(
             'div',
             { className: 'dsc-quota-foot' },
@@ -2736,8 +2734,7 @@
         }, []);
         const quota = useQuota(on);
         const snap = quota.snap;
-        const empty = snap !== null && !snap.fiveHour && !snap.weekly && !snap.tool;
-        const visible = on && quota.absent === null && !empty && (snap !== null || quota.error !== null);
+        const visible = on && quota.absent === null && (snap !== null || quota.error !== null);
         const host = useSidebarAnchor(visible);
         if (!visible || !host) return null;
         return ReactDOM.createPortal(

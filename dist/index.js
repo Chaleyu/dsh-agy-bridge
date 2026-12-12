@@ -9,7 +9,7 @@ import { detectAcpCapableAgents, mountAgents } from './agents.js';
 import { mountSessionManager } from './session-manager.js';
 import { mountZui } from './zui.js';
 import { agyDriver } from './drivers/agy.js';
-import { createGenericAcpDriver } from './drivers/generic.js';
+import { driverForAgent } from './drivers/generic.js';
 import { registerAgyImageTool } from './tools/agy-image.js';
 import { installDelegationGuide, installSessionModelTracker } from './tools/delegation-guide.js';
 import { captureAttachments, installImageRelay, registerReadImageTool, } from './tools/image-understanding.js';
@@ -55,13 +55,7 @@ export function apply(ctx, config = {}) {
             continue;
         const providerId = agent.id + '-acp';
         try {
-            const driver = createGenericAcpDriver({
-                id: agent.id,
-                displayName: agent.name,
-                binaryPath: agent.path,
-                argv: agent.acpArgv,
-                pluginVersion: agyDriver.clientInfo.version,
-            });
+            const driver = driverForAgent(agent, agyDriver.clientInfo.version);
             registerAcpProvider(ctx, {
                 driver, limiter, loadImage,
                 cacheFile: 'dsh-acp-bridge-catalog-' + agent.id + '.json',

@@ -3,6 +3,7 @@ import { accessSync, constants } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { HarnessError } from '@deepseek-ai/dsh-llm';
+import type { AcpCapableAgent } from '../agents.js';
 import { buildCatalogEntries } from '../catalog.js';
 import type { AgentDriver } from '../driver.js';
 
@@ -87,4 +88,10 @@ export function createGenericAcpDriver(spec: GenericAcpSpec): AgentDriver {
       systemPromptAppend: caps.systemPromptAppend,
     }),
   };
+}
+
+export function driverForAgent(agent: AcpCapableAgent, pluginVersion: string): AgentDriver {
+  return createGenericAcpDriver({
+    id: agent.id, displayName: agent.name, binaryPath: agent.path, argv: agent.acpArgv, pluginVersion,
+  });
 }

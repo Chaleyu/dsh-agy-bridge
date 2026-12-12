@@ -65,4 +65,9 @@ export function createGenericAcpDriver(spec) {
         }),
     };
 }
+export function driverForAgent(agent, pluginVersion) {
+    return createGenericAcpDriver({
+        id: agent.id, displayName: agent.name, binaryPath: agent.path, argv: agent.acpArgv, pluginVersion,
+    });
+}
 //# sourceMappingURL=generic.js.map

@@ -151,9 +151,12 @@ dsh plugin --profile desktop add github:Chaleyu/dsh-agy-bridge
 ```bash
 pnpm doctor                 # 或 node dist/cli.js doctor
 node dist/cli.js doctor --json
+node dist/cli.js doctor --all --json
 ```
 
-诊断只做 ACP 握手与 `session/new`，不消耗模型 Token。
+诊断只做 ACP 握手与 `session/new`，不消耗模型 Token。`--all` 检查 agy 和全部已检测到的 ACP 后端。任一检查失败时返回非零退出码，并保留其他结果。
+
+Use `doctor --all --json` to check agy and all detected ACP backends without sending a model prompt. A failed check sets a nonzero exit code and keeps the other results.
 
 ## 统一配置 Schema
 

@@ -1,3 +1,4 @@
+import type { AcpCapableAgent } from '../agents.js';
 import type { AgentDriver } from '../driver.js';
 /**
  * A driver for any local ACP-speaking agent that is not agy.
@@ -19,3 +20,4 @@ export interface GenericAcpSpec {
     pluginVersion: string;
 }
 export declare function createGenericAcpDriver(spec: GenericAcpSpec): AgentDriver;
+export declare function driverForAgent(agent: AcpCapableAgent, pluginVersion: string): AgentDriver;

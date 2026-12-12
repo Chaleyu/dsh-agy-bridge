@@ -24,7 +24,7 @@ export async function runAgyDoctor(opts) {
         };
     }
     const agyVersion = await driver.probeVersion(agyPath);
-    if (!stateDirWritable) {
+    if (driver.id === 'agy' && !stateDirWritable) {
         return {
             ok: false,
             agyPath,

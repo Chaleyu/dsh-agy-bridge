@@ -12,6 +12,21 @@ test('vendored zui host half keeps its identity', async () => {
   assert.equal(typeof host.Config, 'object');
 });
 
+test('quota keeps all windows and distinguishes unknown, exhausted, stale and empty results', async () => {
+  const { window } = await mountClientBundle(new URL('client.js', root), { inspectQuota: true });
+  const { parseQuota, QuotaPanel } = window.inspectQuota;
+  const limits = [null, '', 0, 99.9, '100'].map(percentage => ({ type: 'TOKENS_LIMIT', unit: 6, percentage }));
+  limits.push({ type: 'EXTRA', percentage: 30 });
+  const snap = parseQuota({ ok: true, quota: { limits } });
+  assert.deepEqual(snap.windows.map(w => w.usedPct), [null, null, 0, 99.9, 100, 30]);
+  const render = (snap, error) => JSON.stringify(QuotaPanel({ quota: { snap, error }, lang: 'en', t: key => key }));
+  assert.match(render(snap, 'offline'), /quota.staleSince/);
+  assert.match(render(snap), /quota.exhausted/);
+  assert.match(render(parseQuota({ ok: true, quota: null })), /quota.empty/);
+  assert.match(render(null, 'offline'), /quota.failed/);
+  assert.equal(parseQuota({ ok: false, configured: false }).kind, 'unconfigured');
+});
+
 test('quota route registers as a buffered GET behind the connection service', async () => {
   const { apply } = await import('../dist/ui/zui-host.js');
   const registered = [];
