@@ -14,33 +14,41 @@ test('vendored zui host half keeps its identity', async () => {
 
 test('quota keeps all windows and distinguishes unknown, exhausted, stale and empty results', async () => {
   const { window } = await mountClientBundle(new URL('client.js', root), { inspectZui: true });
-  const { parseQuota, QuotaPanel } = window.inspectZui;
+  const { parseQuota, QuotaPanel, QuotaButton, makeT } = window.inspectZui;
   const limits = [null, '', 0, 99.9, '100'].map(percentage => ({ type: 'TOKENS_LIMIT', unit: 6, percentage }));
   limits.push({ type: 'EXTRA', percentage: 30 });
   const snap = parseQuota({ ok: true, quota: { limits } });
   assert.deepEqual(snap.windows.map(w => w.usedPct), [null, null, 0, 99.9, 100, 30]);
-  const render = (snap, error) => JSON.stringify(QuotaPanel({ quota: { snap, error }, lang: 'en', t: key => key }));
-  const rings = (five, week, number) => render(parseQuota({ ok: true, quota: { limits: [
+  const render = (snap, error) => JSON.stringify(QuotaPanel({ quota: { snap, error }, lang: 'en', t: makeT(null, 'en') }));
+  const button = (snap, error) =>
+    QuotaButton({ lang: 'zh', t: makeT(null, 'zh'), quota: { snap, error } }).children[0].props;
+  const usage = (five, week, number) => parseQuota({ ok: true, quota: { limits: [
     { type: 'TOKENS_LIMIT', unit: 3, number: 5, percentage: five },
     { type: 'CREDIT_LIMIT', unit: 6, number, percentage: week },
-  ] } }));
-  assert.doesNotMatch(render(snap), /dsc-quota-ring/);
-  assert.match(rings(60, 25.5), /"data-kind":"fiveHour","data-tone":"warn".*?"strokeDashoffset":40/);
-  assert.match(rings(60, 25.5), /"data-kind":"weekly","data-tone":"ok".*?"strokeDashoffset":74.5/);
+  ] } });
+  const rings = (...args) => JSON.stringify(button(usage(...args)).children);
+  assert.equal(button(usage(40, 16)).label, '每周限额 · 剩余 84%');
+  assert.equal(button(usage(40, null)).label, '5 小时限额 · 剩余 60%');
+  assert.doesNotMatch(button(usage(40, 16), 'offline').label, /84%/);
+  assert.doesNotMatch(JSON.stringify(button(snap).children), /dsc-quota-ring/);
+  assert.match(rings(60, 25.5), /"data-kind":"fiveHour","data-tone":"warn".*?"strokeDashoffset":60/);
+  assert.match(rings(60, 25.5), /"data-kind":"weekly","data-tone":"ok".*?"strokeDashoffset":25.5/);
   assert.match(rings(0, 85, 1), /"data-kind":"weekly","data-tone":"error"/);
   assert.doesNotMatch(rings(0, 85, 2), /"data-kind":"weekly"/);
-  assert.doesNotMatch(rings(0, null), /dsc-quota-arc/);
-  assert.match(render(snap, 'offline'), /quota.staleSince/);
-  assert.match(render(snap), /quota.exhausted/);
-  assert.match(render(parseQuota({ ok: true, quota: null })), /quota.empty/);
-  assert.match(render(null, 'offline'), /quota.failed/);
+  assert.doesNotMatch(rings(100, null), /dsc-quota-arc/);
+  assert.match(render(snap, 'offline'), /out of date/);
+  assert.match(render(snap), /0% left/);
+  assert.match(render(snap), /0.1% left/);
+  assert.match(render(snap), /100% left/);
+  assert.match(render(parseQuota({ ok: true, quota: null })), /No quota data/);
+  assert.match(render(null, 'offline'), /offline/);
   assert.equal(parseQuota({ ok: false, configured: false }).kind, 'unconfigured');
 });
 
 test('sidebar follows the main model directory and resets DeepSeek wallets across accounts', async () => {
   const events = new Map();
   let current;
-  const signedIn = { view: { status: 'credential-stored' } };
+  const signedIn = { view: { status: 'credential-stored', links: { usageUrl: 'https://example.test/usage' } } };
   const directories = {
     main: { routable: true, current: { provider: 'deepseek-account', model: 'deepseek-v4' } },
     other: { routable: true, current: { provider: 'zai-coding-cn', model: 'glm-5' } },
@@ -74,23 +82,24 @@ test('sidebar follows the main model directory and resets DeepSeek wallets acros
   assert.equal(first.deepseek, true);
   const snap = await first.load();
   assert.deepEqual(snap.wallets.map(row => row.amount), ['¥1,234.56', '<$0.01', '-$0.01', '<$0.01']);
-  const { QuotaPanel, makeT, mountQuota } = bundle.window.inspectZui;
-  const rows = ['brand', 'new', 'sessions'];
-  const row = { after: host => rows.splice(1, 0, host) };
-  const brand = { closest: selector => selector === '[data-window-drag]' && row };
-  const column = { querySelector: selector => selector === '[data-slot="sidebar.brand.mark"]' && brand };
-  const marker = { closest: selector => selector === '[data-slot="sidebar"]' && column };
-  const host = { remove: () => rows.splice(rows.indexOf(host), 1) };
-  const dispose = mountQuota(marker, host);
-  assert.deepEqual(rows, ['brand', host, 'new', 'sessions']);
-  dispose();
-  assert.deepEqual(rows, ['brand', 'new', 'sessions']);
+  const { QuotaPanel, QuotaButton, makeT } = bundle.window.inspectZui;
+  const tooltip = QuotaButton({ ...first, quota: { snap }, t: makeT(null, 'zh') }).children[0].props;
+  assert.match(tooltip.label, /账户余额 · ¥1,234.56/);
+  assert.match(tooltip.label, /赠送余额 · <\$0.01/);
+  const trigger = tooltip.children;
+  assert.equal(trigger.props['aria-haspopup'], 'dialog');
+  assert.equal(trigger.props['aria-expanded'], false);
+  assert.equal(trigger.props['aria-label'], 'DeepSeek 余额');
+  assert.doesNotMatch(JSON.stringify(trigger), /1,234|% left/);
   for (const lang of ['en', 'zh']) {
     const rendered = JSON.stringify(QuotaPanel({ ...first, quota: { snap }, t: makeT(null, lang), lang }));
     assert.match(rendered, lang === 'en' ? /Bonus balance/ : /赠送余额/);
+    assert.ok(rendered.includes(signedIn.view.links.usageUrl));
+    assert.match(rendered, lang === 'en' ? /Manage usage/ : /管理用量/);
     assert.doesNotMatch(rendered, /bigmodel|GLM|dsc-quota-ring/);
   }
   assert.equal(card('other').deepseek, false);
+  assert.match(card('other').usageUrl, /^https:\/\/bigmodel\.cn\//);
   directories.main.routable = false;
   assert.equal(card(), undefined);
   directories.main.routable = true;
@@ -106,6 +115,8 @@ test('sidebar follows the main model directory and resets DeepSeek wallets acros
   assert.notEqual(card().key, first.key);
   balance.status = 'failed';
   assert.equal((await card().load()).kind, 'failed');
+  const failed = QuotaPanel({ ...card(), quota: { error: 'balance' }, t: makeT(null, 'en'), lang: 'en' });
+  assert.ok(JSON.stringify(failed).includes(signedIn.view.links.usageUrl));
 });
 
 test('activity reports partial completion without hiding live or failed work', async () => {

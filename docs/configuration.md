@@ -53,9 +53,9 @@ config:
 
 ## 侧栏额度 / Sidebar quota
 
-在「设置 → ACP Bridge」打开「侧栏显示余额与额度」。`deepseek-account` 使用 DSH 登录账号，无需额外配置。下表仅适用于 `zai-coding-cn`，请确保额度凭据与模型使用的账号一致。外环为 5 小时，内环为每周。同类窗口重复或用量未知时只显示明细，未知值标为 `--`。
+在「设置 → ACP Bridge」打开「侧栏显示余额与额度」。`deepseek-account` 使用 DSH 登录账号，无需额外配置。下表仅适用于 `zai-coding-cn`，请确保额度凭据与模型使用的账号一致。外环为 5 小时剩余额度，内环为每周剩余额度。悬停优先显示每周剩余比例或账户余额，点击查看全部明细。同类窗口重复或用量未知时只显示明细，未知值标为 `--`。
 
-Enable **Balance and quota in the sidebar** in **Settings → ACP Bridge**. The `deepseek-account` route uses your DSH sign-in. The settings below apply only to `zai-coding-cn`. Use a quota credential for the same account as the model. The outer ring shows five-hour usage and the inner ring weekly usage. Duplicate or unknown windows still appear in the list without a ring. Unknown values show `--`.
+Enable **Balance and quota in the sidebar** in **Settings → ACP Bridge**. The `deepseek-account` route uses your DSH sign-in. The settings below apply only to `zai-coding-cn`. Use a quota credential for the same account as the model. The outer ring shows the remaining five-hour quota and the inner ring the remaining weekly quota. Hover for the weekly percentage left or account balance. Click for all details. Duplicate or unknown windows still appear in the list without a ring. Unknown values show `--`.
 
 | 字段 / Field | 默认值 / Default | 用途 / Purpose |
 | --- | --- | --- |

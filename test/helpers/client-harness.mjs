@@ -59,7 +59,7 @@ function reactStub() {
 export async function mountClientBundle(file, options = {}) {
   const source = await (await import('node:fs/promises')).readFile(file, 'utf8');
   const code = options.inspectZui
-    ? source.replace('function parseQuota(payload)', 'window.inspectZui = { parseQuota, QuotaPanel, mountQuota, orderProviders, makeT, scopeActivity, deriveActivity, createForeignSlots, renderForeign, renderModelOption, VendorLogo }; function parseQuota(payload)')
+    ? source.replace('function parseQuota(payload)', 'window.inspectZui = { parseQuota, QuotaPanel, QuotaButton, orderProviders, makeT, scopeActivity, deriveActivity, createForeignSlots, renderForeign, renderModelOption, VendorLogo }; function parseQuota(payload)')
     : source;
 
   const document = {

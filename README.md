@@ -45,8 +45,8 @@ Settings lists mounted providers only. Antigravity is registered by default. Oth
   The plugin uses the DSH layout and theme. Model picker and sidebar preferences stay in this browser. Switch back to the native picker at any time.
 - **模型 / Models**　按提供方、模型名称或 ID 搜索。目录先显示缓存，后台刷新后自动更新。思考档位取自后端，可直接切换智能体团队协作，点信息图标查看说明。关闭时沿用 DSH 的确认流程。
   Search by provider, model name or ID. Cached models appear while the directory refreshes automatically. Reasoning levels come from each backend. Toggle agent teamwork inline or open the info tooltip for details. DSH handles confirmation when required.
-- **余额与额度 / Balance and quota**　卡片固定在会话管理上方，跟随主会话当前模型。DeepSeek 账号显示 DSH 的账户余额和正数赠送余额，GLM Coding Plan 显示 5 小时、每周和工具额度。其他提供方（包括 DeepSeek API Key）自动隐藏。刷新失败时保留上次结果并标明时间。
-  The card stays above the session controls and follows the main session’s selected model. DeepSeek shows the DSH account balance and positive bonus balances. GLM Coding Plan shows five-hour, weekly and tool quotas. Other providers, including DeepSeek API keys, hide the card. Failed refreshes keep the last result with a stale timestamp.
+- **余额与额度 / Balance and quota**　侧栏底部的圆环跟随主会话当前模型。悬停查看余额或剩余比例，点击查看明细、刷新或管理用量。DeepSeek 账号显示 DSH 的账户余额和正数赠送余额，GLM Coding Plan 显示 5 小时、每周和工具额度。其他提供方（包括 DeepSeek API Key）自动隐藏。刷新失败时保留上次结果并标明时间。
+  The ring at the bottom of the sidebar follows the main session’s selected model. Hover for the balance or remaining percentage. Click for details, refresh and usage management. DeepSeek shows the DSH account balance and positive bonus balances. GLM Coding Plan shows five-hour, weekly and tool quotas. Other providers, including DeepSeek API keys, hide the ring. Failed refreshes keep the last result with a stale timestamp.
 
 更多参数见[高级配置](docs/configuration.md)和[兼容性说明](docs/compatibility.md)。See [Advanced configuration](docs/configuration.md) and [Compatibility](docs/compatibility.md).
 

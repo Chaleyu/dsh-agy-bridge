@@ -11,7 +11,7 @@ Single source of truth for the host and client contracts of dsh-acp-bridge. Keep
 ## Client slot contracts
 
 - `conversation.input.model` children (`.label` single, `.options` list, `.pane` keyed) are owned by `@deepseek-ai/dsh-client-ui-model-selection` (see its `src/client/index.ts` and `slots.ts`). This package projects foreign registrations into its own popover and never redeclares those children: `SlotCore.register` throws on a second declaration (`scoped-slots.tsx`).
-- The bridge and appearance page `acp-bridge` registers `settings.section` and `settings.section.icon` from a slots-only scope (see `packages/client/ui-settings/src/client/contract/slots.ts`). `configForms` is bound lazily inside `apply` via `ctx.inject`, because boot-time churn of that service tears down any scope forked on it and the registrations are never re-run. The quota card uses the wide `sidebar.footer.action` lifecycle and portals immediately after the brand row (`sidebar.brand.mark` inside `[data-window-drag]` in `ui-sidebar/src/client/SidebarRoot.tsx`). The native session controls and scroller stay intact.
+- The bridge and appearance page `acp-bridge` registers `settings.section` and `settings.section.icon` from a slots-only scope (see `packages/client/ui-settings/src/client/contract/slots.ts`). `configForms` is bound lazily inside `apply` via `ctx.inject`, because boot-time churn of that service tears down any scope forked on it and the registrations are never re-run. Use the wide `sidebar.footer.action` slot and native Tooltip. Align the ring beside settings only for a sole footer action (direct child on alpha.2, `data-slot-item` wrapper thereafter). The dialog portals to the body. DeepSeek usage links come from `accountUi.getSnapshot().view.links.usageUrl`.
 - The enhanced picker renders the native `agent-team` option as an inline switch using the pane callbacks and locale from `ui-agent-team/src/client/mount.ts`. Follow `TeamModeToggle.tsx` for root visibility, locks and disable confirmation. Fall back to the native row when the pane is unavailable. Bind injected props for the mounted row and current session only. Return the disposer from `webServer.register` to Cordis on the agents route. The host keeps the route until disposal (`packages/host/webserver/src/index.ts`).
 - 桥接与外观共用 `acp-bridge`。表单只编辑并发上限和空闲回收。增强选择器将团队协作显示为行内开关，沿用宿主的可见性、锁定和关闭确认逻辑。缺少面板时回退到原生入口。注入参数只在当前组件和会话有效。卸载时注销提供方查询路由，避免重复注册。
 - The config form namespace equals the loader entry id from `cordis.patch.yml`: `acp-bridge`. `configForms.get` with a wrong namespace renders the unavailable state forever (`dsh-client-ui-settings/src/client/config-form.ts`).
@@ -20,12 +20,12 @@ Single source of truth for the host and client contracts of dsh-acp-bridge. Keep
 - 模型选择由宿主目录处理。仅在宿主支持时允许可继续对话的子代理切换模型，一次性子代理不显示选择器。
 
 - Follow the main session (`uiSession.adapter.current` in `ui-session`) and its routable `modelDirectories.directoryFor(id).store` selection. Only `deepseek-account` uses `remote.account.getBalance(accountUi.clientMetadata(locale))` while signed in. Reset on `account-ui/change` and refresh with `account-ui/refresh` (see `ui-settings-account` and `ui-account-notifications`). Only `zai-coding-cn` uses the GLM route.
-- 额度卡片仅在侧栏展开时挂载到品牌行下方，位于原生会话操作和滚动区上方。卡片跟随主会话模型目录中的有效选择。仅 `deepseek-account` 读取 DSH 登录账号余额，账号切换或退出时清空，设置页刷新时同步更新。仅 `zai-coding-cn` 使用 GLM 额度接口。
+- 侧栏展开时，底部圆环与设置并排，存在其他底部操作时保留原生布局。悬停使用宿主提示，点击展开明细。DeepSeek 管理用量链接来自宿主账号。圆环跟随主会话模型目录中的有效选择。仅 `deepseek-account` 读取 DSH 登录账号余额，账号切换或退出时清空，设置页刷新时同步更新。仅 `zai-coding-cn` 使用 GLM 额度接口。
 
 ## Vendored provenance
 
-- dsh-zui 0.7.2 base `3f9df3de4ea5f4b289b9116258e0f198613665d6`, reviewed through [0.8.3](https://github.com/DanMo661/DSH-Zui/commit/f6f33e5db3361ffac08b739b4abe61e78151a0b1). Adopted partial completion counts and quota rings. Show rings only for unambiguous, known windows. Keep every row in the sidebar.
-- Zui 从 0.7.2 对照至 0.8.3，采用部分完成计数和额度双环。仅为数值已知且同类唯一的窗口绘制圆环，侧栏保留全部明细。
+- dsh-zui 0.7.2 base `3f9df3de4ea5f4b289b9116258e0f198613665d6`, reviewed through [0.8.3](https://github.com/DanMo661/DSH-Zui/commit/f6f33e5db3361ffac08b739b4abe61e78151a0b1). Adopted partial completion counts and quota rings. Show rings only for unambiguous, known windows. Keep every row in the dialog.
+- Zui 从 0.7.2 对照至 0.8.3，采用部分完成计数和额度双环。仅为数值已知且同类唯一的窗口绘制圆环，弹窗保留全部明细。
 
 - The picker preserves the host `FishLogo` aspect ratio. Other icons are local monochrome masks from `@lobehub/icons-static-svg`, Simple Icons (Xiaomi) and a custom wave-shaped S for Splash. Codex uses OpenAI, Antigravity uses Gemini, Zhipu uses Z.ai, MiMo uses Xiaomi and xAI uses Grok. Unknown providers use initials.
 - 模型选择器保留宿主 `FishLogo` 的原始宽高比。其余图标使用本地单色蒙版，来源为 `@lobehub/icons-static-svg`、Simple Icons（小米）及为 Splash 自制的浪纹 S 图标。Codex 使用 OpenAI，Antigravity 使用 Gemini，智谱使用 Z.ai，MiMo 使用小米，xAI 使用 Grok。未知提供方显示名称缩写。

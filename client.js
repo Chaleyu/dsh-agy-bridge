@@ -114,16 +114,18 @@
       'quota.bonus': '赠送余额',
       'quota.unavailable': '暂时无法读取账户余额',
       'quota.empty': '暂无额度数据',
-      'quota.exhausted': '已用尽',
+      'quota.source': '用量来源：{name}',
+      'quota.left': '剩余 {value}%',
       'quota.other': '其他额度',
       'quota.updatedAt': '更新于 {time}',
+      'quota.stale': '请刷新',
       'quota.staleSince': '数据可能过期 · 缓存于 {time}',
       'quota.refresh': '刷新',
-      'quota.window.fiveHour': '5 小时',
-      'quota.window.weekly': '每周',
+      'quota.window.fiveHour': '5 小时限额',
+      'quota.window.weekly': '每周限额',
       'quota.window.tool': '工具（月）',
       'quota.resetsAt': '{time} 重置',
-      'quota.openUsage': '打开官方用量页',
+      'quota.openUsage': '管理用量',
       'quota.failed': '额度查询失败：{message}',
       'directory.back': '返回',
       'directory.loading': '正在加载…',
@@ -223,16 +225,18 @@
       'quota.bonus': 'Bonus balance',
       'quota.unavailable': 'Account balance unavailable',
       'quota.empty': 'No quota data',
-      'quota.exhausted': 'Exhausted',
+      'quota.source': 'Usage source: {name}',
+      'quota.left': '{value}% left',
       'quota.other': 'Other quota',
       'quota.updatedAt': 'Updated {time}',
+      'quota.stale': 'Refresh needed',
       'quota.staleSince': 'May be out of date · cached {time}',
       'quota.refresh': 'Refresh',
-      'quota.window.fiveHour': '5 hours',
-      'quota.window.weekly': 'Weekly',
+      'quota.window.fiveHour': '5-hour limit',
+      'quota.window.weekly': 'Weekly limit',
       'quota.window.tool': 'Tools (monthly)',
       'quota.resetsAt': 'Resets {time}',
-      'quota.openUsage': 'Open the usage page',
+      'quota.openUsage': 'Manage usage',
       'quota.failed': 'Quota lookup failed: {message}',
       'directory.back': 'Back',
       'directory.loading': 'Loading…',
@@ -289,6 +293,7 @@
     },
   };
 
+  const QUOTA_FOOTER = '>[data-slot="sidebar.footer.action"]>:only-child';
   const CSS = [
     // ---- 状态行：宽度与内置 Todo / Goal dock 对齐输入卡片 ----
     '.dsc-row{box-sizing:border-box;flex:none;position:relative;width:calc(100% - var(--dsh-composer-side-clearance,16px) - var(--dsh-composer-side-clearance,16px) - var(--dsh-composer-dock-inset,8px) - var(--dsh-composer-dock-inset,8px) - var(--dsh-composer-dock-inset,8px) - var(--dsh-composer-dock-inset,8px));max-width:calc(var(--dsh-composer-card-max-width,780px) - 4 * var(--dsh-composer-dock-inset,8px));margin:0 auto;padding:0 0 2px;display:flex;align-items:center;justify-content:center;gap:8px;font-size:13px;line-height:20px;container-type:inline-size}',
@@ -459,12 +464,14 @@
     '.dsc-team-switch::after{content:"";position:absolute;inset:0;border-radius:var(--dsw-radius-md)}',
     '.dsc-team-row:has(.dsc-team-switch:focus-visible){background:var(--dsw-alias-interactive-bg-hover)}',
     '@media (hover:hover){.dsc-team-row:has(.dsc-team-switch:not(:disabled)):hover{background:var(--dsw-alias-interactive-bg-hover)}}',
-    '.acpb-quotaHost{flex:none;min-width:0;margin:0 4px 10px;max-height:35%;overflow:auto;scrollbar-width:thin}',
-    '.dsc-quota-side{box-sizing:border-box;padding:10px 12px;border:0.5px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-lg,10px);background:color-mix(in srgb,var(--dsw-alias-interactive-bg-hover) 60%,transparent);font-size:13px}',
-    '.dsc-quota-side .dsc-quota-row{margin-top:4px}',
-    '.dsc-quota-row .dsc-quota-value{font-size:13px;line-height:18px}',
-    '.dsc-quota-head .dsc-vlogo{color:var(--dsw-alias-brand-primary)}',
-    '.dsc-quota-side .dsc-quota-foot{margin-top:6px;padding-top:4px}',
+    `div:has(>div${QUOTA_FOOTER}.dsc-quota-trigger,>div${QUOTA_FOOTER}>.dsc-quota-trigger){flex-direction:row-reverse;align-items:center}`,
+    `div:has(${QUOTA_FOOTER}.dsc-quota-trigger,${QUOTA_FOOTER}>.dsc-quota-trigger){width:auto;flex:none}`,
+    `div:has(${QUOTA_FOOTER}.dsc-quota-trigger,${QUOTA_FOOTER}>.dsc-quota-trigger)+div{flex:1;min-width:0}`,
+    '.dsc-quota-trigger{box-sizing:border-box;display:grid;place-items:center;flex:none;margin-inline-start:auto;width:36px;height:36px;border:none;padding:0;border-radius:50%;background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer}',
+    '.dsc-quota-trigger:is(:hover,[aria-expanded=true]){background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}',
+    '.dsc-quota-trigger[data-stale=true]{color:var(--dsw-alias-state-warn-primary)}',
+    '.dsc-quota-mark{box-sizing:border-box;display:grid;place-items:center;width:23px;height:23px;border:2px solid currentColor;border-radius:50%}',
+    '.dsc-quota-mark:before{content:"";width:7px;height:7px;border-radius:1.5px;background:currentColor;opacity:.55;transform:rotate(45deg)}',
     // 模型列按最宽行收紧（width:max-content）；行自身放开 100% 宽，
     // 由列的 flex stretch 对齐——短名字后面不再拖一长段空白。
     '.dsc-modelpop-main{flex:0 1 auto;width:max-content;max-width:100%;min-width:0;max-height:min(280px,38dvh);overflow:hidden auto;display:flex;flex-direction:column;gap:1px}',
@@ -510,34 +517,32 @@
     // 触发器尾部的字形槽：定宽 16px，chevron ↔ 提交中的 spinner 互换不改变触发器宽度（不依赖宿主对 svg 的全局样式）。
     '.dsc-trigger-glyph{flex:none;display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px}',
     // ---- 额度面板：标题行（标题 · 套餐档位 · 刷新）/ 状态行 / 每个存在的窗口一行 / 底部「打开官方用量页」 ----
-    '.dsc-quota-pop{box-sizing:border-box;display:flex;flex-direction:column;gap:4px}',
-    '.dsc-quota-head{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-height:28px}',
-    '.dsc-quota-head .dsc-title{font-weight:500;flex:1 1 auto;min-width:0;white-space:normal;overflow-wrap:anywhere}',
+    '.dsc-quota-pop{display:flex;flex-direction:column;gap:10px;padding:0 6px;overflow-wrap:anywhere}',
+    '.dsc-quota-head{display:flex;padding:2px 0 7px;border-bottom:1px solid var(--dsw-alias-border-l1);flex-wrap:wrap;align-items:center;gap:6px;min-height:28px}',
+    '.dsc-quota-head .dsc-title{color:var(--dsw-alias-label-secondary);flex:1 1 auto;min-width:0;white-space:normal;overflow-wrap:anywhere}',
     '.dsc-quota-actions{display:flex;align-items:center;gap:6px;max-width:100%;margin-inline-start:auto}',
     '.dsc-quota-actions .dsc-badge{box-sizing:border-box;min-width:0;flex:0 1 auto;white-space:normal;overflow-wrap:anywhere}',
     '.dsc-quota-refresh[data-busy=true] svg{animation:dsc-rotate .9s linear infinite}',
     '.dsc-quota-status{font-size:12px;line-height:16px;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-tertiary)}',
     '.dsc-quota-status[data-stale=true]{color:var(--dsw-alias-state-warn-primary)}',
     '.dsc-quota-error{font-size:12px;line-height:18px;overflow-wrap:anywhere;color:var(--dsw-alias-state-error-primary)}',
-    '.dsc-quota-row{display:flex;flex-direction:column;gap:3px;margin-top:8px}',
+    '.dsc-quota-row{display:flex;flex-direction:column;gap:2px}',
     '.dsc-quota-rowhead{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px;min-width:0}',
     '.dsc-quota-label{flex:1 1 5em;min-width:0;overflow-wrap:anywhere;color:var(--dsw-alias-label-secondary)}',
-    '.dsc-quota-value{max-width:100%;overflow-wrap:anywhere;flex:none;font-size:18px;line-height:22px;font-weight:500;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-primary)}',
+    '.dsc-quota-value{max-width:100%;overflow-wrap:anywhere;flex:none;font-weight:500;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-primary)}',
     '.dsc-quota-value[data-tone=warn]{color:var(--dsw-alias-state-warn-primary)}',
     '.dsc-quota-value[data-tone=error]{color:var(--dsw-alias-state-error-primary)}',
-    '.dsc-quota-bar{height:4px;border-radius:999px;background:var(--dsw-alias-interactive-bg-hover);overflow:hidden}',
-    '.dsc-quota-fill,.dsc-quota-ring{color:var(--dsw-alias-state-success-primary)}',
-    '.dsc-quota-fill[data-kind=weekly],.dsc-quota-ring[data-kind=weekly]{color:var(--dsw-alias-state-business-primary)}',
-    '.dsc-quota-fill[data-tone=warn],.dsc-quota-ring[data-tone=warn]{color:var(--dsw-alias-state-warn-primary)}',
-    '.dsc-quota-fill[data-tone=error],.dsc-quota-ring[data-tone=error]{color:var(--dsw-alias-state-error-primary)}',
-    '.dsc-quota-fill{height:100%;border-radius:inherit;background:currentColor;transition:width 300ms ease}',
+    '.dsc-quota-ring{color:var(--dsw-alias-state-success-primary)}',
+    '.dsc-quota-ring[data-kind=weekly]{color:var(--dsw-alias-state-business-primary)}',
+    '.dsc-quota-ring[data-tone=warn]{color:var(--dsw-alias-state-warn-primary)}',
+    '.dsc-quota-ring[data-tone=error]{color:var(--dsw-alias-state-error-primary)}',
     '.dsc-quota-arc{transition:stroke-dashoffset 300ms ease}',
     '.dsc-quota-reset{font-size:12px;line-height:16px;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-tertiary)}',
-    '.dsc-quota-foot{margin-top:8px;padding-top:6px;border-top:0.5px solid var(--dsw-alias-border-l1)}',
-    '.dsc-quota-link{box-sizing:border-box;display:inline-flex;align-items:center;gap:6px;min-height:26px;margin:0;padding:3px 6px;border:0;border-radius:var(--dsw-radius-md);background:none;color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;line-height:16px;text-align:left;text-decoration:none;white-space:normal;overflow-wrap:anywhere;cursor:pointer}',
+    '.dsc-quota-foot{padding-top:6px;border-top:0.5px solid var(--dsw-alias-border-l1)}',
+    '.dsc-quota-link{box-sizing:border-box;display:flex;align-items:center;justify-content:space-between;gap:6px;min-height:32px;margin:0 -6px;padding:4px 7px;border:0;border-radius:var(--dsw-radius-md);background:none;color:var(--dsw-alias-label-primary);font:inherit;text-decoration:none;cursor:pointer}',
     '@media(hover:hover){.dsc-quota-link:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}}',
     '.dsc-quota-link svg{flex:none;display:block}',
-    '@media (prefers-reduced-motion:reduce){.dsc-quota-arc,.dsc-quota-fill{transition:none}.dsc-quota-refresh[data-busy=true] svg{animation:none}}',
+    '@media (prefers-reduced-motion:reduce){.dsc-quota-arc{transition:none}.dsc-quota-refresh[data-busy=true] svg{animation:none}}',
     // ---- 切换模型 Toast（ZCode model-switch-toast：顶部居中，文案「已从 X 切换至 Y」）----
     '@keyframes dsc-toast-in{from{opacity:0;margin-top:-10px}to{opacity:1;margin-top:0}}',
     '@media (prefers-reduced-motion:reduce){.dsc-switchtoast{animation:none}}',
@@ -617,7 +622,7 @@
     '.dsc-cmd-glyph{flex:none;display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border-radius:4px;background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-secondary);font:600 9px/16px ui-monospace,SFMono-Regular,Consolas,monospace;text-align:center}',
     // ---- 焦点 ----
     '.dsc-capsule:focus-visible,.dsc-item-hit:focus-visible,.dsc-item--clickable:focus-visible,.dsc-back:focus-visible,.dsc-stop:focus-visible,.dsc-chevron:focus-visible{outline:1.5px solid var(--dsw-alias-brand-primary);outline-offset:1px}',
-    '.dsc-quota-refresh:focus-visible,.dsc-quota-link:focus-visible{outline:1.5px solid var(--dsw-alias-brand-primary);outline-offset:1px}',
+    '.dsc-quota-trigger:focus-visible,.dsc-quota-refresh:focus-visible,.dsc-quota-link:focus-visible{outline:1.5px solid var(--dsw-alias-brand-primary);outline-offset:1px}',
   ].join('');
 
   registrations.push({
@@ -2350,19 +2355,27 @@
       }
 
 
+      function remaining(used, t) {
+        return t('quota.left', { value: Number((100 - used).toPrecision(12)) });
+      }
+
+      function uniqueUsage(rows, kind) {
+        const matches = rows.filter(row => row.kind === kind);
+        return matches.length === 1 ? matches[0].usedPct : null;
+      }
+
       function quotaRings(rows) {
         const rings = ['fiveHour', 'weekly'].flatMap(kind => {
-          const matches = rows.filter(row => row.kind === kind);
-          if (matches.length !== 1 || matches[0].usedPct === null) return [];
-          const used = matches[0].usedPct;
+          const used = uniqueUsage(rows, kind);
+          if (used === null) return [];
           const circle = { cx: 12, cy: 12, r: kind === 'weekly' ? 6.1 : 9.9 };
           return [h('g', { key: kind, className: 'dsc-quota-ring', 'data-kind': kind, 'data-tone': quotaTone(used) },
             h('circle', { ...circle, opacity: 0.24 }),
-            used > 0 ? h('circle', { ...circle, className: 'dsc-quota-arc', pathLength: 100, strokeDasharray: 100, strokeDashoffset: 100 - used, strokeLinecap: 'round' }) : null,
+            used < 100 ? h('circle', { ...circle, className: 'dsc-quota-arc', pathLength: 100, strokeDasharray: 100, strokeDashoffset: used, strokeLinecap: 'round' }) : null,
           )];
         });
         if (!rings.length) return null;
-        return h('svg', { width: 20, height: 20, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 3, 'aria-hidden': true },
+        return h('svg', { width: 24, height: 24, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 3, 'aria-hidden': true },
           h('g', { transform: 'rotate(-90 12 12)' }, rings));
       }
 
@@ -2375,15 +2388,13 @@
             'div',
             { className: 'dsc-quota-rowhead' },
             h('span', { className: 'dsc-quota-label' }, label),
-            h('span', { className: 'dsc-quota-value', 'data-tone': tone }, usage.usedPct === null ? '--' : usage.usedPct === 100 ? t('quota.exhausted') + ' 100%' : usage.usedPct + '%'),
+            h('span', { className: 'dsc-quota-value', 'data-tone': tone }, usage.usedPct === null ? '--' : remaining(usage.usedPct, t)),
           ),
-          h('div', { className: 'dsc-quota-bar' }, h('div', { className: 'dsc-quota-fill', 'data-kind': usage.kind, 'data-tone': tone, style: { width: (usage.usedPct ?? 0) + '%' } })),
           usage.resetAt === null ? null : h('div', { className: 'dsc-quota-reset' }, t('quota.resetsAt', { time: when(usage.resetAt) })),
         );
       }
 
-      /** 额度面板：标题行（标题 · 套餐档位 · 刷新）/ 状态行 / 每个存在的窗口一行 / 底部「打开官方用量页」。 */
-      function QuotaPanel({ quota, deepseek, t, lang, onRefresh }) {
+      function QuotaPanel({ quota, deepseek, usageUrl, t, lang, onRefresh }) {
         const locale = localeOf(lang);
         // hourCycle h23：中午 12 点是 12:00 而不是 00:00，也不带 AM/PM。
         const clock = (ms) => new Date(ms).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
@@ -2412,8 +2423,7 @@
           h(
             'div',
             { className: 'dsc-quota-head' },
-            deepseek ? h(VendorLogo, { id: 'deepseek-account', name: 'DeepSeek' }) : quotaRings(rows),
-            h('span', { className: 'dsc-title' }, t(deepseek ? 'quota.deepseek' : 'quota.title')),
+            h('span', { className: 'dsc-title' }, t('quota.source', { name: deepseek ? 'DeepSeek' : 'GLM Coding Plan' })),
             h('div', { className: 'dsc-quota-actions' },
               level ? h('span', { key: 'level', className: 'dsc-badge' }, level.charAt(0).toUpperCase() + level.slice(1)) : null,
               h(
@@ -2431,21 +2441,20 @@
               ),
             ),
           ),
-          !deepseek && status,
           snap?.wallets?.map(({ label, amount }, index) => h('div', { key: index, className: 'dsc-quota-rowhead' },
             h('span', { className: 'dsc-quota-label' }, t(label)),
             h('span', { className: 'dsc-quota-value' }, amount))),
-          deepseek && status,
           snap && !rows.length && !snap.wallets?.length ? h('div', { className: 'dsc-quota-status' }, t('quota.empty')) : null,
           rows.map((usage, index) => quotaRow({
             id: usage.kind + '-' + index, usage, t,
             label: [usage.kind === 'other' ? usage.type || t('quota.other') : t('quota.window.' + usage.kind), usage.name].filter(Boolean).join(' · '),
             when: usage.kind === 'fiveHour' ? clock : day,
           })),
-          !deepseek && h(
+          status,
+          usageUrl && h(
             'div',
             { className: 'dsc-quota-foot' },
-            h('a', { className: 'dsc-quota-link', href: QUOTA_USAGE_URL, target: '_blank', rel: 'noopener' }, t('quota.openUsage'), EXTLINK_ICON),
+            h('a', { className: 'dsc-quota-link', href: usageUrl, target: '_blank', rel: 'noopener noreferrer' }, t('quota.openUsage'), EXTLINK_ICON),
           ),
         );
       }
@@ -2658,34 +2667,58 @@
         const deepseek = provider === 'deepseek-account';
         if (deepseek ? !account.load : provider !== 'zai-coding-cn') return null;
         return h(QuotaCard, { key: deepseek ? 'account-' + revision : provider,
+          usageUrl: deepseek ? account.usageUrl : QUOTA_USAGE_URL,
           load: deepseek ? account.load : fetchQuota, refreshes: deepseek ? account.refreshes : null, deepseek, t, lang });
       }
 
-      function QuotaCard({ load, refreshes, deepseek, t, lang }) {
+      function QuotaCard({ load, refreshes, deepseek, usageUrl, t, lang }) {
         const quota = useQuota(load);
         useEffect(() => refreshes?.subscribe(quota.refresh), [refreshes, quota.refresh]);
         const visible = quota.absent === null && (quota.snap !== null || quota.error !== null);
         if (!visible) return null;
-        return h(QuotaPlacement, { label: t(deepseek ? 'quota.deepseek' : 'quota.title') },
-          h(QuotaPanel, { quota, deepseek, t, lang, onRefresh: () => void quota.refresh(true) }));
+        return h(QuotaButton, { quota, deepseek, usageUrl, t, lang, onRefresh: () => void quota.refresh(true) });
       }
 
-      function mountQuota(marker, host) {
-        const sidebar = marker.closest('[data-slot="sidebar"]');
-        const brand = sidebar?.querySelector('[data-slot="sidebar.brand.mark"]');
-        const row = brand?.closest('[data-window-drag]');
-        if (!row) return;
-        host.className = 'acpb-quotaHost';
-        row.after(host);
-        return () => host.remove();
+      function quotaHint(quota, t, label) {
+        const snap = quota.snap;
+        if (quota.error || snap?.stale) return label + ' · ' + t('quota.stale');
+        if (snap?.wallets?.length) {
+          return snap.wallets.map(wallet => t(wallet.label) + ' · ' + wallet.amount).join(' / ');
+        }
+        for (const kind of ['weekly', 'fiveHour', 'tool']) {
+          const used = uniqueUsage(snap?.windows ?? EMPTY, kind);
+          if (used !== null) return t('quota.window.' + kind) + ' · ' + remaining(used, t);
+        }
+        return label;
       }
 
-      function QuotaPlacement({ label, children }) {
-        const marker = useRef(null);
-        const [host] = useState(() => document.createElement('div'));
-        useLayoutEffect(() => mountQuota(marker.current, host), [host]);
-        return h(React.Fragment, null, h('span', { ref: marker, hidden: true }),
-          ReactDOM.createPortal(h('section', { className: 'dsc-quota-side', 'aria-label': label }, children), host));
+      function QuotaButton(props) {
+        const { quota, deepseek } = props;
+        const t = makeT(props.t, props.lang);
+        const [open, setOpen] = useState(false);
+        const anchorRef = useRef(null);
+        const onClose = useCallback(() => setOpen(false), []);
+        const label = t(deepseek ? 'quota.deepseek' : 'quota.title');
+        const stale = Boolean(quota.error || quota.snap?.stale);
+        const rings = !stale && quotaRings(quota.snap?.windows ?? EMPTY);
+        const hint = quotaHint(quota, t, label);
+        const trigger = h('button', {
+          ref: anchorRef,
+          type: 'button',
+          className: 'dsc-quota-trigger',
+          title: primitives?.Tooltip ? undefined : hint,
+          'aria-label': label,
+          'aria-expanded': open,
+          'aria-haspopup': 'dialog',
+          'data-stale': stale,
+          onClick: () => setOpen(value => !value),
+        }, rings || h('span', { className: 'dsc-quota-mark', 'aria-hidden': true }));
+        return h(React.Fragment, null,
+          primitives?.Tooltip
+            ? h(primitives.Tooltip, { label: hint, side: 'top', portal: true, disabled: open, children: trigger })
+            : trigger,
+          h(Popover, { open, anchorRef, onClose, label }, h(QuotaPanel, { ...props, t })),
+        );
       }
 
       function TeamSwitch({ useProjection, controls, owner }) {
@@ -4168,7 +4201,10 @@
           ctx.inject(['accountUi', 'remote', 'remote.account'], scope => {
             const update = (state, reset) => {
               const signedIn = state?.view?.status === 'credential-stored' && !state.failed;
-              if (!reset && signedIn === Boolean(account.load)) return;
+              const link = signedIn ? state?.view?.links?.usageUrl : undefined;
+              const usageUrl = typeof link === 'string' && link.startsWith('https://') ? link : undefined;
+              if (!reset && signedIn === Boolean(account.load) && usageUrl === account.usageUrl) return;
+              account.usageUrl = usageUrl;
               account.load = signedIn ? () => fetchBalance(scope) : undefined;
               account.bump();
             };
@@ -4343,7 +4379,7 @@ var COPY = {
     pickerTitle: "\u589E\u5F3A\u6A21\u578B\u9009\u62E9\u5668",
     pickerHint: "\u5382\u5546\u56FE\u6807\u53CC\u680F\u9762\u677F\u4E0E\u601D\u8003\u5F3A\u5EA6\u6ED1\u6746\uFF0C\u517C\u5BB9\u539F\u751F\u6A21\u578B\u83DC\u5355\u7684\u63D2\u4EF6\u9009\u9879\uFF08\u5982\u667A\u80FD\u4F53\u56E2\u961F\uFF09\u3002\u5173\u95ED\u540E\u4F7F\u7528 DSH \u539F\u751F\u6A21\u578B\u9009\u62E9\u5668\u3002",
     quotaTitle: "\u4FA7\u680F\u663E\u793A\u4F59\u989D\u4E0E\u989D\u5EA6",
-    quotaHint: "\u5728\u4F1A\u8BDD\u7BA1\u7406\u4E0A\u65B9\u8DDF\u968F\u5F53\u524D\u6A21\u578B\u663E\u793A DeepSeek \u8D26\u53F7\u4F59\u989D\u6216 GLM Coding Plan \u989D\u5EA6\u3002\u5176\u4ED6\u63D0\u4F9B\u65B9\u81EA\u52A8\u9690\u85CF\u3002"
+    quotaHint: "\u60AC\u505C\u5728\u4FA7\u680F\u5E95\u90E8\u5706\u73AF\u4E0A\u67E5\u770B DeepSeek \u4F59\u989D\u6216 GLM \u5269\u4F59\u989D\u5EA6\uFF0C\u70B9\u51FB\u67E5\u770B\u660E\u7EC6\u3002\u5176\u4ED6\u63D0\u4F9B\u65B9\u81EA\u52A8\u9690\u85CF\u3002"
   },
   en: {
     label: "ACP Bridge",
@@ -4368,7 +4404,7 @@ var COPY = {
     pickerTitle: "Enhanced model picker",
     pickerHint: "Two-column panel with vendor icons and an effort slider; keeps plugin options of the native model menu (such as agent teams). Turn it off to use the stock picker.",
     quotaTitle: "Balance and quota in the sidebar",
-    quotaHint: "Show the DeepSeek account balance or GLM Coding Plan quota above the session controls for the current model. Hidden for other providers."
+    quotaHint: "Hover over the ring at the bottom of the sidebar for your DeepSeek balance or remaining GLM quota. Click for details. Hidden for other providers."
   }
 };
 function pickCopy() {
