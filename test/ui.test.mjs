@@ -62,17 +62,29 @@ test('sidebar follows the main model directory and resets DeepSeek wallets acros
     modelDirectories: { directoryFor: id => ({ store: { getSnapshot: () => directories[id] } }) },
   });
   assert.deepEqual(bundle.failures, []);
-  const overlay = bundle.registered.find(entry => entry.id === 'acp-bridge-sidebar-quota');
+  const sidebar = bundle.registered.find(entry => entry.id === 'acp-bridge-sidebar-quota');
+  assert.equal(sidebar.name, 'sidebar.footer.action');
+  assert.equal(sidebar.Component({ wide: false }), null);
   const card = (id = 'main') => {
     current = { key: id };
-    const node = overlay.Component({});
+    const node = sidebar.Component({ wide: true });
     return node.type(node.props)?.props;
   };
   const first = card();
   assert.equal(first.deepseek, true);
   const snap = await first.load();
   assert.deepEqual(snap.wallets.map(row => row.amount), ['¥1,234.56', '<$0.01', '-$0.01', '<$0.01']);
-  const { QuotaPanel, makeT } = bundle.window.inspectZui;
+  const { QuotaPanel, makeT, mountQuota } = bundle.window.inspectZui;
+  const rows = ['brand', 'new', 'sessions'];
+  const row = { after: host => rows.splice(1, 0, host) };
+  const brand = { closest: selector => selector === '[data-window-drag]' && row };
+  const column = { querySelector: selector => selector === '[data-slot="sidebar.brand.mark"]' && brand };
+  const marker = { closest: selector => selector === '[data-slot="sidebar"]' && column };
+  const host = { remove: () => rows.splice(rows.indexOf(host), 1) };
+  const dispose = mountQuota(marker, host);
+  assert.deepEqual(rows, ['brand', host, 'new', 'sessions']);
+  dispose();
+  assert.deepEqual(rows, ['brand', 'new', 'sessions']);
   for (const lang of ['en', 'zh']) {
     const rendered = JSON.stringify(QuotaPanel({ ...first, quota: { snap }, t: makeT(null, lang), lang }));
     assert.match(rendered, lang === 'en' ? /Bonus balance/ : /赠送余额/);
@@ -292,7 +304,8 @@ test('bridge and appearance share the only settings page', async () => {
     const panel = config.children[0];
     const form = panel.type({ ...panel.props, useAcpConfig: () => ({ writable: true, fields: {} }) });
     assert.deepEqual(form.children[0].map(field => field.props.key), ['poolSize', 'idleMinutes']);
-    assert.equal(appearance.type(appearance.props).children.length, 3);
+    const sections = appearance.type(appearance.props).children;
+    assert.deepEqual(sections.map(section => section.props.title), lang === 'en' ? ['Composer', 'Sidebar'] : ['输入区', '侧栏']);
   }
   // zui: todo dock takeover, subagent cards, model and permission seats
   assert.ok(ids.includes('todo'), 'zui todo capsule takes over the dock');
@@ -303,8 +316,7 @@ test('bridge and appearance share the only settings page', async () => {
   assert.deepEqual(bundle.configNamespaces, ['acp-bridge']);
   assert.equal(bundle.window.__DSH_ACP_BRIDGE_TEAM_TOGGLE__, undefined);
   assert.deepEqual(bundle.teamCalls, []);
-  const overlay = bundle.registered.filter((entry) => entry.name === 'shell.overlay');
-  assert.deepEqual(overlay.map((entry) => entry.id), ['acp-bridge-sidebar-quota']);
+  assert.ok(!names.includes('shell.overlay'));
 });
 
 
@@ -335,7 +347,7 @@ test('the native picker preference leaves the host model picker alone', async ()
   const live = bundle.registered.filter((entry) => entry.live);
   assert.ok(!live.some((entry) => entry.name === 'conversation.input.model'), 'seat yields to the host picker');
   assert.ok(live.some((entry) => entry.name === 'conversation.input.permission'), 'other seats stay mounted');
-  assert.equal(bundle.window.__DSH_ACP_BRIDGE_SKIN__?.getEnabled?.(), true);
+  assert.equal(bundle.window.__DSH_ACP_BRIDGE_SKIN__, undefined);
 });
 
 test('flipping the picker preference withdraws and re-registers the seat', async () => {

@@ -61,7 +61,6 @@ const [logos, ...parts] = await Promise.all([
     legalComments: 'none',
   }),
   vendorClient('zui', 'dsh-zui', "const PLUGIN_ID = 'dsh-zui';"),
-  vendorClient('islands', 'dsh-islands-ui', "id: 'dsh-islands-ui'"),
   bundleSettingsClient(),
 ]);
 

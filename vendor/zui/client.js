@@ -455,11 +455,11 @@
     '.dsc-team-switch::after{content:"";position:absolute;inset:0;border-radius:var(--dsw-radius-md)}',
     '.dsc-team-row:has(.dsc-team-switch:focus-visible){background:var(--dsw-alias-interactive-bg-hover)}',
     '@media (hover:hover){.dsc-team-row:has(.dsc-team-switch:not(:disabled)):hover{background:var(--dsw-alias-interactive-bg-hover)}}',
-    '.acpb-quotaHost{flex:none;padding:2px 0 10px}',
-    '.dsc-quota-side{box-sizing:border-box;padding:8px 10px 6px;border:0.5px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-lg,10px);background:color-mix(in srgb,var(--dsw-alias-interactive-bg-hover) 60%,transparent);font-size:13px}',
-    '.dsc-quota-side .dsc-quota-pop{width:auto;padding:0}',
-    '.dsc-quota-side .dsc-quota-row{margin-top:6px}',
-    '.dsc-quota-side .dsc-quota-value{font-size:13px;line-height:18px}',
+    '.acpb-quotaHost{flex:none;min-width:0;margin:0 4px 10px;max-height:35%;overflow:auto;scrollbar-width:thin}',
+    '.dsc-quota-side{box-sizing:border-box;padding:10px 12px;border:0.5px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-lg,10px);background:color-mix(in srgb,var(--dsw-alias-interactive-bg-hover) 60%,transparent);font-size:13px}',
+    '.dsc-quota-side .dsc-quota-row{margin-top:4px}',
+    '.dsc-quota-row .dsc-quota-value{font-size:13px;line-height:18px}',
+    '.dsc-quota-head .dsc-vlogo{color:var(--dsw-alias-brand-primary)}',
     '.dsc-quota-side .dsc-quota-foot{margin-top:6px;padding-top:4px}',
     // 模型列按最宽行收紧（width:max-content）；行自身放开 100% 宽，
     // 由列的 flex stretch 对齐——短名字后面不再拖一长段空白。
@@ -506,9 +506,9 @@
     // 触发器尾部的字形槽：定宽 16px，chevron ↔ 提交中的 spinner 互换不改变触发器宽度（不依赖宿主对 svg 的全局样式）。
     '.dsc-trigger-glyph{flex:none;display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px}',
     // ---- 额度面板：标题行（标题 · 套餐档位 · 刷新）/ 状态行 / 每个存在的窗口一行 / 底部「打开官方用量页」 ----
-    '.dsc-quota-pop{box-sizing:border-box;display:flex;flex-direction:column;width:264px;padding:2px}',
+    '.dsc-quota-pop{box-sizing:border-box;display:flex;flex-direction:column;gap:4px}',
     '.dsc-quota-head{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-height:28px}',
-    '.dsc-quota-head .dsc-title{flex:1 1 auto;min-width:0;white-space:normal;overflow-wrap:anywhere}',
+    '.dsc-quota-head .dsc-title{font-weight:500;flex:1 1 auto;min-width:0;white-space:normal;overflow-wrap:anywhere}',
     '.dsc-quota-actions{display:flex;align-items:center;gap:6px;max-width:100%;margin-inline-start:auto}',
     '.dsc-quota-actions .dsc-badge{box-sizing:border-box;min-width:0;flex:0 1 auto;white-space:normal;overflow-wrap:anywhere}',
     '.dsc-quota-refresh[data-busy=true] svg{animation:dsc-rotate .9s linear infinite}',
@@ -530,7 +530,7 @@
     '.dsc-quota-arc{transition:stroke-dashoffset 300ms ease}',
     '.dsc-quota-reset{font-size:12px;line-height:16px;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-tertiary)}',
     '.dsc-quota-foot{margin-top:8px;padding-top:6px;border-top:0.5px solid var(--dsw-alias-border-l1)}',
-    '.dsc-quota-link{box-sizing:border-box;display:inline-flex;align-items:center;gap:6px;min-height:26px;margin:0;padding:3px 6px;border:0;border-radius:var(--dsw-radius-md);background:none;color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;line-height:16px;text-align:left;text-decoration:none;white-space:nowrap;cursor:pointer}',
+    '.dsc-quota-link{box-sizing:border-box;display:inline-flex;align-items:center;gap:6px;min-height:26px;margin:0;padding:3px 6px;border:0;border-radius:var(--dsw-radius-md);background:none;color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;line-height:16px;text-align:left;text-decoration:none;white-space:normal;overflow-wrap:anywhere;cursor:pointer}',
     '@media(hover:hover){.dsc-quota-link:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}}',
     '.dsc-quota-link svg{flex:none;display:block}',
     '@media (prefers-reduced-motion:reduce){.dsc-quota-arc,.dsc-quota-fill{transition:none}.dsc-quota-refresh[data-busy=true] svg{animation:none}}',
@@ -2379,7 +2379,7 @@
       }
 
       /** 额度面板：标题行（标题 · 套餐档位 · 刷新）/ 状态行 / 每个存在的窗口一行 / 底部「打开官方用量页」。 */
-      function QuotaPanel({ quota, deepseek, t, lang, onRefresh, onClose, onEnter, onLeave }) {
+      function QuotaPanel({ quota, deepseek, t, lang, onRefresh }) {
         const locale = localeOf(lang);
         // hourCycle h23：中午 12 点是 12:00 而不是 00:00，也不带 AM/PM。
         const clock = (ms) => new Date(ms).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
@@ -2404,11 +2404,11 @@
         }
         return h(
           'div',
-          { className: 'dsc-quota-pop', onMouseEnter: onEnter, onMouseLeave: onLeave },
+          { className: 'dsc-quota-pop' },
           h(
             'div',
             { className: 'dsc-quota-head' },
-            quotaRings(rows),
+            deepseek ? h(VendorLogo, { id: 'deepseek-account', name: 'DeepSeek' }) : quotaRings(rows),
             h('span', { className: 'dsc-title' }, t(deepseek ? 'quota.deepseek' : 'quota.title')),
             h('div', { className: 'dsc-quota-actions' },
               level ? h('span', { key: 'level', className: 'dsc-badge' }, level.charAt(0).toUpperCase() + level.slice(1)) : null,
@@ -2427,10 +2427,11 @@
               ),
             ),
           ),
-          status,
+          !deepseek && status,
           snap?.wallets?.map(({ label, amount }, index) => h('div', { key: index, className: 'dsc-quota-rowhead' },
             h('span', { className: 'dsc-quota-label' }, t(label)),
             h('span', { className: 'dsc-quota-value' }, amount))),
+          deepseek && status,
           snap && !rows.length && !snap.wallets?.length ? h('div', { className: 'dsc-quota-status' }, t('quota.empty')) : null,
           rows.map((usage, index) => quotaRow({
             id: usage.kind + '-' + index, usage, t,
@@ -2440,7 +2441,7 @@
           !deepseek && h(
             'div',
             { className: 'dsc-quota-foot' },
-            h('a', { className: 'dsc-quota-link', href: QUOTA_USAGE_URL, target: '_blank', rel: 'noopener', onClick: onClose }, t('quota.openUsage'), EXTLINK_ICON),
+            h('a', { className: 'dsc-quota-link', href: QUOTA_USAGE_URL, target: '_blank', rel: 'noopener' }, t('quota.openUsage'), EXTLINK_ICON),
           ),
         );
       }
@@ -2629,12 +2630,6 @@
         return h('span', { className: 'dsc-vlogo', 'data-vendor': vendor?.kind ?? 'other', 'aria-hidden': true }, glyph);
       }
 
-      // ------------------------------------------------------------------
-      // The workspace browser owns no slot above its section header, so the card
-      // mounts through shell.overlay and portals into an anchor placed as the
-      // first child of the browser root ([data-sidebar-workspace-header] parent).
-      // ------------------------------------------------------------------
-
       const QUOTA_PREF = 'acp-bridge:sidebar-quota';
 
       function quotaPrefOn() {
@@ -2645,54 +2640,6 @@
         }
       }
 
-      function useSidebarAnchor(enabled) {
-        const [host, setHost] = useState(null);
-        useEffect(() => {
-          if (!enabled) {
-            setHost(null);
-            return undefined;
-          }
-          let anchor = null;
-          let timer = 0;
-          let observer = null;
-          const evaluate = () => {
-            const header = document.querySelector('[data-sidebar-workspace-header]');
-            const target = header ? header.parentElement : null;
-            if (!anchor) {
-              anchor = document.createElement('div');
-              anchor.className = 'acpb-quotaHost';
-            }
-            if (!target || target.getBoundingClientRect().width < 160) {
-              if (anchor.isConnected) anchor.remove();
-              setHost(null);
-              return;
-            }
-            if (target.firstElementChild !== anchor) target.insertBefore(anchor, target.firstElementChild);
-            setHost(anchor);
-          };
-          // Re-attach on layout changes only. A permanent poll kept the renderer
-          // busy while the workspace list streamed in.
-          const schedule = () => {
-            if (timer) return;
-            timer = window.setTimeout(() => {
-              timer = 0;
-              evaluate();
-            }, 300);
-          };
-          evaluate();
-          if (typeof window.MutationObserver === 'function') {
-            observer = new window.MutationObserver(schedule);
-            observer.observe(document.body, { childList: true, subtree: true });
-          }
-          return () => {
-            if (timer) window.clearTimeout(timer);
-            if (observer) observer.disconnect();
-            if (anchor) anchor.remove();
-            setHost(null);
-          };
-        }, [enabled]);
-        return host;
-      }
       function SidebarQuota({ main, models, account, t, lang }) {
         const [on, setOn] = useState(quotaPrefOn);
         useEffect(() => {
@@ -2714,13 +2661,27 @@
         const quota = useQuota(load);
         useEffect(() => refreshes?.subscribe(quota.refresh), [refreshes, quota.refresh]);
         const visible = quota.absent === null && (quota.snap !== null || quota.error !== null);
-        const host = useSidebarAnchor(visible);
-        if (!visible || !host) return null;
-        return ReactDOM.createPortal(
-          h('div', { className: 'dsc-quota-side', role: 'region', 'aria-label': t(deepseek ? 'quota.deepseek' : 'quota.title') },
-            h(QuotaPanel, { quota, deepseek, t, lang, onRefresh: () => void quota.refresh(true), onClose: NOOP, onEnter: NOOP, onLeave: NOOP })),
-          host,
-        );
+        if (!visible) return null;
+        return h(QuotaPlacement, { label: t(deepseek ? 'quota.deepseek' : 'quota.title') },
+          h(QuotaPanel, { quota, deepseek, t, lang, onRefresh: () => void quota.refresh(true) }));
+      }
+
+      function mountQuota(marker, host) {
+        const sidebar = marker.closest('[data-slot="sidebar"]');
+        const brand = sidebar?.querySelector('[data-slot="sidebar.brand.mark"]');
+        const row = brand?.closest('[data-window-drag]');
+        if (!row) return;
+        host.className = 'acpb-quotaHost';
+        row.after(host);
+        return () => host.remove();
+      }
+
+      function QuotaPlacement({ label, children }) {
+        const marker = useRef(null);
+        const [host] = useState(() => document.createElement('div'));
+        useLayoutEffect(() => mountQuota(marker.current, host), [host]);
+        return h(React.Fragment, null, h('span', { ref: marker, hidden: true }),
+          ReactDOM.createPortal(h('section', { className: 'dsc-quota-side', 'aria-label': label }, children), host));
       }
 
       function TeamSwitch({ useProjection, controls, owner }) {
@@ -4215,9 +4176,9 @@
           ctx.inject(['modelDirectories', 'uiSession'], scope => {
             const main = scope.uiSession.adapter.current;
             const models = scope.modelDirectories;
-            scope.slots.inject('shell.overlay', () =>
-              scope.slots.register({ name: 'shell.overlay', id: 'acp-bridge-sidebar-quota', locale: NS },
-                props => h(SidebarQuota, { ...props, account, main, models, lang: currentLang() })),
+            scope.slots.inject('sidebar.footer.action', () =>
+              scope.slots.register({ name: 'sidebar.footer.action', id: 'acp-bridge-sidebar-quota', locale: NS },
+                props => props.wide ? h(SidebarQuota, { ...props, account, main, models, lang: currentLang() }) : null),
             );
           });
           ctx.inject(['modelDirectories'], (scope) => {

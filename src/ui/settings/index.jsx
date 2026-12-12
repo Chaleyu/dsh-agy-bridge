@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react'
+import React, { useCallback, useEffect, useState } from 'react'
 import * as P from '@deepseek-ai/dsh-client-ui-primitives'
 
 export const inject = ['slots']
@@ -14,8 +14,6 @@ const QUOTA_PREF = 'acp-bridge:sidebar-quota'
 const h = React.createElement
 
 const FIELDS = ['poolSize', 'idleMinutes']
-
-const ACCENT_SWATCHES = ['', '#4176e6', '#7c5cff', '#2bb673', '#f59e0b', '#e2557f', '#ef4444']
 
 const COPY = {
   zh: {
@@ -36,21 +34,12 @@ const COPY = {
     agentsEmpty: '当前没有已挂载的 ACP 提供方。',
     agentsError: '无法加载已挂载的提供方',
     loading: '加载中…',
-    layoutGroup: '布局',
     composerGroup: '输入区',
     sidebarGroup: '侧栏',
-    skinToggle: '布局美化',
-    skinHint: '重排侧栏、对话区与输入框的层次与间距。关闭后立即恢复 DSH 默认布局，其余设置会保留。',
-    accentTitle: '强调色',
-    accentHint: '用于选中状态、滑块与发送按钮。',
-    accentDefault: '跟随主题',
-    caretTitle: '平滑输入光标',
-    caretHint: '光标随文字平滑滑动，颜色跟随强调色。',
     pickerTitle: '增强模型选择器',
     pickerHint: '厂商图标双栏面板与思考强度滑杆，兼容原生模型菜单的插件选项（如智能体团队）。关闭后使用 DSH 原生模型选择器。',
     quotaTitle: '侧栏显示余额与额度',
-    quotaHint: '跟随当前模型显示 DeepSeek 账号余额或 GLM Coding Plan 额度。其他提供方自动隐藏。',
-    skinUnavailable: '布局模块没有加载，此项暂不可用。',
+    quotaHint: '在会话管理上方跟随当前模型显示 DeepSeek 账号余额或 GLM Coding Plan 额度。其他提供方自动隐藏。',
   },
   en: {
     label: 'ACP Bridge',
@@ -70,21 +59,12 @@ const COPY = {
     agentsEmpty: 'No ACP providers are mounted.',
     agentsError: 'Could not load mounted providers',
     loading: 'Loading…',
-    layoutGroup: 'Layout',
     composerGroup: 'Composer',
     sidebarGroup: 'Sidebar',
-    skinToggle: 'Refined layout',
-    skinHint: 'Reworks spacing and layering of the sidebar, conversation and composer. Turning it off restores the stock layout immediately and keeps the other settings.',
-    accentTitle: 'Accent',
-    accentHint: 'Used by selection states, sliders and the send button.',
-    accentDefault: 'Follow theme',
-    caretTitle: 'Smooth caret',
-    caretHint: 'The caret glides with the text and follows the accent colour.',
     pickerTitle: 'Enhanced model picker',
     pickerHint: 'Two-column panel with vendor icons and an effort slider; keeps plugin options of the native model menu (such as agent teams). Turn it off to use the stock picker.',
     quotaTitle: 'Balance and quota in the sidebar',
-    quotaHint: 'Show the DeepSeek account balance or GLM Coding Plan quota for the current model. Hidden for other providers.',
-    skinUnavailable: 'The layout module is not loaded, so this option is unavailable.',
+    quotaHint: 'Show the DeepSeek account balance or GLM Coding Plan quota above the session controls for the current model. Hidden for other providers.',
   },
 }
 
@@ -185,34 +165,15 @@ function writePref(key, value) {
   }
 }
 
-function skinFacade() {
-  return typeof window === 'undefined' ? undefined : window.__DSH_ACP_BRIDGE_SKIN__
-}
-
-function readSkin(skin) {
-  if (!skin) return null
-  try {
-    return {
-      enabled: skin.getEnabled() === true,
-      smoothCaret: skin.getSmoothCaret() === true,
-      accent: skin.getAccent() || '',
-    }
-  } catch {
-    return null
-  }
-}
-
-// ---- native-looking building blocks ----------------------------------------
-
 function Section({ title, children }) {
   return h('section', { className: 'acpb-section' },
     h('h3', { className: 'acpb-sectionTitle' }, title), children)
 }
 
-function Row({ title, hint, control, disabled }) {
+function Row({ title, hint, control }) {
   return h(
     'div',
-    { className: 'acpb-row', 'data-disabled': disabled ? 'true' : undefined },
+    { className: 'acpb-row' },
     h('div', { className: 'acpb-rowText' },
       h('div', { className: 'acpb-rowTitle' }, title),
       hint ? h('div', { className: 'acpb-rowHint' }, hint) : null),
@@ -220,9 +181,9 @@ function Row({ title, hint, control, disabled }) {
   )
 }
 
-function SwitchControl({ label, checked, disabled, onChange }) {
-  if (typeof P.Switch === 'function') return h(P.Switch, { checked, disabled, label, onChange })
-  return h('input', { type: 'checkbox', checked, disabled, 'aria-label': label, onChange: (event) => onChange(event.target.checked) })
+function SwitchControl({ label, checked, onChange }) {
+  if (typeof P.Switch === 'function') return h(P.Switch, { checked, label, onChange })
+  return h('input', { type: 'checkbox', checked, 'aria-label': label, onChange: (event) => onChange(event.target.checked) })
 }
 
 function AgentsSection({ t }) {
@@ -270,56 +231,16 @@ function usePref(key, fallback) {
 }
 
 function AppearanceSettings({ t }) {
-  const skin = useMemo(skinFacade, [])
-  const [state, setState] = useState(() => readSkin(skin))
   const [picker, setPicker] = usePref(PICKER_PREF, 'panel')
   const [quota, setQuota] = usePref(QUOTA_PREF, 'on')
-  useEffect(() => {
-    if (!skin || typeof skin.subscribe !== 'function') return undefined
-    return skin.subscribe(() => setState(readSkin(skin)))
-  }, [skin])
-  const skinReady = Boolean(skin && state)
-  const skinHint = (hint) => (skinReady ? hint : t.skinUnavailable)
   return h(
     React.Fragment,
     null,
-    h(Section, { title: t.layoutGroup },
-      h(Row, {
-        title: t.skinToggle,
-        hint: skinHint(t.skinHint),
-        disabled: !skinReady,
-        control: h(SwitchControl, { label: t.skinToggle, checked: skinReady && state.enabled, disabled: !skinReady, onChange: (next) => skin.setEnabled(next) }),
-      }),
-      h(Row, {
-        title: t.accentTitle,
-        hint: skinHint(t.accentHint),
-        disabled: !skinReady,
-        control: h('div', { className: 'acpb-swatches', role: 'radiogroup', 'aria-label': t.accentTitle },
-          ACCENT_SWATCHES.map((color) =>
-            h('button', {
-              key: color || 'default',
-              type: 'button',
-              role: 'radio',
-              disabled: !skinReady,
-              'aria-checked': skinReady && (state.accent || '') === color,
-              className: 'acpb-swatch' + (color === '' ? ' is-default' : ''),
-              style: color === '' ? undefined : { background: color },
-              'aria-label': color === '' ? t.accentDefault : color,
-              title: color === '' ? t.accentDefault : color,
-              onClick: () => skin.setAccent(color === '' ? null : color),
-            }))),
-      })),
     h(Section, { title: t.composerGroup },
       h(Row, {
         title: t.pickerTitle,
         hint: t.pickerHint,
         control: h(SwitchControl, { label: t.pickerTitle, checked: picker !== 'native', onChange: (next) => setPicker(next ? 'panel' : 'native') }),
-      }),
-      h(Row, {
-        title: t.caretTitle,
-        hint: skinHint(t.caretHint),
-        disabled: !skinReady,
-        control: h(SwitchControl, { label: t.caretTitle, checked: skinReady && state.smoothCaret, disabled: !skinReady, onChange: (next) => skin.setSmoothCaret(next) }),
       })),
     h(Section, { title: t.sidebarGroup },
       h(Row, {
@@ -349,14 +270,8 @@ const CSS = [
   '.acpb-row:last-child{border-bottom:0}',
   '.acpb-rowText{flex:1 1 14rem;min-width:0}',
   '.acpb-rowTitle{font-size:14px;line-height:20px}',
-  '.acpb-row[data-disabled=true] .acpb-rowTitle{color:var(--dsw-alias-label-tertiary)}',
   '.acpb-rowHint{margin-top:4px;font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary)}',
   '.acpb-rowControl{max-width:100%;flex:none;display:flex;align-items:center}',
-  '.acpb-swatches{display:flex;gap:8px;flex-wrap:wrap}',
-  '.acpb-swatch{box-sizing:border-box;width:20px;height:20px;padding:0;border-radius:50%;border:0.5px solid var(--dsw-alias-border-l3);cursor:pointer}',
-  '.acpb-swatch.is-default{background:conic-gradient(var(--dsw-alias-brand-primary) 0 50%,var(--dsw-alias-label-tertiary) 0)}',
-  '.acpb-swatch[aria-checked=true]{box-shadow:0 0 0 2px var(--dsw-specific-settings-fill,var(--dsw-alias-bg-layer-1)),0 0 0 3.5px var(--dsw-alias-label-primary)}',
-  '.acpb-swatch[disabled]{opacity:.4;cursor:default}',
   '.acpb-error{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:12px;line-height:18px;color:var(--dsw-alias-state-error-primary)}',
   '.acpb-agentList{list-style:none;margin:4px 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr));gap:8px}',
   '.acpb-agent{min-width:0;border:0.5px solid var(--dsw-alias-settings-card-stroke);background:var(--dsw-alias-settings-card-fill);border-radius:var(--dsw-radius-xl);padding:12px 14px}',

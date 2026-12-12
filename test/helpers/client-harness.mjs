@@ -1,10 +1,3 @@
-// A small DOM/React harness for executing the prebuilt client.js in node:test.
-//
-// It is deliberately permissive: the goal is to prove the bundle registers the
-// package id and that its factory mounts all three inner halves, not to model
-// the real browser. Anything the inner halves touch structurally (slots,
-// locale, effects) is recorded.
-
 function styleStub() {
   return { setProperty() {}, removeProperty() {}, getPropertyValue: () => '', cssText: '' };
 }
@@ -66,7 +59,7 @@ function reactStub() {
 export async function mountClientBundle(file, options = {}) {
   const source = await (await import('node:fs/promises')).readFile(file, 'utf8');
   const code = options.inspectZui
-    ? source.replace('function parseQuota(payload)', 'window.inspectZui = { parseQuota, QuotaPanel, orderProviders, makeT, scopeActivity, deriveActivity, createForeignSlots, renderForeign, renderModelOption, VendorLogo }; function parseQuota(payload)')
+    ? source.replace('function parseQuota(payload)', 'window.inspectZui = { parseQuota, QuotaPanel, mountQuota, orderProviders, makeT, scopeActivity, deriveActivity, createForeignSlots, renderForeign, renderModelOption, VendorLogo }; function parseQuota(payload)')
     : source;
 
   const document = {
