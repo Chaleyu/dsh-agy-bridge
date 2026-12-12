@@ -4222,7 +4222,10 @@
                       let seatFailed = false;
                       try {
                         directory = models.directoryFor(sessionId);
-                        seatAvailable = ctx.sessions.subagentAddress(sessionId) === undefined;
+                        const address = ctx.sessions.subagentAddress(sessionId);
+                        seatAvailable = address === undefined || (
+                          address?.mode === 'continuable' && typeof services.remote?.subagents?.selectModelByUser === 'function'
+                        );
                       } catch (injectError) {
                         directory = undefined;
                         seatAvailable = true;

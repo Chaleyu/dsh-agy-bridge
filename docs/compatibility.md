@@ -4,8 +4,9 @@ Single source of truth for the host and client contracts of dsh-acp-bridge. Keep
 
 ## Supported dsh
 
-- `engines.dsh` is `>=0.2.3-alpha.2 <0.3.0-0`.
-- Verified against the installed desktop profile (0.2.3-alpha.2) and the source clone `~/Git/deepseek-harness` (0.2.3-alpha.4).
+- `engines.dsh` is `>=0.2.3-alpha.2 <0.3.0-0 || 0.3.0-alpha.1`.
+- Desktop smoke testing uses 0.2.3-alpha.2. CI installs the packed plugin with DSH app-boot and runtime peers for 0.2.3-alpha.2, .3, .4 and 0.3.0-alpha.1. The second argument to `scripts/check-host.sh` pins the matching Cordis family prerelease from each host tag.
+- 桌面实测使用 0.2.3-alpha.2。CI 在上述四组宿主依赖中安装插件包、检查加载条件、运行类型检查和测试。0.3 系列目前只支持 0.3.0-alpha.1。
 
 ## Client slot contracts
 
@@ -13,6 +14,8 @@ Single source of truth for the host and client contracts of dsh-acp-bridge. Keep
 - The unified settings page registers `settings.section` plus `settings.section.icon` from a slots-only scope; `configForms` is bound lazily inside `apply` via `ctx.inject`, because boot-time churn of that service tears down any scope forked on it and the registrations are never re-run. The sidebar quota card rides `shell.overlay` and portals to the workspace header (`[data-sidebar-workspace-header]`).
 - The config form namespace equals the loader entry id from `cordis.patch.yml`: `acp-bridge`. `configForms.get` with a wrong namespace renders the unavailable state forever (`dsh-client-ui-settings/src/client/config-form.ts`).
 - A bundled part's `apply` return is forwarded as a cordis effect body (`return feature.apply(scope)` in `scripts/build-client.mjs`): returning a plain object throws `Invalid effect` inside cordis (`fiber.ts` `_execute`), fails the fiber logger-only, and disposes every registration of that part. Parts return a disposer function or nothing.
+- Model selection uses the host directory. A continuable child can switch models only when the host exposes `subagents.selectModelByUser` (0.2.3-alpha.3 onward). See `packages/client/ui-model-selection/src/client/service.ts`.
+- 模型选择由宿主目录处理。仅在宿主支持时允许可继续对话的子代理切换模型，一次性子代理不显示选择器。
 
 ## Vendored provenance
 

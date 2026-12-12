@@ -206,7 +206,7 @@ export async function mountClientBundle(file, options = {}) {
         return () => { for (const record of owned) { record.disposed = true; record.live = false; } };
       },
       register: (entry) => {
-        const record = { slot: 'direct', name: entry?.name ?? null, id: entry?.id ?? null, key: entry?.key ?? null, live: true, disposed: false };
+        const record = { slot: 'direct', inject: entry?.inject, name: entry?.name ?? null, id: entry?.id ?? null, key: entry?.key ?? null, live: true, disposed: false };
         registered.push(record);
         // A register made while an inject callback runs belongs to that
         // callback's disposer, exactly like the real loader.
@@ -238,8 +238,10 @@ export async function mountClientBundle(file, options = {}) {
         return { ns };
       },
     },
-    sessions: services, uiWorkspace: services, layout: services, connection: services,
+    modelDirectories: options.modelDirectories,
+    sessions: options.sessions ?? services, uiWorkspace: services, layout: services, connection: services,
     remote: {
+      subagents: options.subagents,
       agentTeams: {
         setEnabled: async (sessionId, enabled) => {
           teamCalls.push([sessionId, enabled]);

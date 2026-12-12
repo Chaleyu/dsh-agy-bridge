@@ -94,14 +94,16 @@ test('one catalog cache file per ACP backend', async (t) => {
   );
 });
 
-test('withDeadline stops waiting but leaves the handshake running', async () => {
+test('withDeadline stops waiting but leaves the handshake running', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   const { withDeadline } = await import('../dist/adapter.js');
   let finished = false;
   const slow = new Promise((resolve) => setTimeout(() => { finished = true; resolve(); }, 120));
-  const started = Date.now();
-  await withDeadline(slow, 10);
-  assert.ok(Date.now() - started < 100, 'the deadline wins over a slow handshake');
+  const deadline = withDeadline(slow, 10);
+  t.mock.timers.tick(10);
+  await deadline;
   assert.equal(finished, false, 'the pending handshake is not cancelled');
+  t.mock.timers.tick(110);
   await slow;
   assert.equal(finished, true);
 });

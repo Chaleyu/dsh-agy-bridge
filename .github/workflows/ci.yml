@@ -50,3 +50,9 @@ jobs:
           trap 'unlink .tmp/pack.json' EXIT
           npm pack --dry-run --json > .tmp/pack.json
           node scripts/verify-pack.mjs .tmp/pack.json
+      - name: Test packaged bridge against supported DSH runtimes
+        run: |
+          bash scripts/check-host.sh 0.2.3-alpha.2 1
+          bash scripts/check-host.sh 0.2.3-alpha.3 2
+          bash scripts/check-host.sh 0.2.3-alpha.4 3
+          bash scripts/check-host.sh 0.3.0-alpha.1 4

@@ -190,3 +190,21 @@ test('model search matches provider and model IDs or names without changing the 
   assert.deepEqual(search(''), groups);
   assert.equal(makeT(null, 'fr')('model.search'), 'Search providers or models');
 });
+
+test('the host directory owns model changes for supported continuable children only', async () => {
+  const selections = [];
+  for (const supported of [true, false]) {
+    const bundle = await mountClientBundle(new URL('client.js', root), {
+      sessions: { subagentAddress: id => id === 'parent' ? undefined : { mode: id } },
+      subagents: supported ? { selectModelByUser: assert.fail } : {},
+      modelDirectories: { directoryFor: id => ({ store: {}, select: value => selections.push([id, value]) }) },
+    });
+    const seat = bundle.registered.find(entry => entry.name === 'conversation.input.model');
+    for (const id of ['parent', 'continuable', 'one-shot', 'unknown']) {
+      const props = seat.inject(id);
+      assert.equal(props.available, id === 'parent' || (supported && id === 'continuable'));
+      await props.select('model');
+    }
+  }
+  assert.deepEqual(selections, [['parent', 'model'], ['continuable', 'model'], ['parent', 'model']]);
+});

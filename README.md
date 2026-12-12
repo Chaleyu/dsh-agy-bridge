@@ -68,7 +68,7 @@ agy acp --stdio  ←→  LoopbackMcpBridge (127.0.0.1, 随机 Token)
 
 GitHub 仓库名为 `dsh-agy-bridge`，安装后的包名和命令均为 `dsh-acp-bridge`。支持版本见[兼容性说明](docs/compatibility.md)。
 
-The GitHub repository is `dsh-agy-bridge`. The installed package and CLI are both named `dsh-acp-bridge`. Supports DSH `>=0.2.3-alpha.2 <0.3.0-0`. See [compatibility](docs/compatibility.md).
+The GitHub repository is `dsh-agy-bridge`. The installed package and CLI are both named `dsh-acp-bridge`. Supports DSH `>=0.2.3-alpha.2 <0.3.0-0 || 0.3.0-alpha.1`. See [compatibility](docs/compatibility.md).
 
 ```bash
 cd dsh-agy-bridge
@@ -76,7 +76,7 @@ pnpm install
 pnpm build
 ```
 
-构建产物在 `dist/`，并且**已纳入版本控制范围**（`.gitignore` 不再忽略它）。因此从本地目录或 GitHub 直接安装时，目标机不需要再安装 TypeScript 或执行构建。兼容 DSH `>=0.2.3-alpha.2 <0.3.0-0`（构建使用 `0.2.3-alpha.3` 类型；peer 范围同时接受运行中的 `0.2.3-alpha.2`）。
+构建产物在 `dist/`，并且**已纳入版本控制范围**（`.gitignore` 不再忽略它）。因此从本地目录或 GitHub 直接安装时，目标机不需要再安装 TypeScript 或执行构建。兼容 DSH `>=0.2.3-alpha.2 <0.3.0-0 || 0.3.0-alpha.1`（构建使用 `0.2.3-alpha.3` 类型；peer 范围同时接受运行中的 `0.2.3-alpha.2`）。
 
 **从 GitHub 安装**（仓库已提交 `dist/`，无需允许构建脚本）：
 
@@ -220,6 +220,10 @@ DSH 的设置导航是扁平列表，没有分组 API，所以本包只注册一
 Islands 自带的模型选择器已退役：`conversation.input.model` 座位只留给双栏面板，
 因此「启用智能体团队协作」等原生选项随面板恢复。旧设置的「覆写模型选择器」开关
 不再显示，其 localStorage 键保留但不再生效。
+
+双栏面板可按提供商名称、模型名称或 ID 搜索。支持切换模型的子代理使用自己的模型目录。侧栏显示 GLM 返回的所有额度窗口，未知用量显示为 `--`，刷新失败时标明缓存可能过期。
+
+Search the two-column picker by provider, model name or ID. Supported continuable subagents use their own model directory. The sidebar lists all GLM quota windows, marks unknown usage as `--` and flags stale data if a refresh fails.
 
 模型选择器偏好存于 `acp-bridge:model-picker`（`panel` | `native`）。切到 `native` 时
 座位卸载，composer 回到 DSH 原生选择器，并触发 `acp-bridge:model-picker` 事件让改动
