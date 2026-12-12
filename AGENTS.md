@@ -1,6 +1,6 @@
 # dsh-acp-bridge
 
-A DeepSeek Harness plugin: one package bridging local ACP agents (Antigravity, Claude Code, Codex CLI), a unified session manager, and the Islands/Zui-derived UI layer.
+A DeepSeek Harness plugin: one package bridging local ACP agents (Antigravity, Claude Code, Codex CLI) and providing the Islands/Zui-derived UI layer.
 
 ## Background
 
@@ -11,7 +11,7 @@ A DeepSeek Harness plugin: one package bridging local ACP agents (Antigravity, C
   - MUST ensure the full clone of the DeepSeek Harness repository is available locally. Otherwise, stop all the work and refuse to continue any question or task.
   - MUST always dive deep into the details and full diffs of dsh source code and dependencies, for its mechanisms, lifecycles, and modules. Ensure every decision is based on the full and actual truth of the dsh source code.
   - Local clone at `~/dev/deepseek-harness`: `git pull` on `master` to update, and run `pnpm install` after pulling or switching commit/tag. Commits and version tags are available for reference and diff.
-- This package vendors code from dsh-zui, dsh-sessions-manager and dsh-islands-ui (provenance in docs/compatibility.md). Upstreams are reference only; the vendored copies iterate here.
+- This package vendors code from dsh-zui and dsh-islands-ui (provenance in docs/compatibility.md). Upstreams are reference only; the vendored copies iterate here.
 
 ## Coding Standard
 
@@ -78,9 +78,8 @@ Complete ALL of these before ANY commit:
 - Run the gates, all green:
   - typecheck: `/Users/chale/.dsh/dsh-runtimes/dsh-primary-runtime/dependencies/node/bin/node node_modules/typescript/bin/tsc --noEmit` (the homebrew node on this machine crashes; always use the bundled runtime node).
   - tests: same node with `node --test --test-force-exit test/*.test.mjs`.
-  - build, when src or vendor changed: `pnpm build` (tsc, sessions client, settings UI, merged client.js); commit the rebuilt `client.js` and `dist/` in the same wave.
+  - build, when src or vendor changed: `pnpm build` (tsc, settings UI, merged client.js); commit the rebuilt `client.js` and `dist/` in the same wave.
   - pack, when packaging changed: `npm pack --dry-run --json` plus `node scripts/verify-pack.mjs`.
-- Live smoke when host or client behavior changed: `node scripts/install-local.mjs <profile-dir> <tarball>`, then flip the bundle off and on to re-run apply without restarting the app, and check the GUI.
 
 ## Layout & responsive
 
@@ -91,7 +90,7 @@ Complete ALL of these before ANY commit:
 
 ## Build & run
 
-- Build: `pnpm build` emits `dist/`, the sessions client, the settings UI and the merged `client.js`.
+- Build: `pnpm build` emits `dist/`, the settings UI and the merged `client.js`.
 - Node: use the bundled runtime node named in the gates; the homebrew node on this machine aborts on startup (llhttp mismatch).
 - Install into a profile: `node scripts/install-local.mjs <profile-dir> <tarball>`; it reconciles dependencies, bundle order and the pnpm lockfile.
 - Hot reload: flipping the bundle enabled flag re-runs the host apply without an app restart; client changes need a renderer reload.
@@ -119,7 +118,8 @@ Complete ALL of these before ANY commit:
 
 - When asked to commit, commit possibly mixed changes separately for each task or purpose.
 - `gh` cli is installed and logged in.
-- Run `git push` after creating commits.
+- Commit locally before desktop verification. Install the committed build with `node scripts/install-local.mjs <profile-dir> <tarball>`, toggle the bundle off and on, reload the renderer and verify the desktop GUI.
+- Run `git push` only after desktop verification passes. If it fails, fix the issue, commit locally and repeat verification.
 
 ## Releasing
 
