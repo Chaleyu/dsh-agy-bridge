@@ -1,3 +1,4 @@
+import type { HistoryInput } from './driver.js';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -6,7 +7,6 @@ import type {
   ContentBlock,
   RequestMessage,
   ToolResultMessage,
-  ToolSchema,
 } from '@deepseek-ai/dsh-llm';
 import { checkAgyStateDirectory } from './binary.js';
 import { encodeMcpToolName, MCP_SERVER_NAME } from './mcp-bridge.js';
@@ -120,33 +120,10 @@ export function resolveAgyConversationDbPath(
   sessionId: string,
   env: NodeJS.ProcessEnv = process.env,
 ): string {
+  if (!sessionId || /[/\\\0]/.test(sessionId)) throw new Error('Invalid trajectory session ID');
   const overrideDir = env.AGY_STATE_DIR?.trim();
   const stateDir = overrideDir ? path.resolve(overrideDir) : checkAgyStateDirectory().stateDir;
   return path.join(stateDir, 'conversations', `${sessionId}.db`);
-}
-
-/**
- * Split a full DSH `RequestMessage[]` list into:
- * - `historyMessages`: messages up through the last completed `assistant` / `tool` message
- *   (including in-place `system` messages so guidelines updates stay ordered), and
- * - `tailMessages`: trailing `user` / `developer` / `system` inputs for the active `session/prompt`.
- */
-export function splitMessagesForTrajectorySync(messages: readonly RequestMessage[]): {
-  hasPriorTurns: boolean;
-  historyMessages: RequestMessage[];
-  tailMessages: RequestMessage[];
-} {
-  let splitIdx = messages.length;
-  while (splitIdx > 0) {
-    const role = messages[splitIdx - 1]!.role;
-    if (role === 'assistant' || role === 'tool') break;
-    splitIdx--;
-  }
-  return {
-    hasPriorTurns: splitIdx > 0,
-    historyMessages: messages.slice(0, splitIdx),
-    tailMessages: messages.slice(splitIdx),
-  };
 }
 
 /**
@@ -160,12 +137,7 @@ export function splitMessagesForTrajectorySync(messages: readonly RequestMessage
  * - Coalesces consecutive `developer` + ambient + `user` messages into single `USER_INPUT` turns
  *   and guarantees the trajectory starts with a `USER_INPUT` step carrying `<workspace_guidelines>`.
  */
-export function convertDshMessagesToAgySteps(opts: {
-  historyMessages: readonly RequestMessage[];
-  explicitSystem?: string;
-  tools?: readonly ToolSchema[];
-  bridgeToolNames?: readonly string[] | boolean;
-}): ConvertedAgyStep[] {
+export function convertDshMessagesToAgySteps(opts: HistoryInput): ConvertedAgyStep[] {
   const { historyMessages } = opts;
   if (historyMessages.length === 0) return [];
 
@@ -449,6 +421,11 @@ function encodeStepMetadata(opts: {
   ]);
 }
 
+function readTrajectoryId(db: DatabaseSync) {
+  const id = db.prepare('SELECT trajectory_id FROM trajectory_meta LIMIT 1').get()?.trajectory_id;
+  return typeof id === 'string' && id ? id : crypto.randomUUID();
+}
+
 /**
  * Hydrate an `agy`-created SQLite session database (`<stateDir>/conversations/<sessionId>.db`)
  * with native multi-step trajectory records converted from DSH's `RequestMessage[]` history.
@@ -457,6 +434,7 @@ export function hydrateAgyConversationDb(opts: {
   dbPath: string;
   sessionId: string;
   steps: readonly ConvertedAgyStep[];
+  requireEmpty?: boolean;
 }): { insertedRows: number } {
   if (opts.steps.length === 0) return { insertedRows: 0 };
   if (!fs.existsSync(opts.dbPath)) {
@@ -466,11 +444,6 @@ export function hydrateAgyConversationDb(opts: {
   const db = new DatabaseSync(opts.dbPath);
   try {
     db.exec('PRAGMA busy_timeout = 3000;');
-    const metaRow = db
-      .prepare('SELECT trajectory_id FROM trajectory_meta LIMIT 1')
-      .get() as { trajectory_id?: string } | undefined;
-    const trajectoryId = metaRow?.trajectory_id || crypto.randomUUID();
-
     const sigMsg = pbBytes(2, pbBytes(1, GEMINI_DUMMY_THOUGHT_SIGNATURE));
     const baseEpoch = Math.max(1, Math.floor(Date.now() / 1000) - opts.steps.length * 2 - 5);
 
@@ -480,7 +453,11 @@ export function hydrateAgyConversationDb(opts: {
 
     db.exec('BEGIN IMMEDIATE');
     try {
-      db.exec('DELETE FROM steps');
+      if (db.prepare('SELECT 1 FROM steps LIMIT 1').get()) {
+        if (opts.requireEmpty) throw new Error('Refusing to replace an existing trajectory');
+        db.exec('DELETE FROM steps');
+      }
+      const trajectoryId = readTrajectoryId(db);
       let rowIdx = 0;
       let executionId = crypto.randomUUID();
 
@@ -746,62 +723,29 @@ export function repairAgyConversationDbTail(opts: {
   const db = new DatabaseSync(opts.dbPath);
   try {
     db.exec('PRAGMA busy_timeout = 3000;');
-    const rows = db
-      .prepare('SELECT idx, step_type, status, step_payload FROM steps ORDER BY idx ASC')
-      .all() as Array<{
-      idx: number;
-      step_type: number;
-      status: number;
-      step_payload: Uint8Array | null;
-    }>;
-
-    if (rows.length === 0) {
-      return { repaired: false, deletedRows: 0, appendedClosingStep: false, remainingSteps: 0 };
-    }
-
-    let keepLen = rows.length;
-    while (keepLen > 0) {
-      const tail = rows[keepLen - 1]!;
-      if (tail.status !== AGY_STEP_STATUS_DONE) {
-        keepLen--;
-        continue;
-      }
-      if (
-        tail.step_type === AGY_STEP_TYPE_PLANNER_RESPONSE &&
-        plannerPayloadHasToolCalls(tail.step_payload)
-      ) {
-        keepLen--;
-        continue;
-      }
-      if (tail.step_type === AGY_STEP_TYPE_USER_INPUT) {
-        keepLen--;
-        continue;
-      }
-      break;
-    }
-
-    const deletedRows = rows.length - keepLen;
-    const lastKept = keepLen > 0 ? rows[keepLen - 1]! : undefined;
-    const needClosingStep = Boolean(
-      lastKept && lastKept.step_type === AGY_STEP_TYPE_MCP_TOOL,
-    );
-
-    if (deletedRows === 0 && !needClosingStep) {
-      return {
-        repaired: false,
-        deletedRows: 0,
-        appendedClosingStep: false,
-        remainingSteps: rows.length,
-      };
-    }
-
-    const metaRow = db
-      .prepare('SELECT trajectory_id FROM trajectory_meta LIMIT 1')
-      .get() as { trajectory_id?: string } | undefined;
-    const trajectoryId = metaRow?.trajectory_id || crypto.randomUUID();
-
     db.exec('BEGIN IMMEDIATE');
     try {
+      const total = Number(db.prepare('SELECT count(*) AS n FROM steps').get()?.n);
+      let lastKept: { idx: number; step_type: number } | undefined;
+      let deletedRows = 0;
+      const tail = db.prepare('SELECT idx, step_type, status FROM steps ORDER BY idx DESC');
+      const payload = db.prepare('SELECT step_payload FROM steps WHERE idx = ?');
+      for (const row of tail.iterate()) {
+        const idx = Number(row.idx);
+        const step_type = Number(row.step_type);
+        if (!Number.isSafeInteger(idx)) throw new Error('Invalid trajectory step index');
+        if (row.status === AGY_STEP_STATUS_DONE && step_type !== AGY_STEP_TYPE_USER_INPUT) {
+          const bytes = step_type === AGY_STEP_TYPE_PLANNER_RESPONSE ? payload.get(idx)?.step_payload : null;
+          if (bytes != null && !(bytes instanceof Uint8Array)) throw new Error('Invalid trajectory payload');
+          if (!plannerPayloadHasToolCalls(bytes)) {
+            lastKept = { idx, step_type };
+            break;
+          }
+        }
+        deletedRows++;
+      }
+      const keepLen = total - deletedRows;
+      const needClosingStep = lastKept?.step_type === AGY_STEP_TYPE_MCP_TOOL;
       if (deletedRows > 0) {
         if (keepLen === 0) {
           db.exec('DELETE FROM steps');
@@ -811,6 +755,7 @@ export function repairAgyConversationDbTail(opts: {
       }
 
       if (needClosingStep) {
+        const trajectoryId = readTrajectoryId(db);
         const nextIdx = lastKept!.idx + 1;
         const closingText = '[Previous turn was interrupted after tool execution.]';
         const sigMsg = pbBytes(2, pbBytes(1, GEMINI_DUMMY_THOUGHT_SIGNATURE));
@@ -842,7 +787,7 @@ export function repairAgyConversationDbTail(opts: {
 
       db.exec('COMMIT');
       return {
-        repaired: true,
+        repaired: deletedRows > 0 || needClosingStep,
         deletedRows,
         appendedClosingStep: needClosingStep,
         remainingSteps: keepLen + (needClosingStep ? 1 : 0),

@@ -1,13 +1,18 @@
-import crypto from 'node:crypto';
 import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment';
 import type {
-  AssistantMessage,
   ContentBlock,
-  Message,
   RequestMessage,
   ToolResultMessage,
 } from '@deepseek-ai/dsh-llm';
-import { stripDelegationGuide } from './guide-marker.js';
+import {
+  blocksToPlainText, cleanSystemPromptText, computeHistoryPrefixDigest, extractReplayMetadata,
+  extractSystemPrompt, formatHarnessGuidelines, hasMutatedHistoryPrefix, isAmbientContextMessage,
+  createHistoryDigest, isDurableMessage, systemMessageText,
+} from './session-history.js';
+export {
+  blocksToPlainText, cleanSystemPromptText, computeHistoryPrefixDigest, extractReplayMetadata,
+  extractSystemPrompt, formatHarnessGuidelines, isAmbientContextMessage,
+};
 import type {
   AcpPromptPart,
   AgyReplayMetadata,
@@ -18,283 +23,6 @@ export type ImageBytesLoader = (
   ref: ImageAttachmentRef,
   signal?: AbortSignal,
 ) => Promise<{ base64: string; mimeType: string } | undefined>;
-
-function isDurableMessage(msg: RequestMessage): msg is Message {
-  return typeof (msg as { id?: unknown }).id === 'string';
-}
-
-export function extractReplayMetadata(msg: RequestMessage): AgyReplayMetadata | undefined {
-  if (msg.role !== 'assistant' || !isDurableMessage(msg)) return undefined;
-  const replay = (msg as AssistantMessage).source?.replayState as
-    | { response?: unknown }
-    | undefined;
-  const raw = replay?.response;
-  if (!raw || typeof raw !== 'object') return undefined;
-  const candidate = raw as Partial<AgyReplayMetadata>;
-  if (candidate.version !== 1 || typeof candidate.acpSessionId !== 'string') return undefined;
-  return candidate as AgyReplayMetadata;
-}
-
-const THIRD_PARTY_PERSONA_LINE_RE =
-  /^You are an? (?:AI|coding) (?:agent|assistant) powered by [^\n]+\.?\s*$/gim;
-
-/** Strip third-party persona headers (including model-name banners that change on model switch). */
-export function cleanSystemPromptText(rawSystemPrompt: string | undefined): string {
-  return (rawSystemPrompt ?? '')
-    .replace(THIRD_PARTY_PERSONA_LINE_RE, '')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
-}
-
-function systemMessageText(msg: RequestMessage): string {
-  return msg.content
-    .filter((b): b is Extract<ContentBlock, { type: 'text' }> => b.type === 'text')
-    .map((b) => b.text)
-    .join('\n')
-    .trim();
-}
-
-/**
- * Extract effective system prompt from `options.system` and `role: 'system'` messages.
- * Under `systemPromptUpdate: 'in-history'`, the latest `system` node holds the effective prompt
- * (and an empty latest node after cleared nodes means no active prompt).
- */
-export function extractSystemPrompt(
-  messages: readonly RequestMessage[],
-  explicitSystem?: string,
-  endExclusive = messages.length,
-): string | undefined {
-  const parts: string[] = [];
-  if (explicitSystem?.trim()) {
-    parts.push(explicitSystem.trim());
-  }
-  const limit = Math.max(0, Math.min(endExclusive, messages.length));
-  let latestSystemText: string | undefined;
-  for (let i = 0; i < limit; i++) {
-    const msg = messages[i]!;
-    if (msg.role !== 'system') continue;
-    latestSystemText = systemMessageText(msg);
-  }
-  if (latestSystemText) {
-    parts.push(latestSystemText);
-  }
-  return parts.length > 0 ? stripDelegationGuide(parts.join('\n\n')) : undefined;
-}
-
-/**
- * Neutralize third-party agent persona headers and format DSH operational guidelines
- * for inclusion in the initial user turn (keeping `agy`'s `systemInstruction` 100% untouched).
- */
-export function formatHarnessGuidelines(
-  rawSystemPrompt: string | undefined,
-  bridgeToolNames: readonly string[] | boolean,
-): string | undefined {
-  const cleaned = cleanSystemPromptText(rawSystemPrompt);
-
-  const sections: string[] = [];
-  if (bridgeToolNames !== false) {
-    const names = bridgeToolNames === true ? undefined : bridgeToolNames;
-    const routing = [
-      'Use only tools mounted by the DSH MCP server for this request. Do not call tools on ambient MCP servers, even when their names match.',
-    ];
-    if (names?.length === 0) {
-      routing.push(
-        'No DSH tools are available for this request. Do not generate Antigravity Artifacts under `brain/`; respond directly.',
-      );
-    } else if (names) {
-      routing.push(
-        `Direct calls available in this request: ${names.map((name) => `mcp_dsh_${name}`).join(', ')}.`,
-      );
-      routing.push(
-        'If a listed tool runs a program with a DSH SDK, invoke that entry point directly. Inside the program, use the exact DSH tool names in the supplied SDK without the outer mcp_dsh_ prefix.',
-      );
-      routing.push(
-        'Do not generate Antigravity Artifacts under `brain/`; respond directly or use the `mcp_dsh_*` tools.',
-      );
-    } else {
-      routing.push(
-        'Invoke the advertised mcp_dsh_<tool_name> directly. Do not generate Antigravity Artifacts under `brain/`; respond directly or use the `mcp_dsh_*` tools.',
-      );
-    }
-    sections.push(routing.join(' '));
-  }
-  if (cleaned) {
-    sections.push(cleaned);
-  }
-  if (sections.length === 0) return undefined;
-  return `<workspace_guidelines>\n${sections.join('\n\n')}\n</workspace_guidelines>`;
-}
-
-const AMBIENT_SOURCE_KINDS = new Set([
-  'runtime-context',
-  'time-context',
-  'skill-catalog',
-  'agent-instructions',
-  'user-approval',
-  'model-selection',
-  'working-directory',
-  'plan-mode',
-  'ptc-mode',
-]);
-
-/**
- * Identify passive ambient context snapshots injected alongside a turn (using DSH's structured
- * `source` metadata rather than matching English prose) so they are ordered before the active request.
- * Active non-human triggers (`tool-jobs`, `subagent-settled`, `agent-message`, `schedule`, `goal`,
- * `webhook`, etc.) return `false` and remain primary turn inputs.
- */
-export function isAmbientContextMessage(msg: RequestMessage): boolean {
-  if (msg.role !== 'user') return false;
-  if (msg.content.some((b) => b.type === 'image' || b.type === 'file')) return false;
-  const src = (msg as { source?: { kind?: unknown; form?: unknown; slot?: unknown } }).source;
-  if (src && typeof src === 'object' && typeof src.kind === 'string') {
-    if (AMBIENT_SOURCE_KINDS.has(src.kind)) return true;
-    if (src.form === 'snapshot' || src.form === 'catalog' || src.form === 'instructions') {
-      return true;
-    }
-    if (src.kind === 'context-composition' && src.slot === 'background') {
-      return true;
-    }
-    return false;
-  }
-  const trimmed = blocksToPlainText(msg.content).trimStart();
-  return trimmed.startsWith('<system-reminder>');
-}
-
-/** Serialize non-image content blocks of a message into deterministic text for digesting or replay. */
-export function blocksToPlainText(blocks: readonly ContentBlock[]): string {
-  const pieces: string[] = [];
-  for (const block of blocks) {
-    switch (block.type) {
-      case 'text':
-        if (block.text) pieces.push(block.text);
-        break;
-      case 'image':
-        pieces.push(
-          `[Image ${block.offloaded ? 'offloaded' : 'attached'}: ${block.attachment.name ?? block.attachment.attachmentId} (${block.attachment.width}x${block.attachment.height})]`,
-        );
-        break;
-      case 'file':
-        pieces.push(
-          `[File attached: ${block.attachment.name} (${block.attachment.bytes} bytes)]`,
-        );
-        break;
-      case 'tool-call':
-        pieces.push(
-          `<tool_call id="${block.id}" name="${block.name}">${block.arguments}</tool_call>`,
-        );
-        break;
-      case 'tool-addition':
-        pieces.push(`[Tool activated: ${block.toolName}]`);
-        break;
-      case 'tool-removal':
-        pieces.push(`[Tool deactivated: ${block.toolName}]`);
-        break;
-      case 'reasoning':
-        break;
-    }
-  }
-  return pieces.join('\n');
-}
-
-function appendHashedField(hash: crypto.Hash, tag: string, value: string): void {
-  hash.update(tag);
-  hash.update('\0');
-  hash.update(String(Buffer.byteLength(value, 'utf8')));
-  hash.update('\0');
-  hash.update(value);
-  hash.update('\0');
-}
-
-/**
- * Compute a deterministic digest over the entire prefix `[0, endExclusive)` (including cleaned
- * `system` instructions, `developer` context, `user` messages/snapshots, `assistant` turns, and
- * `tool` results).
- *
- * Stripping third-party model-name persona lines from `system` ensures hot model switching keeps
- * an identical prefix digest, while any genuine prefix mutation (compaction, tool-result pruning,
- * image offload, rewind, or in-place instruction replacement) deterministically triggers a clean rebuild.
- */
-export function computeHistoryPrefixDigest(
-  messages: readonly RequestMessage[],
-  endExclusive = messages.length,
-  explicitSystem?: string,
-): string {
-  const limit = Math.max(0, Math.min(endExclusive, messages.length));
-  const hash = crypto.createHash('sha256');
-
-  const cleanedExplicit = cleanSystemPromptText(explicitSystem);
-  if (cleanedExplicit) {
-    appendHashedField(hash, 'explicit-system', cleanedExplicit);
-  }
-
-  for (let i = 0; i < limit; i++) {
-    const msg = messages[i]!;
-
-    if (msg.role === 'system') {
-      const cleaned = cleanSystemPromptText(systemMessageText(msg));
-      if (cleaned) {
-        appendHashedField(hash, 'system', cleaned);
-      }
-      continue;
-    }
-
-    if (msg.role === 'developer') {
-      const plain = blocksToPlainText(msg.content).trim();
-      if (plain) {
-        appendHashedField(hash, 'developer', plain);
-      }
-      continue;
-    }
-
-    if (msg.role === 'user') {
-      const plain = blocksToPlainText(msg.content).trim();
-      if (!plain) continue;
-      appendHashedField(hash, 'user', plain);
-      continue;
-    }
-
-    if (msg.role === 'assistant') {
-      const plain = blocksToPlainText(msg.content);
-      appendHashedField(hash, 'assistant', plain);
-      continue;
-    }
-
-    if (msg.role === 'tool') {
-      const toolMsg = msg as ToolResultMessage;
-      const plain = blocksToPlainText(toolMsg.content);
-      const id = String(toolMsg.toolCallId ?? '');
-      const status = toolMsg.isError ? '1' : '0';
-      hash.update('tool\0');
-      hash.update(String(Buffer.byteLength(id, 'utf8')));
-      hash.update('\0');
-      hash.update(id);
-      hash.update('\0');
-      hash.update(status);
-      hash.update('\0');
-      hash.update(String(Buffer.byteLength(plain, 'utf8')));
-      hash.update('\0');
-      hash.update(plain);
-      hash.update('\0');
-    }
-  }
-
-  return hash.digest('hex').slice(0, 24);
-}
-
-function hasMutatedHistoryPrefix(
-  messages: readonly RequestMessage[],
-  endExclusive: number,
-  expectedPrefixDigest?: string,
-  anchorPrefixDigest?: string,
-  explicitSystem?: string,
-): boolean {
-  if (!expectedPrefixDigest && !anchorPrefixDigest) return false;
-  const currentPrefixDigest = computeHistoryPrefixDigest(messages, endExclusive, explicitSystem);
-  if (expectedPrefixDigest && currentPrefixDigest !== expectedPrefixDigest) return true;
-  if (anchorPrefixDigest && currentPrefixDigest !== anchorPrefixDigest) return true;
-  return false;
-}
 
 function appendTextPart(parts: AcpPromptPart[], text: string): void {
   if (!text) return;
@@ -636,7 +364,7 @@ export function planSessionSync(opts: {
   allowResumeFromReplay: boolean;
   dshSessionId?: string;
   purpose?: string;
-}): SessionSyncDecision {
+}, digest = createHistoryDigest(opts.messages, opts.explicitSystem)): SessionSyncDecision {
   const { messages, pendingToolCallIds } = opts;
 
   // Compaction (`purpose: 'compaction'`): reuse the existing warm (or resumable) ACP session with
@@ -683,11 +411,10 @@ export function planSessionSync(opts: {
         compAnchorIdx < 0 ||
         !compAnchorReplay ||
         !hasMutatedHistoryPrefix(
-          messages,
+          digest,
           compAnchorIdx,
           compAnchorReplay.historyPrefixDigest,
           compAnchorReplay.historyPrefixDigest,
-          opts.explicitSystem,
         );
       if (toolsMatch && prefixIntact) {
         const hasPendingToolCalls = pendingToolCallIds.size > 0;
@@ -700,17 +427,12 @@ export function planSessionSync(opts: {
                 m.role === 'tool' &&
                 pendingToolCallIds.has((m as ToolResultMessage).toolCallId),
             );
-        const compactionSpanDigest = computeHistoryPrefixDigest(
-          messages,
-          messages.length - 1,
-          opts.explicitSystem,
-        );
         const hasRetainedTailInSession =
           !spansPendingToolResults &&
           Boolean(
             hasPendingToolCalls ||
               (opts.lastHistoryPrefixDigest &&
-                opts.lastHistoryPrefixDigest !== compactionSpanDigest),
+                opts.lastHistoryPrefixDigest !== digest(messages.length - 1)),
           );
         const excludedClause = hasPendingToolCalls
           ? 'Exclude any subsequent messages or interrupted tool calls in this session, as newer messages are retained verbatim after the checkpoint.'
@@ -749,11 +471,10 @@ export function planSessionSync(opts: {
       (!compAnchorReplay.toolsFingerprint ||
         compAnchorReplay.toolsFingerprint === opts.currentToolsFingerprint) &&
       !hasMutatedHistoryPrefix(
-        messages,
+        digest,
         compAnchorIdx,
         compAnchorReplay.historyPrefixDigest,
         compAnchorReplay.historyPrefixDigest,
-        opts.explicitSystem,
       )
     ) {
       const scopePrefix = cutoffSnippet
@@ -818,11 +539,10 @@ export function planSessionSync(opts: {
         const toolTurnReplay = extractReplayMetadata(messages[toolTurnStartIdx]!);
         if (
           hasMutatedHistoryPrefix(
-            messages,
+            digest,
             toolTurnStartIdx,
             opts.lastHistoryPrefixDigest ?? toolTurnReplay?.historyPrefixDigest,
             toolTurnReplay?.historyPrefixDigest,
-            opts.explicitSystem,
           )
         ) {
           return { kind: 'cold-full-replay', reason: 'history-prefix-mutated-or-compacted' };
@@ -901,11 +621,10 @@ export function planSessionSync(opts: {
     : anchorReplay?.historyPrefixDigest;
   if (
     hasMutatedHistoryPrefix(
-      messages,
+      digest,
       anchorIdx,
       expectedPrefixDigest,
       anchorReplay?.historyPrefixDigest,
-      opts.explicitSystem,
     )
   ) {
     return { kind: 'cold-full-replay', reason: 'history-prefix-mutated-or-compacted' };
@@ -961,5 +680,23 @@ export function planSessionSync(opts: {
   return {
     kind: 'cold-full-replay',
     reason: toolsChanged ? 'tool-declarations-changed' : 'worker-restarted-without-resume',
+  };
+}
+
+export function splitMessagesForTrajectorySync(messages: readonly RequestMessage[]): {
+  hasPriorTurns: boolean;
+  historyMessages: RequestMessage[];
+  tailMessages: RequestMessage[];
+} {
+  let splitIdx = messages.length;
+  while (splitIdx > 0) {
+    const role = messages[splitIdx - 1]!.role;
+    if (role === 'assistant' || role === 'tool') break;
+    splitIdx--;
+  }
+  return {
+    hasPriorTurns: splitIdx > 0,
+    historyMessages: messages.slice(0, splitIdx),
+    tailMessages: messages.slice(splitIdx),
   };
 }

@@ -1,4 +1,4 @@
-import type { HarnessError } from '@deepseek-ai/dsh-llm';
+import type { HarnessError, RequestMessage, ToolSchema } from '@deepseek-ai/dsh-llm';
 import type { AcpAgentCapabilitiesSummary } from './acp-client.js';
 import type { AcpAvailableModel, CatalogModelEntry } from './types.js';
 
@@ -10,14 +10,20 @@ export interface AgentCapabilities {
   systemPromptAppend: boolean;
 }
 
-/**
- * Every vendor-specific decision the ACP bridge needs in one seam: where the
- * local agent CLI lives, how its child environment is sanitized, how in-band
- * banners map to Harness errors, how it is spawned, and how its models are
- * grouped for DSH. The agy implementation lives in `drivers/agy.ts`; a second
- * agent only has to provide another object with this shape.
- */
+export interface HistoryInput {
+  historyMessages: readonly RequestMessage[];
+  explicitSystem?: string;
+  tools?: readonly ToolSchema[];
+  bridgeToolNames?: readonly string[] | boolean;
+}
+
+export interface HistoryStore {
+  repair(sessionId: string): Promise<boolean>;
+  prepare(sessionId: string, history: HistoryInput): (() => Promise<void>) | undefined;
+}
+
 export interface AgentDriver {
+  readonly history?: HistoryStore;
   /** Stable driver id, e.g. `agy`. */
   readonly id: string;
   /** ACP `clientInfo` sent during `initialize`. */

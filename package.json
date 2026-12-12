@@ -35,9 +35,7 @@
   },
   "files": [
     "dist",
-    "!dist/session-manager.*",
-    "!dist/sessions",
-    "!dist/ui/settings",
+    "!dist/**/*.js.map",
     "client.js",
     "docs",
     "cordis.patch.yml",
@@ -64,7 +62,7 @@
   },
   "packageManager": "pnpm@10.20.0",
   "scripts": {
-    "build": "tsc && tsc -p client && node --experimental-strip-types scripts/build-client.ts",
+    "build": "node --experimental-strip-types scripts/clean.ts && tsc && tsc -p client && node --experimental-strip-types scripts/build-client.ts",
     "typecheck": "tsc --noEmit && tsc -p client && tsc -p tsconfig.tools.json",
     "test": "pnpm build && tsc -p tsconfig.tools.json --erasableSyntaxOnly && node --experimental-strip-types --test --test-force-exit test/*.test.ts",
     "doctor": "pnpm build && node dist/cli.js doctor",

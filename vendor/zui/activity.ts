@@ -407,26 +407,48 @@ export function resolveChildId(block: ToolBlock, name: string, sessionId: string
 type ActivitySnapshot = { workflowRuns: Workflow[]; toolRuns: ToolRun[]; turns: Timeline };
 const emptyActivity: ActivitySnapshot = { workflowRuns: [], toolRuns: [], turns: EMPTY_TURNS };
 const snapshots = new WeakMap<object, ActivitySnapshot>();
+const toolRows = new WeakMap<object, ToolRun>();
+const orderedActivity = new WeakMap<object, { keys: string[]; nodes: object[]; snapshot: ActivitySnapshot }>();
 
 export function selectActivity(value: SlotProps): ActivitySnapshot {
   const chat = value?.views?.get?.('chat');
   if (!chat || typeof chat !== 'object') return emptyActivity;
   const cached = snapshots.get(chat);
   if (cached) return cached;
+  const order: string[] = chat.order ?? EMPTY;
+  const stable = typeof chat.nodes?.source === 'function';
+  const previous = stable ? orderedActivity.get(order) : undefined;
+  const keys = previous?.keys ?? [];
+  const nodes: object[] = [];
   const workflowRuns: Workflow[] = [];
   const toolRuns: ToolRun[] = [];
   let boundary: number | undefined;
-  for (const key of chat.order ?? EMPTY) {
+  for (const key of previous?.keys ?? order) {
     const node = chat.nodes?.get(key);
-    if (node?.kind === 'user') boundary = turnOf(node);
-    if (node?.kind === 'workflow-run' && node.data) workflowRuns.push({ ...node.data, key, turn: turnOf(node) });
-    if (node?.kind !== 'tool-call' || !node.data?.root) continue;
-    const run = toolRowOf(key, node, node.data.root);
-    if (run) toolRuns.push(run);
+    if (!node || (node.kind !== 'user' && node.kind !== 'workflow-run' && node.kind !== 'tool-call')) continue;
+    if (!previous) keys.push(key);
+    nodes.push(node);
+    if (node.kind === 'user') boundary = turnOf(node);
+    if (node.kind === 'workflow-run' && node.data) workflowRuns.push({ ...node.data, key, turn: turnOf(node) });
+    if (node.kind !== 'tool-call' || !node.data?.root) continue;
+    let run = toolRows.get(node);
+    if (!run) {
+      const parsed = toolRowOf(key, node, node.data.root);
+      if (!parsed) continue;
+      run = parsed;
+      toolRows.set(node, run);
+    }
+    toolRuns.push(run);
   }
   const turnOrder: number[] = chat.timeline?.turnOrder ?? EMPTY;
   const turns = { turnOrder, turns: chat.timeline?.turns ?? null, latest: turnOrder.at(-1), boundary };
+  if (previous && previous.snapshot.turns.turnOrder === turnOrder && previous.snapshot.turns.turns === turns.turns &&
+      previous.nodes.length === nodes.length && nodes.every((node, index) => previous.nodes[index] === node)) {
+    snapshots.set(chat, previous.snapshot);
+    return previous.snapshot;
+  }
   const snapshot = { workflowRuns, toolRuns, turns };
+  if (stable) orderedActivity.set(order, { keys, nodes, snapshot });
   snapshots.set(chat, snapshot);
   return snapshot;
 }

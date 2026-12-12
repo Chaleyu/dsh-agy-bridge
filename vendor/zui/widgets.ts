@@ -87,16 +87,31 @@ export function createWidgets(React: typeof import('react'), ReactDOM: typeof im
       };
       place();
 
-      const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(place) : null;
-      if (observer && panelRef.current) observer.observe(panelRef.current);
-
-      let frame = requestAnimationFrame(function track() {
-        place();
-        frame = requestAnimationFrame(track);
-      });
+      let frame = 0;
+      const schedule = () => {
+        if (!frame) frame = requestAnimationFrame(() => {
+          frame = 0;
+          place();
+        });
+      };
+      const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(schedule) : null;
+      if (panelRef.current) observer?.observe(panelRef.current);
+      for (let item: HTMLElement | null = anchorRef.current; item; item = item.parentElement) observer?.observe(item);
+      const moves = typeof MutationObserver === 'function' ? new MutationObserver(schedule) : null;
+      const row = anchorRef.current?.closest('.dsc-row');
+      if (row) moves?.observe(row, { subtree: true, childList: true, characterData: true });
+      window.addEventListener('resize', schedule);
+      window.addEventListener('scroll', schedule, true);
+      document.addEventListener('transitionend', schedule, true);
+      document.addEventListener('animationend', schedule, true);
       return () => {
-        cancelAnimationFrame(frame);
-        if (observer) observer.disconnect();
+        if (frame) cancelAnimationFrame(frame);
+        moves?.disconnect();
+        observer?.disconnect();
+        window.removeEventListener('resize', schedule);
+        window.removeEventListener('scroll', schedule, true);
+        document.removeEventListener('transitionend', schedule, true);
+        document.removeEventListener('animationend', schedule, true);
       };
     }, [open, enabled, anchorRef, panelRef, freeze, align]);
     return placed;

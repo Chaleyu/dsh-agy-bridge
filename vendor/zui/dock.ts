@@ -539,12 +539,12 @@ export function createDock(widgets: Widgets, faces: Faces) {
       () => scopeActivity({ turns, toolRuns, workflowRuns, children, settledJobs, sessionId, projections }),
       [turns, toolRuns, workflowRuns, children, settledJobs, sessionId, projections],
     );
-    const activity = deriveActivity({
+    const activity = useMemo(() => deriveActivity({
       agents: children,
       liveJobs,
       scope,
       canNavigate: typeof actions.openSession === 'function',
-    });
+    }), [children, liveJobs, scope, actions.openSession]);
     const target = activity.mode === 'none' ? null : activity.mode;
 
     useEffect(() => {

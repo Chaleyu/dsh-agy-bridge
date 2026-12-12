@@ -1,3 +1,5 @@
+import { build } from 'esbuild';
+import { clientOptions } from '../../scripts/client-options.ts';
 import { readFile } from 'node:fs/promises';
 import type { Group, Limit, SlotProps, Translate, Usage } from '../../vendor/zui/types.js';
 
@@ -72,11 +74,31 @@ function requireModule(name: string) {
   throw new Error('unexpected require: ' + name);
 }
 
+let inspected: Promise<string> | undefined;
+
+async function instrumentClient() {
+  const result = await build({
+    ...clientOptions,
+    write: false,
+    logLevel: 'silent',
+    plugins: [{
+      name: 'inspect-zui',
+      setup(builder) {
+        builder.onLoad({ filter: /vendor\/zui\/client\.ts$/ }, async ({ path }) => {
+          const source = await readFile(path, 'utf8');
+          const expose = `window.inspectZui = { parseQuota, QuotaPanel, QuotaButton, orderProviders, makeT,
+            selectActivity, scopeActivity, deriveActivity, createForeignSlots, renderForeign, renderModelOption, VendorLogo };`;
+          return { loader: 'ts', contents: 'import { selectActivity, scopeActivity, deriveActivity } from "./activity";\n' +
+            source.replace('function parseQuota(', expose + 'function parseQuota(') };
+        });
+      },
+    }],
+  });
+  return result.outputFiles[0]!.text;
+}
+
 export async function mountClientBundle(file: URL, options: Options = {}) {
-  const source = await readFile(file, 'utf8');
-  const code = options.inspectZui
-    ? source.replace('function parseQuota(payload)', 'window.inspectZui = { parseQuota, QuotaPanel, QuotaButton, orderProviders, makeT, selectActivity, scopeActivity, deriveActivity, createForeignSlots, renderForeign, renderModelOption, VendorLogo }; function parseQuota(payload)')
-    : source;
+  const code = await (options.inspectZui ? inspected ??= instrumentClient() : readFile(file, 'utf8'));
   const document = {
     head: { appendChild: noop, querySelectorAll: () => [] },
     body: {},

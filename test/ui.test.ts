@@ -185,6 +185,10 @@ test('activity snapshots count ACP results once with or without a catalog match'
   const state = { views: new Map([['chat', chat]]) };
   const activity = selectActivity(state);
   assert.equal(selectActivity(state), activity);
+  const next = () => selectActivity({ views: new Map([['chat', { ...chat }]]) });
+  assert.equal(next().toolRuns[0], activity.toolRuns[0]);
+  chat.nodes.set('tool', { ...node, data: { root: { ...result, callId: 'next' } } });
+  assert.notEqual(next().toolRuns[0], activity.toolRuns[0]);
   const summarize = (children: object[]) => scopeActivity({ ...activity, children, settledJobs: [] }).agents;
   for (const children of [[], [{ id: 'child', state: 'done' }], [{ id: 'child', state: 'idle' }]]) {
     const agents = summarize(children);

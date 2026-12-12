@@ -1,4 +1,4 @@
-import fs from 'node:fs';
+import { createHistoryDigest } from './session-history.js';
 import { ToolCallId } from '@deepseek-ai/dsh-llm';
 import type {
   GenerateOptions,
@@ -25,20 +25,13 @@ import {
   buildIncrementalPromptParts,
   buildInitialTurnPromptParts,
   buildMcpToolResultContent,
-  computeHistoryPrefixDigest,
   extractReplayMetadata,
   extractSystemPrompt,
   formatHarnessGuidelines,
   planSessionSync,
+  splitMessagesForTrajectorySync,
   type ImageBytesLoader,
 } from './session-sync.js';
-import {
-  convertDshMessagesToAgySteps,
-  hydrateAgyConversationDb,
-  repairAgyConversationDbTail,
-  resolveAgyConversationDbPath,
-  splitMessagesForTrajectorySync,
-} from './trajectory-db.js';
 import type {
   AcpAvailableModel,
   AcpSubscriptionTier,
@@ -47,14 +40,6 @@ import type {
   AgyReplayMetadata,
   ResolvedBridgeConfig,
 } from './types.js';
-
-async function waitForSqliteWalClear(dbPath: string, maxWaitMs = 800): Promise<void> {
-  const walPath = `${dbPath}-wal`;
-  const deadline = Date.now() + maxWaitMs;
-  while (fs.existsSync(walPath) && Date.now() < deadline) {
-    await new Promise<void>((r) => setTimeout(r, 25));
-  }
-}
 
 /** Session-local stream, bridge and replay state. */
 export class SessionRuntime {
@@ -172,6 +157,7 @@ export class SessionRuntime {
       let client = await this.#ensureClient(cfg);
 
       const pendingIds = this.#endpoint?.getDispatchedCallIds() ?? new Set<string>();
+      const digest = createHistoryDigest(options.messages, options.system);
       const syncPlan = planSessionSync({
         messages: options.messages,
         explicitSystem: options.system,
@@ -186,7 +172,7 @@ export class SessionRuntime {
           (options.purpose === undefined || options.purpose === 'compaction'),
         dshSessionId: options.sessionId,
         purpose: options.purpose,
-      });
+      }, digest);
 
       const priorWarmSessionId = this.#activeAcpSessionId;
       if (syncPlan.kind !== 'resolve-pending-tools') {
@@ -208,18 +194,7 @@ export class SessionRuntime {
       let resumedAfterClosingToolTail = false;
       if (reloadSessionId && client.capabilities?.loadSession) {
         try {
-          const resumeDbPath = this.#driver.id === 'agy' && resolveAgyConversationDbPath(reloadSessionId);
-          if (resumeDbPath && fs.existsSync(resumeDbPath)) {
-            await waitForSqliteWalClear(resumeDbPath);
-            const repair = repairAgyConversationDbTail({
-              dbPath: resumeDbPath,
-              sessionId: reloadSessionId,
-            });
-            resumedAfterClosingToolTail = repair.appendedClosingStep;
-            if (repair.repaired && repair.remainingSteps === 0) {
-              throw new Error('Repaired session has zero remaining steps');
-            }
-          }
+          resumedAfterClosingToolTail = await this.#driver.history?.repair(reloadSessionId) ?? false;
           await client.loadSession({ sessionId: reloadSessionId, endpoint, cwd: cfg.workingDirectory });
           this.#activeAcpSessionId = reloadSessionId;
           resumed = true;
@@ -351,27 +326,19 @@ export class SessionRuntime {
             client = opened.client;
             const split = splitMessagesForTrajectorySync(options.messages);
             const freshSessionId = this.#activeAcpSessionId!;
-            const dbPath = split.hasPriorTurns && this.#driver.id === 'agy' && client.capabilities?.loadSession
-              ? resolveAgyConversationDbPath(freshSessionId)
-              : undefined;
-            const convertedSteps = dbPath && fs.existsSync(dbPath)
-              ? convertDshMessagesToAgySteps({
+            const hydrate = split.hasPriorTurns && client.capabilities?.loadSession
+              ? this.#driver.history?.prepare(freshSessionId, {
                   historyMessages: split.historyMessages,
                   explicitSystem: options.system,
                   tools: options.tools,
                   bridgeToolNames: routingBridgeToolNames ?? false,
                 })
-              : [];
+              : undefined;
 
-            if (convertedSteps.length > 0 && dbPath) {
+            if (hydrate) {
               await client.closeSession(freshSessionId);
               this.#clearActiveSessionState();
-              await waitForSqliteWalClear(dbPath);
-              hydrateAgyConversationDb({
-                dbPath,
-                sessionId: freshSessionId,
-                steps: convertedSteps,
-              });
+              await hydrate();
               await client.loadSession({
                 sessionId: freshSessionId,
                 endpoint,
@@ -452,12 +419,9 @@ export class SessionRuntime {
           return chunk;
         };
 
+        let historyPrefixDigest: string | undefined;
         const buildReplayEnvelope = () => {
-          const historyPrefixDigest = computeHistoryPrefixDigest(
-            options.messages,
-            options.messages.length,
-            options.system,
-          );
+          historyPrefixDigest ??= digest(options.messages.length);
           const meta: AgyReplayMetadata = {
             version: 1,
             dshSessionId: options.sessionId,

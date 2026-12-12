@@ -3,9 +3,10 @@ import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import test, { type TestContext } from 'node:test';
 import { Context } from '@deepseek-ai/cordis';
+import { computeHistoryPrefixDigest, createHistoryDigest } from '../dist/session-history.js';
 import { apply } from '../dist/index.js';
 import { lineReader, parseFrame, validResult } from '../dist/acp-wire.js';
-import { hydrateAgyConversationDb, repairAgyConversationDbTail, plannerPayloadHasToolCalls } from '../dist/trajectory-db.js';
+import { hydrateAgyConversationDb, repairAgyConversationDbTail, plannerPayloadHasToolCalls, resolveAgyConversationDbPath } from '../dist/trajectory-db.js';
 
 function scratch(t: TestContext) {
   mkdirSync('.tmp', { recursive: true });
@@ -59,14 +60,16 @@ test('trajectory hydration rolls back failed writes and repairs only interrupted
     const rows = () => db.prepare('SELECT * FROM steps ORDER BY idx').all();
     const repair = () => repairAgyConversationDbTail(opts);
     assert.equal(repair().repaired, false);
-    const hydrate = () => hydrateAgyConversationDb({ ...opts, steps: [
+    const hydrate = (requireEmpty = false) => hydrateAgyConversationDb({ ...opts, requireEmpty, steps: [
       { kind: 'user-input', text: 'fixture' }, { kind: 'planner-text', text: 'reply' },
     ] });
     assert.equal(hydrate().insertedRows, 2);
     const before = rows();
     assert.equal(repair().repaired, false);
     db.exec("CREATE TRIGGER reject_write BEFORE INSERT ON steps WHEN NEW.idx=1 BEGIN SELECT RAISE(ABORT,'rollback'); END");
-    assert.throws(hydrate, /rollback/);
+    assert.throws(() => hydrate(true), /existing trajectory/);
+    assert.throws(() => hydrate(), /rollback/);
+    assert.throws(() => resolveAgyConversationDbPath('../foreign'), /Invalid trajectory/);
     assert.deepEqual(rows(), before);
     db.exec('DROP TRIGGER reject_write');
     const payload = Buffer.of(0xa2, 1, 2, 58, 0);
@@ -106,4 +109,12 @@ test('apply mounts one configured route and releases tools on scope disposal', a
     await ctx.fiber.dispose();
   }
   assert.equal(tools.size, 0);
+});
+
+test('incremental history hashing preserves independent hashes across forward and backward queries', () => {
+  const messages = ['a', 'b', 'c'].map(text => ({ role: 'user' as const, content: [{ type: 'text' as const, text }] }));
+  const digest = createHistoryDigest(messages, 'system');
+  for (const end of [0, 1, 2, 3, 3, 1, 3]) {
+    assert.equal(digest(end), computeHistoryPrefixDigest(messages, end, 'system'));
+  }
 });

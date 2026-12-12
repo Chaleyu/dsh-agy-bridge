@@ -43,6 +43,7 @@ const forbidden = [...paths].filter((item) =>
   /^dist\/session(?:s\/|-manager\.)/.test(item) ||
   /(^|\/)node_modules\//.test(item) ||
   /(^|\/)\.DS_Store$/.test(item) ||
+  /\.js\.map$/.test(item) ||
   /\.tsbuildinfo$/.test(item)
 );
 if (missing.length > 0 || forbidden.length > 0) {

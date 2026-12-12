@@ -52,6 +52,8 @@ Single source of truth for the host and client contracts of dsh-acp-bridge. Keep
 
 ## ACP runtime
 
+- Only the agy driver opens local trajectory databases. Resume repairs inspect the suffix under a single transaction. History import targets a newly created session after closing it. Other drivers receive history through ACP prompts.
+- 只有 agy 驱动访问本地轨迹数据库。恢复时在同一事务中检查并修复尾部。历史导入只针对刚创建后关闭的会话。其他驱动通过 ACP 提示词接收历史。
 - Each backend owns a transport, catalog and refresh timer. All inference paths share the configured semaphore. A suspended MCP tool call releases its permit before the host runs the tool.
 - The menu returns cached entries immediately or waits up to 250 ms for a cold catalog. Fresh entries expire after five minutes. Failed probes retry after 15 seconds with exponential backoff capped at five minutes. Transport failures preserve cached entries. An explicit empty catalog clears models and tier.
 - Model selection merges legacy `models` with grouped or flat `configOptions`. A shared ID uses `session/set_model`. Selector-only IDs use `session/set_config_option`. For duplicate effort spellings, `x[high]` owns the High choice and `x-high` stays selectable.
@@ -61,6 +63,6 @@ Single source of truth for the host and client contracts of dsh-acp-bridge. Keep
 
 ## Verification gates
 
-- `pnpm check` runs the source audit, typecheck, build, tests and package inspection locally. `test/ui.test.ts` mounts the merged client bundle against stubbed slots and primitives.
+- `pnpm check` runs the source audit, typecheck, build, tests and package inspection locally. `test/ui.test.ts` mounts the minified package against stubbed slots and primitives and builds an instrumented variant in memory for internal assertions.
 - 本地执行 `pnpm check` 完成源码扫描、类型检查、构建、测试和包内容检查。桌面安装后重新启用插件并刷新界面，检查设置、模型菜单与侧栏额度。
 - Live: `scripts/install-local.ts` plus a bundle toggle, then a GUI pass over settings, model popover and sidebar quota.

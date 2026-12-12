@@ -1,3 +1,4 @@
+import { agyHistory } from './agy-history.js';
 import { buildCatalogEntries } from '../catalog.js';
 import {
   checkAgyStateDirectory,
@@ -20,6 +21,7 @@ import manifest from '../../package.json' with { type: 'json' };
  */
 export const agyDriver: AgentDriver = {
   id: 'agy',
+  history: agyHistory,
   clientInfo: { name: manifest.name, version: manifest.version },
   tempDirPrefix: 'dsh-acp-bridge-',
 
