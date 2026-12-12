@@ -116,6 +116,10 @@ for await (const line of createInterface({ input: process.stdin })) {
       result = { configOptions: [{ ...selector, currentValue: params.value }] };
       break;
     case 'session/prompt':
+      if (args.includes('--crash-once') && !existsSync('crashed')) {
+        writeFileSync('crashed', '1');
+        process.exit(1);
+      }
       void prompt(id, params);
       continue;
     case 'session/close':

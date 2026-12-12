@@ -1,6 +1,6 @@
 {
   "name": "dsh-acp-bridge",
-  "version": "0.3.8",
+  "version": "0.3.9",
   "description": "TOS-safe unified DeepSeek Harness plugin for Google Antigravity: official agy ACP hot-session pool, deep search, dedicated subagents, text-model image understanding, and agy CLI image generation under one global concurrency limit.",
   "type": "module",
   "license": "MIT",

@@ -273,6 +273,8 @@ export class AcpWorkerClient {
         const session = this.#sessions.get(sessionId);
         if (!session)
             return Promise.reject(new Error('ACP session is not attached'));
+        if (session.promptId !== undefined)
+            return Promise.reject(new Error('ACP session already has an active prompt'));
         session.promptId = nextRpcId;
         return this.#rpc('session/prompt', {
             sessionId,
@@ -280,13 +282,16 @@ export class AcpWorkerClient {
         }, timeoutMs).finally(() => {
             if (session.promptId === nextRpcId) {
                 session.promptId = undefined;
+                session.cancelling = false;
             }
         });
     }
     /** Request graceful cancellation of an in-flight `session/prompt` turn. */
     cancelPrompt(sessionId) {
-        if (!this.alive)
+        const session = this.#sessions.get(sessionId);
+        if (!this.alive || session?.promptId === undefined || session.cancelling)
             return;
+        session.cancelling = true;
         try {
             this.#writeJsonRpc({
                 method: 'session/cancel',
@@ -301,13 +306,13 @@ export class AcpWorkerClient {
         const session = this.#sessions.get(sessionId);
         if (!session)
             return;
-        this.#sessions.delete(sessionId);
         if (session.promptId !== undefined) {
             this.cancelPrompt(sessionId);
             const pending = this.#pendingRpcs.get(session.promptId);
             this.#pendingRpcs.delete(session.promptId);
             pending?.reject(new Error('ACP session closed'));
         }
+        this.#sessions.delete(sessionId);
         if (!this.alive)
             return;
         try {
@@ -469,6 +474,9 @@ export class AcpWorkerClient {
         if (timeoutMs && timeoutMs > 0) {
             timer = setTimeout(() => {
                 if (this.#pendingRpcs.delete(id)) {
+                    if (method === 'session/prompt' && typeof params.sessionId === 'string') {
+                        this.cancelPrompt(params.sessionId);
+                    }
                     deferred.reject(new Error(`ACP RPC '${method}' timed out after ${timeoutMs}ms`));
                 }
             }, timeoutMs);

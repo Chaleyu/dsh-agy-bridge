@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -16,7 +15,8 @@ import { registerAcpProvider } from '../dist/providers.js';
 
 const server = fileURLToPath(new URL('./helpers/acp-agent.mjs', import.meta.url));
 async function setup(t, args = []) {
-  const dir = await mkdtemp(join(tmpdir(), 'dsh-runtime-'));
+  await mkdir('.tmp', { recursive: true });
+  const dir = await mkdtemp(join(process.cwd(), '.tmp', 'dsh-runtime-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const config = resolveBridgeConfig({
     cacheDir: dir, workingDirectory: dir, providerId: 'fixture', providerName: 'Fixture',
@@ -30,6 +30,12 @@ async function setup(t, args = []) {
     opts: { getConfig: () => config, driver, limiter: new Semaphore(1) },
     calls: async () => (await readFile(join(dir, 'fixture-rpc.jsonl'), 'utf8')).trim().split('\n').map(JSON.parse),
   };
+}
+
+async function waitForPrompts(calls, count) {
+  while ((await calls()).filter(c => c.method === 'session/prompt').length < count) {
+    await new Promise(resolve => setTimeout(resolve, 5));
+  }
 }
 
 const user = (text) => ({ role: 'user', content: [{ type: 'text', text }] });
@@ -87,6 +93,61 @@ test('a generic backend replays cold history in order, then continues the same w
   assert.ok(rpc.filter((c) => c.method === 'session/new').every((c) => !c.params._meta && c.params.mcpServers.length === 0));
 });
 
+test('ephemeral requests and forks cannot append to the main session, and edits force replay', async (t) => {
+  const { opts, calls } = await setup(t);
+  const adapter = new AgyAcpAdapter(opts);
+  t.after(() => adapter.dispose());
+  const replay = await turn(adapter, 'small', [user('original')]);
+  const history = [user('original'), assistant('fixture reply', replay)];
+  for (const request of [{ sessionId: 'chat', purpose: 'ephemeral' }, { sessionId: 'fork' }]) {
+    await Array.fromAsync(adapter.stream({
+      provider: 'fixture', model: 'small', ...request, messages: [...history, user('side')],
+    }));
+  }
+  await turn(adapter, 'small', [...history, user('continue')]);
+  await turn(adapter, 'small', [user('edited'), history[1], user('retry')]);
+  const rpc = await calls();
+  const prompts = rpc.filter(c => c.method === 'session/prompt').map(c => c.params);
+  const ids = prompts.map(p => p.sessionId);
+  const edited = prompts.at(-1).prompt.map(p => p.text).join('\n');
+  assert.match(edited, /edited/);
+  assert.doesNotMatch(edited, /original/);
+  assert.equal(ids.length, 5);
+  assert.equal(ids[0], ids[3]);
+  assert.equal(new Set(ids).size, 4);
+  assert.ok(!rpc.some(c => c.method === 'session/load'));
+});
+
+test('a crashed prompt fails once and the next turn gets a fresh process', async (t) => {
+  const { opts, calls } = await setup(t, ['--crash-once']);
+  const adapter = new AgyAcpAdapter(opts);
+  t.after(() => adapter.dispose());
+  await assert.rejects(turn(adapter, 'small', [user('first')]), /exited unexpectedly/);
+  await turn(adapter, 'small', [user('next')]);
+  const rpc = await calls();
+  for (const method of ['initialize', 'session/prompt']) assert.equal(rpc.filter(c => c.method === method).length, 2);
+});
+
+test('timed out and aborted prompts each cancel once before closing the session', { timeout: 5000 }, async (t) => {
+  const { opts, calls } = await setup(t, ['--hold']);
+  const adapter = new AgyAcpAdapter(opts);
+  t.after(() => adapter.dispose());
+  await assert.rejects(adapter.pool.runText({ prompt: 'timeout', timeoutMs: 25 }), /timed out/);
+  const ctrl = new AbortController();
+  const active = Array.fromAsync(adapter.stream({
+    provider: 'fixture', model: 'small', sessionId: 'chat', messages: [user('stop')], signal: ctrl.signal,
+  }));
+  await waitForPrompts(calls, 2);
+  ctrl.abort(new Error('stop'));
+  await assert.rejects(active, /stop/);
+  const rpc = await calls();
+  for (const { params } of rpc.filter(c => c.method === 'session/prompt')) {
+    assert.deepEqual(rpc.filter(c => c.params.sessionId === params.sessionId).map(c => c.method).slice(-3),
+      ['session/prompt', 'session/cancel', 'session/close']);
+  }
+  assert.equal(adapter.limiter.stats.inUse, 0);
+});
+
 test('an ACP peer without model controls can stream on its default route', async (t) => {
   const { opts, calls } = await setup(t, ['--fixed']);
   const adapter = new AgyAcpAdapter(opts);
@@ -121,6 +182,9 @@ test('mixed model controls retain every route across new and loaded sessions', a
   });
   t.after(() => client.dispose());
   const created = await client.createSession({});
+  const active = client.prompt(created.sessionId, [{ type: 'text', text: 'one' }]);
+  await assert.rejects(client.prompt(created.sessionId, []), /active prompt/);
+  await active;
   assert.deepEqual(created.availableModels.map((model) => model.modelId), ['small', 'legacy', 'large']);
   await client.loadSession({ sessionId: 'restored' });
   for (const sessionId of [created.sessionId, 'restored']) {
@@ -349,9 +413,7 @@ test('teardown interrupts active work, aborts queued work and suppresses late pu
   const active = Array.fromAsync(adapter.stream({
     provider: 'fixture', model: 'small', sessionId: 'busy', messages: [user('first')],
   }));
-  while (!(await calls()).some(c => c.method === 'session/prompt')) {
-    await new Promise(resolve => setTimeout(resolve, 5));
-  }
+  await waitForPrompts(calls, 1);
   const queued = adapter.runText({ prompt: 'queued' });
   const settled = Promise.allSettled([active, queued]);
   await adapter.dispose();

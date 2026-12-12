@@ -34,6 +34,8 @@ Single source of truth for the host and client contracts of dsh-acp-bridge. Keep
 - The menu returns cached entries immediately or waits up to 250 ms for a cold catalog. Fresh entries expire after five minutes. Failed probes retry after 15 seconds with exponential backoff capped at five minutes. Transport failures preserve cached entries. An explicit empty catalog clears models and tier.
 - Model selection merges legacy `models` with grouped or flat `configOptions`. A shared ID uses `session/set_model`. Selector-only IDs use `session/set_config_option`. For duplicate effort spellings, `x[high]` owns the High choice and `x-high` stays selectable.
 - `config_option_update` refreshes session controls even between prompts. Image input follows the ACP handshake. See the host's `packages/acp/acp/src/session.ts` and `index.ts`. Changed catalogs notify `llm/models-updated` consumed by `packages/client/ui-model-selection/src/client/service.ts`.
+- Temporary requests (`purpose: ephemeral`) use a separate session. ACP provides no rollback for side prompts. Forks cannot resume a parent with a different DSH session ID. Prompt timeout and abort send one cancellation before close.
+- 临时请求使用独立会话，避免无法回滚的内容进入主对话。分支不复用标注了其他 DSH 会话 ID 的父会话。超时或中断时，关闭前仅发送一次取消请求。
 
 ## Verification gates
 
