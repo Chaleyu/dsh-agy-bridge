@@ -1,25 +1,12 @@
-// Mounts the vendored GLM quota route (host half of dsh-zui) when the profile
-// exposes the services it needs. The browser half lives in client.js.
-import { apply as applyQuotaRoute } from './ui/zui-host.js';
+import { apply as applyQuotaRoute, inject, type QuotaContext, type ZuiQuotaConfig } from './ui/zui-host.js';
 
-export const ZUI_SERVICES = ['connection', 'credentials'] as const;
-
-export interface ZuiQuotaConfig {
-  endpoint?: string;
-  apiKeyRef?: string;
-  apiKey?: string;
-  minIntervalSec?: number;
-}
+export const ZUI_SERVICES = inject;
+export type { ZuiQuotaConfig };
 
 export interface ZuiMountContext {
-  inject(services: string[], callback: (scope: unknown) => unknown): unknown;
+  inject(services: string[], callback: (scope: QuotaContext) => unknown): unknown;
 }
 
-/**
- * Declares the two services the quota route reads, exactly as the upstream
- * plugin does, and applies the vendored handler inside that scope so the
- * returned disposer is owned by the injected plugin.
- */
 export function mountZui(ctx: ZuiMountContext, config: ZuiQuotaConfig): void {
   const settings: ZuiQuotaConfig = {};
   if (config.endpoint) settings.endpoint = config.endpoint;

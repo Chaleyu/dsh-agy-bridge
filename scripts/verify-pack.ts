@@ -1,10 +1,10 @@
-#!/usr/bin/env node
 import { execFileSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import process from 'node:process';
 
 const file = process.argv[2];
-const parsed = JSON.parse(file ? await readFile(file, 'utf8') :
+type Pack = { name: string; version: string; entryCount: number; files: { path: string }[] };
+const parsed: Pack | Pack[] = JSON.parse(file ? await readFile(file, 'utf8') :
   execFileSync('npm', ['pack', '--dry-run', '--ignore-scripts', '--json'], { encoding: 'utf8' }));
 const pack = Array.isArray(parsed) ? parsed[0] : parsed;
 if (!pack || !Array.isArray(pack.files)) {

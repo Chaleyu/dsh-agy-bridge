@@ -8,7 +8,7 @@ const AUTH_KEYS = ['GEMINI_API_KEY', 'GOOGLE_API_KEY', 'AGY_ADC_AUTH', 'DSH_AGY_
 const PROXY_KEYS = ['HTTPS_PROXY', 'HTTP_PROXY', 'ALL_PROXY', 'https_proxy', 'http_proxy', 'all_proxy'];
 
 test('agy driver strips ambient API keys and is direct by default', () => {
-  const base = { PATH: '/usr/bin', KEEP: 'yes' };
+  const base: NodeJS.ProcessEnv = { PATH: '/usr/bin', KEEP: 'yes' };
   for (const key of AUTH_KEYS) base[key] = 'value-' + key;
   for (const key of PROXY_KEYS) base[key] = 'http://ambient:1';
 
@@ -90,6 +90,7 @@ test('agy driver groups models and keeps an empty catalog empty', () => {
   assert.deepEqual(agyDriver.listModels([]), []);
   const entries = agyDriver.listModels([{ modelId: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5' }]);
   assert.equal(entries.length, 1);
+  assert.ok(entries[0]);
   assert.equal(entries[0].id, 'claude-sonnet-5-5');
   assert.equal(entries[0].contextWindow, 200_000);
 

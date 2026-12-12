@@ -12,7 +12,7 @@ import { stripDelegationGuide, wrapDelegationGuide } from '../dist/guide-marker.
 
 test('semaphore enforces the global limit and drains in order', async () => {
   const semaphore = new Semaphore(2);
-  const events = [];
+  const events: string[] = [];
   const releaseA = await semaphore.acquire();
   const releaseB = await semaphore.acquire();
   assert.deepEqual(semaphore.stats, { limit: 2, inUse: 2, queued: 0 });
@@ -76,11 +76,11 @@ test('delegation guide is wrapped and stripped without touching other prompt tex
 });
 
 test('one catalog cache file per ACP backend', async (t) => {
-  const os = await import('node:os');
   const path = await import('node:path');
   const fsp = await import('node:fs');
   const { AgyModelCatalog } = await import('../dist/catalog.js');
-  const dir = fsp.mkdtempSync(path.join(os.tmpdir(), 'acp-cat-'));
+  fsp.mkdirSync('.tmp', { recursive: true });
+  const dir = fsp.mkdtempSync(path.resolve('.tmp', 'acp-cat-'));
   t.after(() => fsp.rmSync(dir, { recursive: true, force: true }));
   const agy = new AgyModelCatalog({ cacheDir: dir, cacheFile: 'agy.json' });
   agy.update([{ modelId: 'model-a', name: 'Model A' }]);
@@ -98,7 +98,7 @@ test('withDeadline stops waiting but leaves the handshake running', async (t) =>
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const { withDeadline } = await import('../dist/adapter.js');
   let finished = false;
-  const slow = new Promise((resolve) => setTimeout(() => { finished = true; resolve(); }, 120));
+  const slow = new Promise<void>((resolve) => setTimeout(() => { finished = true; resolve(); }, 120));
   const deadline = withDeadline(slow, 10);
   t.mock.timers.tick(10);
   await deadline;
@@ -116,11 +116,11 @@ test('an empty backend list means every detected agent, none means agy only', as
 });
 
 test('bracketed effort tiers collapse into one family and preserve an advertised base route', async (t) => {
-  const { mkdtemp, rm } = await import('node:fs/promises');
-  const { tmpdir } = await import('node:os');
+  const { mkdir, mkdtemp, rm } = await import('node:fs/promises');
   const { join } = await import('node:path');
   const { AgyModelCatalog } = await import('../dist/catalog.js');
-  const dir = await mkdtemp(join(tmpdir(), 'acp-family-'));
+  await mkdir('.tmp', { recursive: true });
+  const dir = await mkdtemp(join(process.cwd(), '.tmp', 'acp-family-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const { createGenericAcpDriver } = await import('../dist/drivers/generic.js');
   const { listModels } = createGenericAcpDriver({ id: 'codex', displayName: 'Codex', binaryPath: 'codex-acp', argv: [], pluginVersion: 'test' });
@@ -136,6 +136,7 @@ test('bracketed effort tiers collapse into one family and preserve an advertised
   const ids = entries.map((entry) => entry.id);
   assert.deepEqual(ids, ['gpt-6.2-sol', 'gpt-6.3-astra'], 'tiers collapse per family');
   const sol = entries[0];
+  assert.ok(sol && entries[1]);
   assert.deepEqual([...sol.effortToRawModelId.keys()], ['low', 'high']);
   assert.equal(sol.name, 'GPT-6.2 Sol');
   assert.equal(entries[1].name, 'GPT-6.3 Astra');

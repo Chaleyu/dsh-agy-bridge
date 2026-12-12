@@ -64,13 +64,13 @@
   },
   "packageManager": "pnpm@10.20.0",
   "scripts": {
-    "build": "tsc && node scripts/build-client.mjs",
-    "typecheck": "tsc --noEmit",
-    "test": "pnpm build && node --test --test-force-exit test/*.test.mjs",
+    "build": "tsc && tsc -p client && node --experimental-strip-types scripts/build-client.ts",
+    "typecheck": "tsc --noEmit && tsc -p client && tsc -p tsconfig.tools.json",
+    "test": "pnpm build && tsc -p tsconfig.tools.json --erasableSyntaxOnly && node --experimental-strip-types --test --test-force-exit test/*.test.ts",
     "doctor": "pnpm build && node dist/cli.js doctor",
     "prepack": "pnpm build >&2",
-    "check": "node scripts/security-audit.mjs && pnpm typecheck && pnpm test && node scripts/verify-pack.mjs",
-    "check:hosts": "pnpm build && bash scripts/check-host.sh"
+    "check": "node --experimental-strip-types scripts/security-audit.ts && pnpm typecheck && pnpm test && node --experimental-strip-types scripts/verify-pack.ts",
+    "check:hosts": "pnpm build && node --experimental-strip-types scripts/check-host.ts"
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": "^4.2.0-alpha.1",
@@ -92,6 +92,7 @@
     "@deepseek-ai/cordis": "4.2.0-alpha.4",
     "@deepseek-ai/cosmokit": "1.10.0-alpha.4",
     "@deepseek-ai/dsh-attachment": "0.3.0-alpha.1",
+    "@deepseek-ai/dsh-client-ui-primitives": "0.3.0-alpha.1",
     "@deepseek-ai/dsh-llm": "0.3.0-alpha.1",
     "@deepseek-ai/dsh-subagent": "0.3.0-alpha.1",
     "@deepseek-ai/dsh-tools": "0.3.0-alpha.1",
@@ -100,6 +101,8 @@
     "@deepseek-ai/schemastery": "3.20.0-alpha.4",
     "@lobehub/icons-static-svg": "1.107.0",
     "@types/node": "^22.13.0",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
     "esbuild": "^0.28.2",
     "typescript": "^5.9.3"
   },

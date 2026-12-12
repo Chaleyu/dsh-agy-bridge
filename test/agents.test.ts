@@ -29,21 +29,27 @@ test('only ACP-capable commands participate in discovery', async t => {
 
 test('the settings route lists only mounted providers and honors custom route IDs', async () => {
   const { mountAgents } = await import('../dist/agents.js');
-  const routes = [];
-  let dispose;
-  const ctx = {
+  type Route = {
+    kind: string;
+    path: string;
+    handler(req: object, res: { writeHead(code: number): void; end(body: string): void }): void;
+  };
+  const routes: Route[] = [];
+  let dispose!: () => void;
+  const ctx: Parameters<typeof mountAgents>[0] = {
     inject: (services, callback) => {
       assert.deepEqual(services, ['webServer']);
-      dispose = callback({ webServer: { register(route) {
+      dispose = callback({ webServer: { register(route: Route) {
         assert.equal(routes.length, 0);
         routes.push(route);
         return () => routes.pop();
-      } } });
+      } } }) as () => void;
     },
   };
   const mounted = new Map([['agy', 'custom-route'], ['codex', 'codex-acp']]);
   mountAgents(ctx, mounted);
   assert.equal(routes.length, 1);
+  assert.ok(routes[0]);
   assert.equal(routes[0].kind, 'exact');
   assert.equal(routes[0].path, '/api/dsh-acp-bridge/agents');
   let status = 0;
@@ -71,6 +77,6 @@ test('the settings route lists only mounted providers and honors custom route ID
 
 test('a deployment without webServer simply never serves the route', async () => {
   const { mountAgents } = await import('../dist/agents.js');
-  const ctx = { inject: (_services, callback) => callback({ webServer: undefined }) };
+  const ctx: Parameters<typeof mountAgents>[0] = { inject: (_services, callback) => callback({ webServer: undefined }) };
   assert.doesNotThrow(() => mountAgents(ctx, new Map()));
 });

@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import type { Limit, SlotProps } from '../vendor/zui/types.js';
 
-import { mountClientBundle } from './helpers/client-harness.mjs';
+import { mountClientBundle, type ElementStub } from './helpers/client-harness.ts';
 
 const root = new URL('..', import.meta.url);
 
@@ -15,18 +16,18 @@ test('vendored zui host half keeps its identity', async () => {
 test('quota keeps all windows and distinguishes unknown, exhausted, stale and empty results', async () => {
   const { window } = await mountClientBundle(new URL('client.js', root), { inspectZui: true });
   const { parseQuota, QuotaPanel, QuotaButton, makeT } = window.inspectZui;
-  const limits = [null, '', 0, 99.9, '100'].map(percentage => ({ type: 'TOKENS_LIMIT', unit: 6, percentage }));
+  const limits: Limit[] = [null, '', 0, 99.9, '100'].map(percentage => ({ type: 'TOKENS_LIMIT', unit: 6, percentage }));
   limits.push({ type: 'EXTRA', percentage: 30 });
   const snap = parseQuota({ ok: true, quota: { limits } });
   assert.deepEqual(snap.windows.map(w => w.usedPct), [null, null, 0, 99.9, 100, 30]);
-  const render = (snap, error) => JSON.stringify(QuotaPanel({ quota: { snap, error }, lang: 'en', t: makeT(null, 'en') }));
-  const button = (snap, error) =>
+  const render = (snap: ReturnType<typeof parseQuota> | null, error?: string) => JSON.stringify(QuotaPanel({ quota: { snap, error }, lang: 'en', t: makeT(null, 'en') }));
+  const button = (snap: object, error?: string) =>
     QuotaButton({ lang: 'zh', t: makeT(null, 'zh'), quota: { snap, error } }).children[0].props;
-  const usage = (five, week, number) => parseQuota({ ok: true, quota: { limits: [
+  const usage = (five: number, week: number | null, number?: number) => parseQuota({ ok: true, quota: { limits: [
     { type: 'TOKENS_LIMIT', unit: 3, number: 5, percentage: five },
     { type: 'CREDIT_LIMIT', unit: 6, number, percentage: week },
   ] } });
-  const rings = (...args) => JSON.stringify(button(usage(...args)).children);
+  const rings = (...args: Parameters<typeof usage>) => JSON.stringify(button(usage(...args)).children);
   assert.equal(button(usage(40, 16)).label, '每周限额 · 剩余 84%');
   assert.equal(button(usage(40, null)).label, '5 小时限额 · 剩余 60%');
   assert.doesNotMatch(button(usage(40, 16), 'offline').label, /84%/);
@@ -47,7 +48,7 @@ test('quota keeps all windows and distinguishes unknown, exhausted, stale and em
 
 test('sidebar follows the main model directory and resets DeepSeek wallets across accounts', async () => {
   const events = new Map();
-  let current;
+  let current: { key: string };
   const signedIn = { view: { status: 'credential-stored', links: { usageUrl: 'https://example.test/usage' } } };
   const directories = {
     main: { routable: true, current: { provider: 'deepseek-account', model: 'deepseek-v4' } },
@@ -67,10 +68,11 @@ test('sidebar follows the main model directory and resets DeepSeek wallets acros
       assert.deepEqual(metadata, { locale: 'zh' });
       return { ok: true, value: balance };
     } },
-    modelDirectories: { directoryFor: id => ({ store: { getSnapshot: () => directories[id] } }) },
+    modelDirectories: { directoryFor: id => ({ store: { getSnapshot: () => directories[id as keyof typeof directories] } }) },
   });
   assert.deepEqual(bundle.failures, []);
   const sidebar = bundle.registered.find(entry => entry.id === 'acp-bridge-sidebar-quota');
+  assert.ok(sidebar);
   assert.equal(sidebar.name, 'sidebar.footer.action');
   assert.equal(sidebar.Component({ wide: false }), null);
   const card = (id = 'main') => {
@@ -81,7 +83,7 @@ test('sidebar follows the main model directory and resets DeepSeek wallets acros
   const first = card();
   assert.equal(first.deepseek, true);
   const snap = await first.load();
-  assert.deepEqual(snap.wallets.map(row => row.amount), ['¥1,234.56', '<$0.01', '-$0.01', '<$0.01']);
+  assert.deepEqual(snap.wallets.map((row: { amount: string }) => row.amount), ['¥1,234.56', '<$0.01', '-$0.01', '<$0.01']);
   const { QuotaPanel, QuotaButton, makeT } = bundle.window.inspectZui;
   const tooltip = QuotaButton({ ...first, quota: { snap }, t: makeT(null, 'zh') }).children[0].props;
   assert.match(tooltip.label, /账户余额 · ¥1,234.56/);
@@ -122,7 +124,7 @@ test('sidebar follows the main model directory and resets DeepSeek wallets acros
 test('activity reports partial completion without hiding live or failed work', async () => {
   const { window } = await mountClientBundle(new URL('client.js', root), { inspectZui: true });
   const { scopeActivity, deriveActivity, makeT } = window.inspectZui;
-  const activity = (status, toolRuns = []) => {
+  const activity = (status: string, toolRuns: object[] = []) => {
     const children = [{ id: 'child', state: 'done' }];
     const scope = scopeActivity({ turns: {}, toolRuns, workflowRuns: [{ status }], children, settledJobs: [] });
     return deriveActivity({ agents: children, liveJobs: [], scope });
@@ -149,12 +151,12 @@ test('activity reports partial completion without hiding live or failed work', a
 test('model options forward native team controls with the active session', async () => {
   const { window } = await mountClientBundle(new URL('client.js', root), { inspectZui: true });
   const { createForeignSlots, renderForeign } = window.inspectZui;
-  const foreign = createForeignSlots({ locale: { bind: ns => key => ns + '.' + key } });
+  const foreign = createForeignSlots({ locale: { bind: (ns: string) => (key: string) => ns + '.' + key } });
   const entry = {
     component: () => null,
     options: { key: 'agent-team' },
     locale: 'team',
-    inject: id => ({ selectTeamMode: () => id }),
+    inject: (id: string) => ({ selectTeamMode: () => id }),
   };
   const useProjection = () => ({ enabled: true });
   const dismiss = () => {};
@@ -171,27 +173,30 @@ test('model options forward native team controls with the active session', async
 test('teamwork uses an inline switch with native visibility, confirmation and failures', async () => {
   const { window } = await mountClientBundle(new URL('client.js', root), { inspectZui: true });
   const { createForeignSlots, renderModelOption } = window.inspectZui;
-  const calls = [];
+  const calls: (string | [string, boolean])[] = [];
   const option = { options: { id: 'agent-team' }, locale: 'agent-team', component: () => null };
   const pane = {
     options: { key: 'agent-team' }, locale: 'agent-team',
-    inject: id => ({
-      selectTeamMode: async enabled => { calls.push([id, enabled]); return enabled ? null : 'locked'; },
+    inject: (id: string) => ({
+      selectTeamMode: async (enabled: boolean) => { calls.push([id, enabled]); return enabled ? null : 'locked'; },
       requestDisableConfirmation: () => calls.push('confirm'),
     }),
   };
   const panes = [pane];
   const foreign = createForeignSlots({
-    slots: { entriesOfSlot: key => key === 'conversation.input.model.pane' ? panes : [] },
-    locale: { bind: () => (key, args) => args?.message ?? key },
+    slots: { entriesOfSlot: (key: string) => key === 'conversation.input.model.pane' ? panes : [] },
+    locale: { bind: () => (key: string, args?: { message: string }) => args?.message ?? key },
   });
-  const owner = { locked: false, dismiss: () => calls.push('dismiss'), reportFailure: error => calls.push(error) };
-  const values = { agentTeam: { enabled: true }, modelSelection: { lastUsed: 'model' } };
+  const owner = { locked: false, dismiss: () => calls.push('dismiss'), reportFailure: (error: string) => calls.push(error) };
+  const values = {
+    agentTeam: { enabled: true } as { enabled: boolean } | undefined,
+    modelSelection: { lastUsed: 'model' } as { lastUsed: string | null } | undefined,
+  };
   const base = {
     sessionId: 'root',
-    useSession: select => select({ subagent: null }),
-    useSessions: select => select({ byId: {} }),
-    useProjection: key => values[key],
+    useSession: (select: (session: { subagent: object | null }) => boolean) => select({ subagent: null }),
+    useSessions: (select: (sessions: { byId: object }) => boolean) => select({ byId: {} }),
+    useProjection: (key: keyof typeof values) => values[key],
   };
   const render = () => {
     const [entry] = renderModelOption(foreign, option, base, owner, 0).children;
@@ -205,10 +210,10 @@ test('teamwork uses an inline switch with native visibility, confirmation and fa
   assert.equal(control.props.checked, true);
   await control.props.onChange(false);
   assert.deepEqual(calls.splice(0), ['dismiss', 'confirm']);
-  values.modelSelection.lastUsed = null;
+  values.modelSelection!.lastUsed = null;
   await render().children[1].props.onChange(false);
   assert.deepEqual(calls.splice(0), [['root', false], 'locked']);
-  values.agentTeam.enabled = false;
+  values.agentTeam!.enabled = false;
   await render().children[1].props.onChange(true);
   assert.deepEqual(calls.splice(0), [['root', true]]);
   owner.locked = true;
@@ -225,34 +230,66 @@ test('teamwork uses an inline switch with native visibility, confirmation and fa
   assert.equal(renderModelOption(foreign, option, base, owner, 0).children[0].props.entry, option);
 });
 
-test('quota route registers as a buffered GET behind the connection service', async () => {
-  const { apply } = await import('../dist/ui/zui-host.js');
-  const registered = [];
-  const ctx = {
-    get: (name) =>
-      name === 'connection'
-        ? { fetch: { register: (spec) => { registered.push(spec); return () => {}; } } }
-        : { resolve: async () => ({ value: 'key' }) },
+type QuotaRoute = {
+  path: string;
+  methods: string[];
+  requestBody: string;
+  fetch(request: Request): Promise<Response>;
+};
+
+function quotaHost() {
+  const registered: QuotaRoute[] = [];
+  const services = {
+    connection: { fetch: { register(spec: QuotaRoute) { registered.push(spec); return () => {}; } } },
+    credentials: { resolve: async () => ({ value: 'key' }) },
   };
-  const disposer = apply(ctx, {});
+  return { registered, scope: { get: <K extends keyof typeof services>(name: K) => services[name] } };
+}
+
+test('quota route registers as a buffered GET behind the connection service', async (t) => {
+  const { apply } = await import('../dist/ui/zui-host.js');
+  const { registered, scope } = quotaHost();
+  const disposer = apply(scope, {});
   assert.equal(registered.length, 1);
-  assert.equal(registered[0].path, '/api/dsh-zui/quota');
-  assert.deepEqual(registered[0].methods, ['GET']);
-  assert.equal(registered[0].requestBody, 'buffered');
-  assert.equal(typeof registered[0].fetch, 'function');
+  const [route] = registered;
+  assert.ok(route);
+  assert.equal(route.path, '/api/dsh-zui/quota');
+  assert.deepEqual(route.methods, ['GET']);
+  assert.equal(route.requestBody, 'buffered');
+  assert.equal(typeof route.fetch, 'function');
+  const upstream = t.mock.method(globalThis, 'fetch', async (url: string, options: { headers: { Authorization: string } }) => {
+    assert.equal(url, 'https://open.bigmodel.cn/api/monitor/usage/quota/limit');
+    assert.equal(options.headers.Authorization, 'key');
+    return Response.json({ code: 200, data: { level: 'key', limits: [{ percentage: 42 }] } });
+  });
+  const read = async (query = '') => {
+    const response = await route.fetch(new Request('http://localhost' + route.path + query));
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    return response.json();
+  };
+  const [fresh, concurrent] = await Promise.all([read(), read()]);
+  assert.deepEqual(fresh.quota, { level: '[redacted]', limits: [{ percentage: 42 }] });
+  assert.deepEqual(concurrent, fresh);
+  assert.deepEqual(await read(), { ...fresh, cached: true });
+  assert.equal(upstream.mock.callCount(), 1);
+  upstream.mock.mockImplementation(async () => Response.json({ code: 500, msg: 'failed key' }));
+  assert.deepEqual(await read('?force=1'), {
+    ...fresh, cached: true, stale: true, lastError: 'upstream error 500: failed [redacted]',
+  });
+  assert.equal(upstream.mock.callCount(), 2);
   assert.equal(typeof disposer, 'function');
 });
 
 test('quota route stays dormant without the connection service', async () => {
   const { apply } = await import('../dist/ui/zui-host.js');
-  const warnings = [];
+  const warnings: string[] = [];
   const original = console.warn;
   console.warn = (...args) => warnings.push(args.join(' '));
   try {
     const disposer = apply({ get: () => undefined }, {});
     assert.equal(typeof disposer, 'function');
     assert.equal(warnings.length, 1);
-    assert.match(warnings[0], /connection service is unavailable; GET \/api\/dsh-zui\/quota is not served/);
+    assert.match(warnings[0]!, /connection service is unavailable; GET \/api\/dsh-zui\/quota is not served/);
   } finally {
     console.warn = original;
   }
@@ -260,21 +297,15 @@ test('quota route stays dormant without the connection service', async () => {
 
 test('mountZui waits for the same two services as the upstream plugin', async () => {
   const { mountZui } = await import('../dist/zui.js');
-  const calls = [];
-  const scope = {
-    get: (name) =>
-      name === 'connection'
-        ? { fetch: { register: (spec) => { calls.push(spec); return () => {}; } } }
-        : { resolve: async () => ({ value: 'key' }) },
-  };
+  const { registered, scope } = quotaHost();
   let services;
   mountZui(
     { inject: (deps, callback) => { services = deps; callback(scope); } },
     { endpoint: 'https://example.test', minIntervalSec: 45 },
   );
   assert.deepEqual(services, ['connection', 'credentials']);
-  assert.equal(calls.length, 1);
-  assert.equal(calls[0].path, '/api/dsh-zui/quota');
+  assert.equal(registered.length, 1);
+  assert.equal(registered[0]?.path, '/api/dsh-zui/quota');
 });
 
 test('client.js registers the package id, not the bundled upstream ids', async () => {
@@ -282,8 +313,6 @@ test('client.js registers the package id, not the bundled upstream ids', async (
   assert.deepEqual(bundle.registrations.map((entry) => entry.id), ['dsh-acp-bridge']);
   assert.deepEqual([...bundle.module.inject], ['slots']);
   assert.equal(typeof bundle.module.apply, 'function');
-  // configForms is bound lazily inside apply; no part may fork on it, or the
-  // boot-time churn of that service disposes the whole settings section.
   assert.ok(!bundle.injectCalls.some((services) => services.includes('slots') && services.includes('configForms')));
   assert.ok(bundle.injectCalls.some((services) => services.length === 1 && services[0] === 'configForms'));
 });
@@ -307,20 +336,20 @@ test('bridge and appearance share the only settings page', async () => {
     assert.ok(entries.every(entry => typeof entry.Component === 'function'));
   }
   const section = bundle.registered.find(e => e.name === 'settings.section');
+  assert.ok(section);
   for (const lang of ['zh-CN', 'en']) {
     bundle.window.document.documentElement.lang = lang;
-    const page = section.Component({});
+    const page: ElementStub = section.Component({});
     const [agents, config, appearance] = page.children;
     assert.equal(agents.props.t.agentsTitle, lang === 'en' ? 'Local ACP agents' : '本地 ACP Agent');
     const panel = config.children[0];
     const form = panel.type({ ...panel.props, useAcpConfig: () => ({ writable: true, fields: {} }) });
-    assert.deepEqual(form.children[0].map(field => field.props.key), ['poolSize', 'idleMinutes']);
+    assert.deepEqual(form.props.children.map((field: { props: SlotProps }) => field.props.key), ['poolSize', 'idleMinutes']);
     const sections = appearance.type(appearance.props).children;
-    assert.deepEqual(sections.map(section => section.props.title), lang === 'en' ? ['Composer', 'Sidebar'] : ['输入区', '侧栏']);
+    assert.deepEqual(sections.map((section: { props: SlotProps }) => section.props.title), lang === 'en' ? ['Composer', 'Sidebar'] : ['输入区', '侧栏']);
   }
-  // zui: todo dock takeover, subagent cards, model and permission seats
   assert.ok(ids.includes('todo'), 'zui todo capsule takes over the dock');
-  assert.equal(keys.filter((key) => key !== null).length, 3, 'subagent, subagent_fork and turn-trigger keys');
+  assert.equal(keys.filter((key) => key != null).length, 3, 'subagent, subagent_fork and turn-trigger keys');
   assert.ok(names.includes('conversation.input.model'), 'model seat is registered');
   assert.ok(names.includes('conversation.input.permission'), 'permission seat is registered');
   assert.deepEqual(bundle.failures, []);
@@ -410,7 +439,7 @@ test('provider rail uses the native fish, monochrome brand marks and readable cu
     ['provider', '腾讯混元', 'hunyuan'],
     ['provider', '通义千问', 'qwen'],
     ['custom', 'Claude Code', 'claude'],
-  ]) {
+  ] as const) {
     const result = VendorLogo({ id, name });
     assert.equal(result.props['data-vendor'], kind);
     const glyph = result.children[0];
@@ -421,7 +450,7 @@ test('provider rail uses the native fish, monochrome brand marks and readable cu
     sources.set(kind, url);
   }
   assert.equal(new Set(sources.values()).size, sources.size);
-  for (const [name, label] of [['Custom', 'Cu'], ['Studio Local', 'SL'], ['本地代理', '本地']]) {
+  for (const [name, label] of [['Custom', 'Cu'], ['Studio Local', 'SL'], ['本地代理', '本地']] as const) {
     const fallback = VendorLogo({ id: 'openai-compatible', name });
     assert.equal(fallback.props['data-vendor'], 'other');
     assert.equal(fallback.children[0], label);
@@ -435,18 +464,18 @@ test('model search matches provider and model IDs or names without changing the 
     { id: 'a', name: 'Claude', models: [{ id: 'fast', name: 'Small' }, { id: 'slow', name: 'Large' }] },
     { id: 'codex-acp', name: 'Codex', models: [{ id: 'other', name: 'Small' }] },
   ];
-  const search = query => orderProviders(groups, query, group => group.name);
+  const search = (query: string) => orderProviders(groups, query, group => group.name);
   assert.deepEqual(search(' SMALL ').map(g => g.models.length), [1, 1]);
-  assert.equal(search('fast')[0].models[0].name, 'Small');
-  assert.equal(search('claude')[0].models.length, 2);
-  assert.equal(search('codex-acp')[0].id, 'codex-acp');
+  assert.equal(search('fast')[0]?.models[0]?.name, 'Small');
+  assert.equal(search('claude')[0]?.models.length, 2);
+  assert.equal(search('codex-acp')[0]?.id, 'codex-acp');
   assert.deepEqual(search('absent'), []);
   assert.deepEqual(search(''), groups);
   assert.equal(makeT(null, 'fr')('model.search'), 'Search providers or models');
 });
 
 test('the host directory owns model changes for supported continuable children only', async () => {
-  const selections = [];
+  const selections: [string, string][] = [];
   for (const supported of [true, false]) {
     const bundle = await mountClientBundle(new URL('client.js', root), {
       sessions: { subagentAddress: id => id === 'parent' ? undefined : { mode: id } },
@@ -454,9 +483,14 @@ test('the host directory owns model changes for supported continuable children o
       modelDirectories: { directoryFor: id => ({ store: {}, select: value => selections.push([id, value]) }) },
     });
     const seat = bundle.registered.find(entry => entry.name === 'conversation.input.model');
+    assert.ok(seat?.inject);
     for (const id of ['parent', 'continuable', 'one-shot', 'unknown']) {
-      const props = seat.inject(id);
+      const props: SlotProps = seat.inject(id);
       assert.equal(props.available, id === 'parent' || (supported && id === 'continuable'));
+      if (!props.available) {
+        const element = seat.Component({ ...props, t: (key: string) => key });
+        assert.equal(element.type(element.props), null);
+      }
       await props.select('model');
     }
   }

@@ -20,7 +20,7 @@ import qwen from '@lobehub/icons-static-svg/icons/qwen.svg';
 import siliconflow from '@lobehub/icons-static-svg/icons/siliconcloud.svg';
 import splash from './splash.svg';
 import volcengine from '@lobehub/icons-static-svg/icons/volcengine.svg';
-import xiaomi from '../../vendor/simple-icons/xiaomi.svg';
+import xiaomi from '../vendor/simple-icons/xiaomi.svg';
 import zai from '@lobehub/icons-static-svg/icons/zai.svg';
 
 const brands = [
@@ -51,19 +51,23 @@ const brands = [
   { kind: 'openai', match: /\bcodex\b|\bopenai\b(?![ -]compat)|\bgpt/, src: openai },
 ];
 
-function matchBrand(text) {
-  const normalized = String(text || '').toLowerCase().replaceAll('_', '-');
-  return brands.find(brand => brand.match.test(normalized));
+function matchBrand(text: string) {
+  const normalized = String(text || '')
+    .toLowerCase()
+    .replaceAll('_', '-');
+  return brands.find((brand) => brand.match.test(normalized));
 }
 
-export function resolve(id, name) {
+export function resolve(id: string, name: string) {
   return matchBrand(name) || matchBrand(id);
 }
 
-export function initials(name) {
-  const words = String(name || '').trim().split(/[\s._-]+/).filter(Boolean);
-  if (!words.length) return '?';
-  const first = Array.from(words[0]);
-  const second = words.length > 1 ? Array.from(words[1])[0].toUpperCase() : first[1] || '';
-  return first[0].toUpperCase() + second;
+export function initials(name: string) {
+  const [word, next] = String(name || '')
+    .trim()
+    .split(/[\s._-]+/)
+    .filter(Boolean);
+  if (!word) return '?';
+  const [first, second = ''] = Array.from(word);
+  return (first ?? '').toUpperCase() + (next ? (Array.from(next)[0] ?? '').toUpperCase() : second);
 }

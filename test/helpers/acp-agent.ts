@@ -1,4 +1,3 @@
-// Stdio-only ACP peer for exercising the adapter without network or credentials.
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -13,8 +12,10 @@ if (args.includes('--version') || args.includes('--help')) {
   process.exit(0);
 }
 let nextId = 0;
-const bridges = new Map();
-const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...message }) + '\n');
+type Bridge = { url: string; headers: { name: string; value: string }[] };
+type Params = { sessionId: string; mcpServers: Bridge[]; modelId: string; configId: string; value: string };
+const bridges = new Map<string, Bridge>();
+const send = (message: object) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...message }) + '\n');
 const options = [{
   id: 'model-picker', category: 'model', type: 'select', currentValue: 'small',
   options: [{ group: 'local', name: 'Local', options: [
@@ -36,10 +37,10 @@ const state = mixed ? {
   ? { models: { currentModelId: 'small', availableModels: [{ modelId: 'small', name: 'Small' }] } }
   : { configOptions: options };
 
-async function prompt(id, params) {
+async function prompt(id: number, params: Params) {
   if (args.includes('--hold')) await delay(300);
-  if (bridges.has(params.sessionId)) {
-    const bridge = bridges.get(params.sessionId);
+  const bridge = bridges.get(params.sessionId);
+  if (bridge) {
     const headers = Object.fromEntries(bridge.headers.map(h => [h.name, h.value]));
     for (let step = 0; step < 3; step++) {
       const result = await fetch(bridge.url, {
@@ -64,10 +65,10 @@ async function prompt(id, params) {
 }
 
 for await (const line of createInterface({ input: process.stdin })) {
-  const { id, method, params } = JSON.parse(line);
+  const { id, method, params }: { id?: number; method: string; params: Params } = JSON.parse(line);
   appendFileSync('fixture-rpc.jsonl', JSON.stringify({ method, params }) + '\n');
   if (id === undefined) continue;
-  let result;
+  let result: object;
   switch (method) {
     case 'initialize':
       result = { protocolVersion: 1, agentCapabilities: {
@@ -85,16 +86,17 @@ for await (const line of createInterface({ input: process.stdin })) {
       }
       if (args.includes('--slow')) await delay(450);
       const fresh = args.includes('--rotate') && nextId > 0;
-      result = { sessionId: 'fixture-' + ++nextId, ...state };
-      if (params.mcpServers.length) bridges.set(result.sessionId, params.mcpServers[0]);
-      if (fresh) result.configOptions = [{ ...changed[0], id: 'model-picker', currentValue: 'new',
+      const sessionId = 'fixture-' + ++nextId;
+      result = { sessionId, ...state };
+      if (params.mcpServers[0]) bridges.set(sessionId, params.mcpServers[0]);
+      if (fresh) result = { ...result, configOptions: [{ ...changed[0], id: 'model-picker', currentValue: 'new',
         options: [{ value: 'new', name: 'New' }],
-      }];
+      }] };
       if (args.includes('--coalesced')) {
         const updates = [changed, [{ id: 'mode', type: 'select', category: 'mode', options: [] }]];
         const frames = [{ id, result }, ...updates.map(configOptions => ({
           method: 'session/update', params: {
-            sessionId: result.sessionId, update: { sessionUpdate: 'config_option_update', configOptions },
+            sessionId, update: { sessionUpdate: 'config_option_update', configOptions },
           },
         }))];
         process.stdout.write(frames.map(frame => JSON.stringify({ jsonrpc: '2.0', ...frame }) + '\n').join(''));
@@ -105,14 +107,14 @@ for await (const line of createInterface({ input: process.stdin })) {
       result = state;
       break;
     case 'session/set_model':
-      if (!mixed || !state.models.availableModels.some((model) => model.modelId === params.modelId)) {
+      if (!mixed || !state.models?.availableModels.some((model) => model.modelId === params.modelId)) {
         throw new Error('unexpected legacy model');
       }
       result = {};
       break;
     case 'session/set_config_option':
       const selector = dynamic && params.value === 'new' ? changed[0] : options[0];
-      if (fixed || params.configId !== selector.id) throw new Error('unexpected model control');
+      if (fixed || params.configId !== selector?.id) throw new Error('unexpected model control');
       result = { configOptions: [{ ...selector, currentValue: params.value }] };
       break;
     case 'session/prompt':

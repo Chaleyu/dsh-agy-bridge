@@ -5,7 +5,7 @@ Single source of truth for the host and client contracts of dsh-acp-bridge. Keep
 ## Supported dsh
 
 - `engines.dsh` is `>=0.2.3-alpha.2 <0.3.0-0 || 0.3.0-alpha.1`.
-- Development uses 0.3.0-alpha.1. Desktop smoke testing uses 0.2.3-alpha.2. `pnpm check:hosts` installs the packed plugin with DSH app-boot and matching runtime peers for 0.2.3-alpha.2, .3, .4 and 0.3.0-alpha.1. The second argument to `scripts/check-host.sh` pins the Cordis family revision from each tag.
+- Development uses 0.3.0-alpha.1. Desktop smoke testing uses 0.2.3-alpha.2. `pnpm check:hosts` installs the packed plugin with DSH app-boot and matching runtime peers for 0.2.3-alpha.2, .3, .4 and 0.3.0-alpha.1. The second argument to `scripts/check-host.ts` pins the Cordis family revision from each tag.
 - 开发依赖使用 0.3.0-alpha.1，桌面实测使用 0.2.3-alpha.2。`pnpm check:hosts` 在上述四组宿主依赖中分别安装插件包、验证加载条件、运行类型检查和测试。
 
 ## Client slot contracts
@@ -15,7 +15,7 @@ Single source of truth for the host and client contracts of dsh-acp-bridge. Keep
 - The enhanced picker renders the native `agent-team` option as an inline switch using the pane callbacks and locale from `ui-agent-team/src/client/mount.ts`. Follow `TeamModeToggle.tsx` for root visibility, locks and disable confirmation. Fall back to the native row when the pane is unavailable. Bind injected props for the mounted row and current session only. Return the disposer from `webServer.register` to Cordis on the agents route. The host keeps the route until disposal (`packages/host/webserver/src/index.ts`).
 - 桥接与外观共用 `acp-bridge`。表单只编辑并发上限和空闲回收。增强选择器将团队协作显示为行内开关，沿用宿主的可见性、锁定和关闭确认逻辑。缺少面板时回退到原生入口。注入参数只在当前组件和会话有效。卸载时注销提供方查询路由，避免重复注册。
 - The config form namespace equals the loader entry id from `cordis.patch.yml`: `acp-bridge`. `configForms.get` with a wrong namespace renders the unavailable state forever (`dsh-client-ui-settings/src/client/config-form.ts`).
-- A bundled part's `apply` return is forwarded as a cordis effect body (`return feature.apply(scope)` in `scripts/build-client.mjs`): returning a plain object throws `Invalid effect` inside cordis (`fiber.ts` `_execute`), fails the fiber logger-only, and disposes every registration of that part. Parts return a disposer function or nothing.
+- A bundled part's `apply` return is forwarded as a cordis effect body (`return feature.apply(scope)` in `client/index.ts`): returning a plain object throws `Invalid effect` inside cordis (`fiber.ts` `_execute`), fails the fiber logger-only, and disposes every registration of that part. Parts return a disposer function or nothing.
 - Model selection uses the host directory. A continuable child can switch models only when the host exposes `subagents.selectModelByUser` (0.2.3-alpha.3 onward). See `packages/client/ui-model-selection/src/client/service.ts`.
 - 模型选择由宿主目录处理。仅在宿主支持时允许可继续对话的子代理切换模型，一次性子代理不显示选择器。
 
@@ -58,6 +58,6 @@ Single source of truth for the host and client contracts of dsh-acp-bridge. Keep
 
 ## Verification gates
 
-- `pnpm check` runs the source audit, typecheck, build, tests and package inspection locally. `test/ui.test.mjs` mounts the merged client bundle against stubbed slots and primitives.
+- `pnpm check` runs the source audit, typecheck, build, tests and package inspection locally. `test/ui.test.ts` mounts the merged client bundle against stubbed slots and primitives.
 - 本地执行 `pnpm check` 完成源码扫描、类型检查、构建、测试和包内容检查。桌面安装后重新启用插件并刷新界面，检查设置、模型菜单与侧栏额度。
-- Live: `scripts/install-local.mjs` plus a bundle toggle, then a GUI pass over settings, model popover and sidebar quota.
+- Live: `scripts/install-local.ts` plus a bundle toggle, then a GUI pass over settings, model popover and sidebar quota.

@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { Context } from '@deepseek-ai/cordis';
-import SubagentRuntime from '@deepseek-ai/dsh-subagent';
+import SubagentRuntime, { type SubagentProvider, type SubagentResult, type SubagentRun } from '@deepseek-ai/dsh-subagent';
 import ToolsService from '@deepseek-ai/dsh-tools';
 import { bindAcpSubagentTool } from '../dist/tools/subagent-tool.js';
-import { LlmRuntime } from '@deepseek-ai/dsh-llm';
+import { LlmRuntime, createAssistantMessage, createToolResultMessage, type GenerateOptions } from '@deepseek-ai/dsh-llm';
 import { AgyAcpAdapter, Semaphore, resolveBridgeConfig } from '../dist/core.js';
 import { createGenericAcpDriver } from '../dist/drivers/generic.js';
 import { AcpWorkerClient } from '../dist/acp-client.js';
@@ -16,8 +16,20 @@ import { readSessionModels } from '../dist/acp-models.js';
 import { ModelDiscovery } from '../dist/model-discovery.js';
 import { registerAcpProvider } from '../dist/providers.js';
 
-const server = fileURLToPath(new URL('./helpers/acp-agent.mjs', import.meta.url));
-async function setup(t, args = []) {
+declare module '@deepseek-ai/dsh-llm/types' {
+  interface LlmRequestPurposeMap {
+    ephemeral: true;
+  }
+}
+
+const server = fileURLToPath(new URL('./helpers/acp-agent.ts', import.meta.url));
+type Rpc = { method: string; params: {
+  sessionId: string; prompt: { text: string }[]; cwd: string; mcpServers: unknown[]; _meta?: unknown;
+  configId?: string; value?: string; modelId?: string;
+} };
+type SessionId = NonNullable<GenerateOptions['sessionId']>;
+const session = (id: string) => id as SessionId;
+async function setup(t: TestContext, args: string[] = []) {
   await mkdir('.tmp', { recursive: true });
   const dir = await mkdtemp(join(process.cwd(), '.tmp', 'dsh-runtime-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
@@ -27,31 +39,32 @@ async function setup(t, args = []) {
   });
   const driver = createGenericAcpDriver({
     id: 'fixture', displayName: 'Fixture', binaryPath: process.execPath,
-    argv: [server, ...args], pluginVersion: 'test',
+    argv: ['--experimental-strip-types', server, ...args], pluginVersion: 'test',
   });
   return {
     opts: { getConfig: () => config, driver, limiter: new Semaphore(1) },
-    calls: async () => (await readFile(join(dir, 'fixture-rpc.jsonl'), 'utf8')).trim().split('\n').map(JSON.parse),
+    calls: async () => (await readFile(join(dir, 'fixture-rpc.jsonl'), 'utf8')).trim().split('\n').map((line): Rpc => JSON.parse(line)),
   };
 }
 
-async function waitForPrompts(calls, count) {
+async function waitForPrompts(calls: () => Promise<Rpc[]>, count: number) {
   while ((await calls()).filter(c => c.method === 'session/prompt').length < count) {
     await new Promise(resolve => setTimeout(resolve, 5));
   }
 }
 
-const user = (text) => ({ role: 'user', content: [{ type: 'text', text }] });
-const assistant = (text, replayState) => ({
-  id: 'answer', role: 'assistant', content: [{ type: 'text', text }],
-  source: { kind: 'model', provider: 'fixture', model: 'large', replayState },
+const user = (text: string): GenerateOptions['messages'][number] => ({ role: 'user', content: [{ type: 'text', text }] });
+const assistant = (text: string, replayState?: unknown) => createAssistantMessage({
+  content: [{ type: 'text', text }],
+  source: { provider: 'fixture', model: 'large', replayState },
 });
-async function turn(adapter, model, messages) {
-  const stream = adapter.stream({ provider: 'fixture', model, messages, sessionId: 'chat' });
+async function turn(adapter: AgyAcpAdapter, model: string, messages: GenerateOptions['messages']) {
+  const stream = adapter.stream({ provider: 'fixture', model, messages, sessionId: session('chat') });
   const chunks = await Array.fromAsync(stream);
   assert.equal(chunks.filter((c) => c.type === 'text-delta').map((c) => c.text).join(''), 'fixture reply');
-  assert.equal(chunks.at(-1).type, 'finish');
-  return chunks.at(-1).replayState;
+  const finish = chunks.at(-1);
+  assert.ok(finish?.type === 'finish');
+  return finish.replayState;
 }
 
 test('a late catalog updates the DSH menu once and subsequent reads leave the registry quiet', async (t) => {
@@ -61,7 +74,7 @@ test('a late catalog updates the DSH menu once and subsequent reads leave the re
   t.after(() => llm.dispose());
   let topologyChanges = 0;
   ctx.on('llm/adapters-updated', () => { topologyChanges++; });
-  const loaded = Promise.withResolvers();
+  const loaded = Promise.withResolvers<string>();
   let publications = 0;
   ctx.on('llm/models-updated', (provider) => { publications++; loaded.resolve(provider); });
   const provider = ctx.plugin({ inject: ['llm'], apply(scope) { registerAcpProvider(scope, opts); } });
@@ -89,9 +102,9 @@ test('a generic backend replays cold history in order, then continues the same w
   await turn(adapter, 'large', [...history, assistant('fixture reply', replay), user('last question')]);
   const rpc = await calls();
   const prompts = rpc.filter((c) => c.method === 'session/prompt').map((c) => c.params);
-  assert.equal(prompts[0].sessionId, prompts[1].sessionId);
-  assert.match(prompts[0].prompt.map((p) => p.text).join('\n'), /first question[\s\S]*first answer[\s\S]*next question/);
-  assert.equal(prompts[1].prompt.map((p) => p.text).join('\n'), 'last question');
+  assert.equal(prompts[0]!.sessionId, prompts[1]!.sessionId);
+  assert.match(prompts[0]!.prompt.map((p) => p.text).join('\n'), /first question[\s\S]*first answer[\s\S]*next question/);
+  assert.equal(prompts[1]!.prompt.map((p) => p.text).join('\n'), 'last question');
   assert.deepEqual(rpc.filter((c) => c.method === 'session/set_config_option').map((c) => c.params.value), ['large']);
   assert.ok(rpc.filter((c) => c.method === 'session/new').every((c) => !c.params._meta && c.params.mcpServers.length === 0));
 });
@@ -102,17 +115,17 @@ test('ephemeral requests and forks cannot append to the main session, and edits 
   t.after(() => adapter.dispose());
   const replay = await turn(adapter, 'small', [user('original')]);
   const history = [user('original'), assistant('fixture reply', replay)];
-  for (const request of [{ sessionId: 'chat', purpose: 'ephemeral' }, { sessionId: 'fork' }]) {
+  for (const request of [{ sessionId: session('chat'), purpose: 'ephemeral' as const }, { sessionId: session('fork') }]) {
     await Array.fromAsync(adapter.stream({
       provider: 'fixture', model: 'small', ...request, messages: [...history, user('side')],
     }));
   }
   await turn(adapter, 'small', [...history, user('continue')]);
-  await turn(adapter, 'small', [user('edited'), history[1], user('retry')]);
+  await turn(adapter, 'small', [user('edited'), history[1]!, user('retry')]);
   const rpc = await calls();
   const prompts = rpc.filter(c => c.method === 'session/prompt').map(c => c.params);
   const ids = prompts.map(p => p.sessionId);
-  const edited = prompts.at(-1).prompt.map(p => p.text).join('\n');
+  const edited = prompts.at(-1)!.prompt.map(p => p.text).join('\n');
   assert.match(edited, /edited/);
   assert.doesNotMatch(edited, /original/);
   assert.equal(ids.length, 5);
@@ -135,10 +148,11 @@ test('timed out and aborted prompts each cancel once before closing the session'
   const { opts, calls } = await setup(t, ['--hold']);
   const adapter = new AgyAcpAdapter(opts);
   t.after(() => adapter.dispose());
-  await assert.rejects(adapter.pool.runText({ prompt: 'timeout', timeoutMs: 25 }), /timed out/);
+  const timeout = { prompt: 'timeout', timeoutMs: 25 };
+  await assert.rejects(adapter.pool.runText(timeout), /timed out/);
   const ctrl = new AbortController();
   const active = Array.fromAsync(adapter.stream({
-    provider: 'fixture', model: 'small', sessionId: 'chat', messages: [user('stop')], signal: ctrl.signal,
+    provider: 'fixture', model: 'small', sessionId: session('chat'), messages: [user('stop')], signal: ctrl.signal,
   }));
   await waitForPrompts(calls, 2);
   ctrl.abort(new Error('stop'));
@@ -205,7 +219,7 @@ test('a disk catalog is immediately visible and replaced by one live discovery',
   const { opts, calls } = await setup(t, ['--slow']);
   const cacheDir = opts.getConfig().cacheDir;
   new AgyModelCatalog(cacheDir).update([{ modelId: 'removed', name: 'Removed' }]);
-  const loaded = Promise.withResolvers();
+  const loaded = Promise.withResolvers<void>();
   const adapter = new AgyAcpAdapter({ ...opts, onCatalogLoaded: loaded.resolve });
   t.after(() => adapter.dispose());
   const list = async () => (await adapter.listModels('fixture')).map((model) => model.id);
@@ -219,8 +233,8 @@ test('an empty live catalog removes stale models and preserves the discovery err
   const { opts, calls } = await setup(t, ['--empty']);
   const cacheDir = opts.getConfig().cacheDir;
   new AgyModelCatalog(cacheDir).update([{ modelId: 'removed', name: 'Removed' }], { name: 'Pro' });
-  const failed = Promise.withResolvers();
-  const errors = [];
+  const failed = Promise.withResolvers<void>();
+  const errors: (string | undefined)[] = [];
   const adapter = new AgyAcpAdapter({ ...opts, onCatalogError(error) {
     errors.push(error);
     failed.resolve();
@@ -243,7 +257,7 @@ test('expiry, backoff and recovery run automatically and stop on disposal', asyn
   const { opts } = await setup(t);
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 100 });
   const catalog = new AgyModelCatalog(opts.getConfig().cacheDir);
-  const errors = [];
+  const errors: (string | undefined)[] = [];
   let probes = 0;
   let changes = 0;
   const discovery = new ModelDiscovery(catalog, 'fixture', {
@@ -256,7 +270,7 @@ test('expiry, backoff and recovery run automatically and stop on disposal', asyn
     publish([{ modelId, name: modelId }], undefined, false);
   });
   t.after(() => discovery.dispose());
-  const advance = async ms => {
+  const advance = async (ms: number) => {
     t.mock.timers.tick(ms);
     await new Promise(resolve => setImmediate(resolve));
   };
@@ -285,7 +299,7 @@ test('expiry, backoff and recovery run automatically and stop on disposal', asyn
 test('newer catalog notifications win over pending discovery', async (t) => {
   const { opts } = await setup(t);
   const catalog = new AgyModelCatalog(opts.getConfig().cacheDir);
-  const ready = Promise.withResolvers();
+  const ready = Promise.withResolvers<void>();
   const discovery = new ModelDiscovery(catalog, 'fixture', {}, async publish => {
     await ready.promise;
     publish([{ modelId: 'old', name: 'Old' }], { name: 'Pro' }, false);
@@ -309,7 +323,7 @@ test('live config changes refresh the menu and route the next warm turn', async 
   const replay = await turn(adapter, 'large', [first]);
   const models = await adapter.listModels('fixture');
   assert.deepEqual(models.map(m => m.id), ['small', 'new']);
-  assert.deepEqual(models[0].inputModalities, ['text']);
+  assert.deepEqual(models[0]!.inputModalities, ['text']);
   assert.deepEqual((await adapter.resolveModel('fixture', 'new')).inputModalities, ['text']);
   await turn(adapter, 'new', [first, assistant('fixture reply', replay), user('next')]);
   const rpc = await calls();
@@ -325,7 +339,7 @@ test('config updates in the session/new reply buffer reach the first turn', asyn
   t.after(() => adapter.dispose());
   assert.deepEqual((await adapter.listModels('fixture')).map(m => m.id), ['small', 'new']);
   await turn(adapter, 'new', [user('first')]);
-  assert.equal((await calls()).find(c => c.method === 'session/set_config_option').params.configId, 'replacement');
+  assert.equal((await calls()).find(c => c.method === 'session/set_config_option')!.params.configId, 'replacement');
 });
 
 test('a withdrawn model is rejected before a warm prompt is sent', async (t) => {
@@ -341,7 +355,7 @@ test('a withdrawn model is rejected before a warm prompt is sent', async (t) => 
 
 test('loaded sessions accept idle config changes without a prompt', { timeout: 3000 }, async (t) => {
   const { opts, calls } = await setup(t, ['--dynamic']);
-  const updated = Promise.withResolvers();
+  const updated = Promise.withResolvers<void>();
   const client = new AcpWorkerClient({
     agyPath: process.execPath, driver: opts.driver, cwd: opts.getConfig().workingDirectory, startupTimeoutMs: 2000,
     onConfigModels(models) {
@@ -353,7 +367,7 @@ test('loaded sessions accept idle config changes without a prompt', { timeout: 3
   await updated.promise;
   await client.setModel('loaded', 'new');
   const rpc = await calls();
-  assert.equal(rpc.at(-1).params.configId, 'replacement');
+  assert.equal(rpc.at(-1)!.params.configId, 'replacement');
 });
 
 test('auxiliary turns use the new session catalog and negotiated image support', async (t) => {
@@ -361,7 +375,7 @@ test('auxiliary turns use the new session catalog and negotiated image support',
   const adapter = new AgyAcpAdapter(opts);
   t.after(() => adapter.dispose());
   const initial = await adapter.listModels('fixture');
-  assert.deepEqual(initial[0].inputModalities, ['text', 'image']);
+  assert.deepEqual(initial[0]!.inputModalities, ['text', 'image']);
   assert.equal(await adapter.runText({ prompt: 'test' }), 'fixture reply');
   assert.equal(adapter.defaultModelId(), 'new');
   assert.deepEqual((await adapter.resolveModel('fixture', 'new')).inputModalities, ['text', 'image']);
@@ -379,7 +393,7 @@ test('aborting queued turns frees both queues and disposal permits a clean resta
   while (!adapter.limiter.stats.inUse) await new Promise(resolve => setTimeout(resolve, 5));
   const ctrl = new AbortController();
   const requests = ['chat', 'other'].map(sessionId => Array.fromAsync(adapter.stream({
-    provider: 'fixture', model: 'small', sessionId, messages: [user('cancel')], signal: ctrl.signal,
+    provider: 'fixture', model: 'small', sessionId: session(sessionId), messages: [user('cancel')], signal: ctrl.signal,
   })));
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(adapter.limiter.stats.queued, 1);
@@ -414,7 +428,7 @@ test('teardown interrupts active work, aborts queued work and suppresses late pu
   t.after(() => adapter.dispose());
   await adapter.listModels('fixture');
   const active = Array.fromAsync(adapter.stream({
-    provider: 'fixture', model: 'small', sessionId: 'busy', messages: [user('first')],
+    provider: 'fixture', model: 'small', sessionId: session('busy'), messages: [user('first')],
   }));
   await waitForPrompts(calls, 1);
   const queued = adapter.runText({ prompt: 'queued' });
@@ -430,62 +444,73 @@ test('a single ACP prompt survives repeated MCP handoffs with one shared slot', 
   const { opts, calls } = await setup(t);
   const adapter = new AgyAcpAdapter(opts);
   t.after(() => adapter.dispose());
-  const messages = [user('lookup')];
+  const messages: GenerateOptions['messages'] = [user('lookup')];
   const stream = () => Array.fromAsync(adapter.stream({
-    provider: 'fixture', model: 'small', messages, sessionId: 'chat',
-    tools: [{ name: 'lookup', parameters: { type: 'object' } }],
+    provider: 'fixture', model: 'small', messages, sessionId: session('chat'),
+    tools: [{ name: 'lookup', description: 'Look up a value', parameters: { type: 'object' } }],
   }));
   for (let i = 0; i < 3; i++) {
     const chunks = await stream();
     const finish = chunks.at(-1);
+    assert.ok(finish?.type === 'finish');
     assert.equal(finish.reason.kind, 'tool-calls');
-    const { block } = chunks.find(chunk => chunk.type === 'block-end' && chunk.block.type === 'tool-call');
+    const end = chunks.find(chunk => chunk.type === 'block-end' && chunk.block.type === 'tool-call');
+    assert.ok(end?.type === 'block-end' && end.block.type === 'tool-call');
+    const { block } = end;
     assert.equal(adapter.limiter.stats.inUse, 0);
     assert.equal(await adapter.runText({ prompt: 'nested' }), 'fixture reply');
     messages.push({ ...assistant('', finish.replayState), content: [block] });
-    messages.push({ role: 'tool', toolCallId: block.id, content: [{ type: 'text', text: 'ok' }] });
+    messages.push(createToolResultMessage({ callId: block.id, isError: false, content: [{ type: 'text', text: 'ok' }] }));
   }
   const reply = await stream();
-  assert.equal(reply.find(chunk => chunk.type === 'text-delta').text, 'fixture reply');
+  assert.equal(reply.find(chunk => chunk.type === 'text-delta')?.text, 'fixture reply');
   assert.equal((await calls()).filter(c => c.method === 'session/prompt').length, 4);
 });
 
-async function subagentHost(t) {
+async function subagentHost(t: TestContext) {
   const { opts, calls } = await setup(t);
   const agent = { id: 'parent', session: { header: {} } };
   const ctx = new Context();
   t.after(() => ctx.fiber.dispose());
-  ctx.provide('agents', { get: id => id === agent.id ? agent : undefined });
+  ctx.provide('agents', { get: (id: string) => id === agent.id ? agent : undefined });
   ctx.provide('workingDirectory', { ensure: () => opts.getConfig().workingDirectory });
   ctx.provide('sessionProjections', { register: () => ({ stateOf: () => ({}) }) });
   ctx.provide('systemPrompt', { tools() {} });
   await ctx.plugin(SubagentRuntime);
   await ctx.plugin(ToolsService);
+  let registry: Parameters<ToolsService['include']>[0];
   ctx.tools.setRoot?.({
-    include(source) { this.source = source; return () => {}; },
-    get(name) { return this.source.get(name); },
-    getAll() { return this.source.getAll(); },
+    register: () => assert.fail(),
+    include(source) { registry = source; return () => {}; },
+    get(name) { return registry.get(name); },
+    getAll() { return registry.getAll(); },
   });
   const sync = bindAcpSubagentTool(ctx, opts.limiter, opts.getConfig);
   sync();
   const tool = () => ctx.tools.get('subagent_acp');
-  const run = (signal = new AbortController().signal) =>
-    tool().execute({ description: 'Fixture task', prompt: 'Reply once' }, { signal, agent });
-  return { ctx, opts, calls, tool, sync, run };
+  const requiredTool = () => {
+    const definition = tool();
+    assert.ok(definition);
+    return definition;
+  };
+  const run = async (signal = new AbortController().signal) =>
+    requiredTool().execute({ description: 'Fixture task', prompt: 'Reply once' }, { signal, agent } as Parameters<ReturnType<typeof requiredTool>['execute']>[1]) as Promise<{ kind: string; runId: string }>;
+  return { ctx, opts, calls, tool, requiredTool, sync, run };
 }
 
 test('ACP delegation follows the configured provider and cancels queued and accepted calls', { timeout: 5000 }, async t => {
-  const { ctx, opts, tool, sync, run } = await subagentHost(t);
+  const { ctx, opts, tool, requiredTool, sync, run } = await subagentHost(t);
   const config = opts.getConfig();
-  const started = Promise.withResolvers();
-  const result = Promise.withResolvers();
+  const started = Promise.withResolvers<Parameters<NonNullable<SubagentProvider['start']>>[0]>();
+  const result = Promise.withResolvers<SubagentResult>();
   let disposed = 0;
-  const provider = {
+  const provider: SubagentProvider = {
     name: 'custom', inheritsParentContext: false,
     capabilities: { agentOptions: false, agentPreset: false, outputSchema: false, depthLimit: false },
     async start(request) {
       started.resolve(request);
       return {
+        id: 'fixture' as SubagentRun['id'],
         result: result.promise,
         async dispose() { disposed++; result.resolve({ stopReason: 'aborted', output: [] }); },
       };
@@ -498,7 +523,7 @@ test('ACP delegation follows the configured provider and cancels queued and acce
   assert.equal(tool(), undefined);
   config.acpSubagentProvider = 'custom';
   sync();
-  assert.deepEqual(Object.keys(tool().parameters.properties).sort(), ['description', 'prompt']);
+  assert.deepEqual(Object.keys(requiredTool().parameters.properties ?? {}).sort(), ['description', 'prompt']);
   const controller = new AbortController();
   const active = run(controller.signal);
   const request = await started.promise;
@@ -520,7 +545,8 @@ test('ACP delegation follows the configured provider and cancels queued and acce
   assert.equal(tool(), undefined);
   ctx.subagents.registerProvider({ ...provider, async start() {
     return {
-      result: Promise.resolve({ stopReason: 'error', diagnostic: 'safe detail', output: [{ type: 'text', text: 'partial' }] }),
+      id: 'fixture-error' as SubagentRun['id'],
+      result: Promise.resolve<SubagentResult>({ stopReason: 'error', diagnostic: 'safe detail', output: [{ type: 'text', text: 'partial' }] }),
       async dispose() {},
     };
   } });
@@ -540,22 +566,25 @@ test('ACP delegation follows the configured provider and cancels queued and acce
 });
 
 if (process.env.DSH_HOST_CHECK) test('official DSH ACP provider drives a fresh stdio child through the bridge', { timeout: 15000 }, async t => {
-  const { ctx, calls, tool, opts, run } = await subagentHost(t);
-  const { default: LocalSubprocess } = await import('@deepseek-ai/dsh-subprocess-local');
-  const acp = await import('@deepseek-ai/dsh-subagent-acp');
+  const { ctx, calls, tool, requiredTool, opts, run } = await subagentHost(t);
+  const hostPlugin = (name: string) => import('@deepseek-ai/dsh-' + name);
+  const { default: LocalSubprocess } = await hostPlugin('subprocess-local');
+  const acp = await hostPlugin('subagent-acp');
   await ctx.plugin(LocalSubprocess);
-  const plugin = ctx.plugin(acp, { command: process.execPath, args: [server, '--fixed'] });
+  const plugin = ctx.plugin(acp, { command: process.execPath, args: ['--experimental-strip-types', server, '--fixed'] });
   await plugin;
   const reply = await run();
   assert.equal(reply.kind, 'foreground');
-  assert.equal(tool().output.render({}, reply)[0].text, 'fixture reply');
+  const block = requiredTool().output?.render({}, reply)[0];
+  assert.ok(block?.type === 'text');
+  assert.equal(block.text, 'fixture reply');
   const second = await run();
   assert.notEqual(second.runId, reply.runId);
   const rpc = await calls();
   const methods = ['initialize', 'session/new', 'session/prompt'];
   assert.deepEqual(rpc.map(r => r.method), [...methods, ...methods]);
-  assert.equal(rpc[1].params.cwd, opts.getConfig().workingDirectory);
-  assert.equal(rpc[2].params.prompt[0].text, 'Reply once');
+  assert.equal(rpc[1]!.params.cwd, opts.getConfig().workingDirectory);
+  assert.equal(rpc[2]!.params.prompt[0]!.text, 'Reply once');
   await plugin.dispose();
   assert.equal(tool(), undefined);
   assert.equal(opts.limiter.stats.inUse, 0);

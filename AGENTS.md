@@ -41,7 +41,7 @@ A DeepSeek Harness plugin: one package bridging local ACP agents (Antigravity, C
 ### Tests
 
 - Reuse existing specs, suites, cases, and assertions. Drop tests no longer needed.
-- Iterate with the narrowest run first: `node --test --test-force-exit test/<name>.test.mjs`.
+- Run `pnpm build` before running a focused test. Iterate with the narrowest run first: `node --experimental-strip-types --test --test-force-exit test/<name>.test.ts`.
 
 ### Optimization
 
@@ -76,10 +76,9 @@ Complete ALL of these before ANY commit:
 - Clean up generated temporary files and temporary or unhelpful comments.
 - Load the [code-review](https://github.com/mattpocock/skills/blob/main/skills/engineering/code-review/SKILL.md) skill and run it over the changes with subagents. Tell them to skip typecheck, lint, and coverage, which the gates below cover, and give them the purpose plus related files and evidence. Wait for every subagent and verify each suggestion independently.
 - Run the gates, all green:
-  - typecheck: `/Users/chale/.dsh/dsh-runtimes/dsh-primary-runtime/dependencies/node/bin/node node_modules/typescript/bin/tsc --noEmit` (the homebrew node on this machine crashes; always use the bundled runtime node).
-  - tests: same node with `node --test --test-force-exit test/*.test.mjs`.
-  - build, when src or vendor changed: `pnpm build` (tsc, settings UI, merged client.js); commit the rebuilt `client.js` and `dist/` in the same wave.
-  - pack, when packaging changed: `npm pack --dry-run --json` plus `node scripts/verify-pack.mjs`.
+  - Run `pnpm typecheck` with the bundled runtime Node on PATH.
+  - Run `pnpm test` to build the plugin, check Node-compatible TypeScript syntax and run the test suite. Keep generated `client.js` and `dist/` out of Git.
+  - pack, when packaging changed: `npm pack --dry-run --json` plus `node --experimental-strip-types scripts/verify-pack.ts`.
 
 ## Layout & responsive
 
@@ -91,8 +90,8 @@ Complete ALL of these before ANY commit:
 ## Build & run
 
 - Build: `pnpm build` emits `dist/`, the settings UI and the merged `client.js`.
-- Node: use the bundled runtime node named in the gates; the homebrew node on this machine aborts on startup (llhttp mismatch).
-- Install into a profile: `node scripts/install-local.mjs <profile-dir> <tarball>`; it reconciles dependencies, bundle order and the pnpm lockfile.
+- Node: use `/Users/chale/.dsh/dsh-runtimes/dsh-primary-runtime/dependencies/node/bin/node`; the homebrew node on this machine aborts on startup (llhttp mismatch).
+- Install into a profile: `node --experimental-strip-types scripts/install-local.ts <profile-dir> <tarball>`; it reconciles dependencies, bundle order and the pnpm lockfile.
 - Hot reload: flipping the bundle enabled flag re-runs the host apply without an app restart; client changes need a renderer reload.
 - Web GUI: reuse the running tokenized URL of the harness; never start a second server for the session.
 
@@ -118,11 +117,11 @@ Complete ALL of these before ANY commit:
 
 - When asked to commit, commit possibly mixed changes separately for each task or purpose.
 - `gh` cli is installed and logged in.
-- Commit locally before desktop verification. Install the committed build with `node scripts/install-local.mjs <profile-dir> <tarball>`, toggle the bundle off and on, reload the renderer and verify the desktop GUI.
+- Commit locally before desktop verification. Install the committed build with `node --experimental-strip-types scripts/install-local.ts <profile-dir> <tarball>`, toggle the bundle off and on, reload the renderer and verify the desktop GUI.
 - Run `git push` only after desktop verification passes. If it fails, fix the issue, commit locally and repeat verification.
 
 ## Releasing
 
 - Version X.Y.Z.
 - Review all the commits and changes since the last tagged release; mention resolved issues in the release notes.
-- Releases are cut by tagging: `git tag vX.Y.Z && gh release create vX.Y.Z`; distribute the `npm pack` tarball through `scripts/install-local.mjs` until the package is published.
+- Releases are cut by tagging: `git tag vX.Y.Z && gh release create vX.Y.Z`; distribute the `npm pack` tarball through `scripts/install-local.ts` until the package is published.

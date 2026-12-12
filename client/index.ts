@@ -1,0 +1,49 @@
+import type { Services } from '../vendor/zui/types';
+import zui from '../vendor/zui/client';
+import settings, { type SettingsContext } from './settings';
+
+export interface RequireModule {
+  (id: 'react'): typeof import('react');
+  (id: 'react-dom'): typeof import('react-dom');
+  (id: '@deepseek-ai/dsh-client-ui-primitives'): typeof import('@deepseek-ai/dsh-client-ui-primitives');
+}
+
+type Dispose = () => void;
+
+type Scope = SettingsContext &
+  Services & {
+    inject(services: string[], run: (scope: Scope) => Dispose | void): unknown;
+  };
+
+declare global {
+  interface Window {
+    __ModuleLoader__: {
+      load(module: { id: string; factory(require: RequireModule): { inject: string[]; apply(ctx: Scope): void } }): void;
+    };
+  }
+}
+
+window.__ModuleLoader__.load({
+  id: 'dsh-acp-bridge',
+  factory(require) {
+    return {
+      inject: ['slots'],
+      apply(ctx) {
+        for (const registration of [zui, settings]) {
+          try {
+            const feature = registration.factory(require);
+            ctx.inject(feature.inject, (scope: Scope) => {
+              try {
+                return feature.apply(scope);
+              } catch (error) {
+                console.error('[dsh-acp-bridge] bundled apply failed', registration.id, error);
+              }
+            });
+          } catch (error) {
+            console.error('[dsh-acp-bridge] bundled factory failed', registration.id, error);
+          }
+        }
+      },
+    };
+  },
+});

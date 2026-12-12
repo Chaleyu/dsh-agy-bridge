@@ -87,6 +87,10 @@ The bridge matches the provider by name and capabilities, adding or removing `su
 
 ## 诊断 / Diagnostics
 
+从源码运行时，请先执行 `pnpm build`。
+
+When running from source, run `pnpm build` first.
+
 ```bash
 node dist/cli.js doctor
 node dist/cli.js doctor --all --json
@@ -105,15 +109,15 @@ pnpm check
 pnpm check:hosts
 ```
 
-`pnpm check` 在本地运行源码扫描、类型检查、构建、测试和打包检查。`pnpm check:hosts` 逐个验证四个支持的 DSH 版本。单独构建可运行 `pnpm build`，提交时包含 `dist/` 和 `client.js`。
+`pnpm check` 在本地运行源码扫描、类型检查、构建、测试和打包检查。`pnpm check:hosts` 逐个验证四个支持的 DSH 版本。`dist/` 和 `client.js` 不纳入版本控制。可运行 `pnpm build` 在本地生成，`npm pack` 也会自动构建。
 
-`pnpm check` runs the source audit, typecheck, build, tests and package inspection locally. `pnpm check:hosts` validates the packed plugin against all four supported DSH versions. Use `pnpm build` to regenerate the tracked `dist/` and `client.js` artifacts.
+`pnpm check` runs the source audit, typecheck, build, tests and package inspection locally. `pnpm check:hosts` validates the packed plugin against all four supported DSH versions. Generated `dist/` and `client.js` are excluded from version control. Run `pnpm build` to generate them locally. `npm pack` builds them automatically.
 
 ```bash
 profile="$HOME/.dsh/profiles/desktop"
 mkdir -p "$profile/packages"
 file=$(npm pack --silent --pack-destination "$profile/packages")
-node scripts/install-local.mjs "$profile" "$profile/packages/$file"
+node --experimental-strip-types scripts/install-local.ts "$profile" "$profile/packages/$file"
 ```
 
 在插件管理器关闭再启用插件，刷新界面后检查设置、模型菜单和侧栏。维护约定见 [AGENTS.md](AGENTS.md)。
