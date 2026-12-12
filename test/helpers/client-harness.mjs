@@ -214,11 +214,11 @@ export async function mountClientBundle(file, options = {}) {
         return () => { record.disposed = true; record.live = false; };
       },
     },
-    locale: { register: () => () => {}, bind: () => (key) => key, current: 'zh', get: () => 'zh', subscribe: () => () => {} },
+    locale: { register: () => () => {}, bind: () => (key) => key, current: 'zh', get: () => 'zh', getSnapshot: () => ({ active: 'zh' }), subscribe: () => () => {} },
     effect: (fn) => {
       try { return fn(); } catch (error) { failures.push('effect: ' + error.message); return () => {}; }
     },
-    on: () => () => {}, emit() {}, get: () => undefined,
+    on: options.on ?? (() => () => {}), emit() {}, get: () => undefined,
     inject: (services, callback) => {
       injectCalls.push([...services]);
       if (services.some((name) => options.missingServices?.includes(name))) return undefined;
@@ -238,9 +238,12 @@ export async function mountClientBundle(file, options = {}) {
         return { ns };
       },
     },
+    uiSession: { adapter: { current: options.main } },
+    accountUi: options.accountUi,
     modelDirectories: options.modelDirectories,
     sessions: options.sessions ?? services, uiWorkspace: services, layout: services, connection: services,
     remote: {
+      account: options.account,
       subagents: options.subagents,
       agentTeams: {
         setEnabled: async (sessionId, enabled) => {

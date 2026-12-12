@@ -37,6 +37,65 @@ test('quota keeps all windows and distinguishes unknown, exhausted, stale and em
   assert.equal(parseQuota({ ok: false, configured: false }).kind, 'unconfigured');
 });
 
+test('sidebar follows the main model directory and resets DeepSeek wallets across accounts', async () => {
+  const events = new Map();
+  let current;
+  const signedIn = { view: { status: 'credential-stored' } };
+  const directories = {
+    main: { routable: true, current: { provider: 'deepseek-account', model: 'deepseek-v4' } },
+    other: { routable: true, current: { provider: 'zai-coding-cn', model: 'glm-5' } },
+  };
+  const balance = {
+    status: 'ready',
+    value: [{ currency: 'CNY', balance: '1234.569' }, { currency: 'USD', balance: '0.0099999999999999999' }, { currency: 'USD', balance: '-0.001' }],
+    bonusWallets: [{ currency: 'CNY', balance: '0' }, { currency: 'USD', balance: '1e-400' }],
+  };
+  const bundle = await mountClientBundle(new URL('client.js', root), {
+    inspectZui: true, storage: { 'acp-bridge:model-picker': 'native' },
+    on: (event, handler) => { events.set(event, handler); return () => events.delete(event); },
+    main: { getSnapshot: () => current },
+    accountUi: { getSnapshot: () => signedIn, clientMetadata: locale => ({ locale }) },
+    account: { getBalance: async metadata => {
+      assert.deepEqual(metadata, { locale: 'zh' });
+      return { ok: true, value: balance };
+    } },
+    modelDirectories: { directoryFor: id => ({ store: { getSnapshot: () => directories[id] } }) },
+  });
+  assert.deepEqual(bundle.failures, []);
+  const overlay = bundle.registered.find(entry => entry.id === 'acp-bridge-sidebar-quota');
+  const card = (id = 'main') => {
+    current = { key: id };
+    const node = overlay.Component({});
+    return node.type(node.props)?.props;
+  };
+  const first = card();
+  assert.equal(first.deepseek, true);
+  const snap = await first.load();
+  assert.deepEqual(snap.wallets.map(row => row.amount), ['¥1,234.56', '<$0.01', '-$0.01', '<$0.01']);
+  const { QuotaPanel, makeT } = bundle.window.inspectZui;
+  for (const lang of ['en', 'zh']) {
+    const rendered = JSON.stringify(QuotaPanel({ ...first, quota: { snap }, t: makeT(null, lang), lang }));
+    assert.match(rendered, lang === 'en' ? /Bonus balance/ : /赠送余额/);
+    assert.doesNotMatch(rendered, /bigmodel|GLM|dsc-quota-ring/);
+  }
+  assert.equal(card('other').deepseek, false);
+  directories.main.routable = false;
+  assert.equal(card(), undefined);
+  directories.main.routable = true;
+  for (const provider of ['deepseek-official', 'codex-acp', 'unknown']) {
+    directories.main.current.provider = provider;
+    assert.equal(card(), undefined);
+  }
+  directories.main.current.provider = 'deepseek-account';
+  events.get('account-ui/change')({ view: { status: 'signed-out' } }, true);
+  assert.equal(card(), undefined);
+  assert.equal(card('other').deepseek, false);
+  events.get('account-ui/change')(signedIn, true);
+  assert.notEqual(card().key, first.key);
+  balance.status = 'failed';
+  assert.equal((await card().load()).kind, 'failed');
+});
+
 test('activity reports partial completion without hiding live or failed work', async () => {
   const { window } = await mountClientBundle(new URL('client.js', root), { inspectZui: true });
   const { scopeActivity, deriveActivity, makeT } = window.inspectZui;
@@ -244,7 +303,6 @@ test('bridge and appearance share the only settings page', async () => {
   assert.deepEqual(bundle.configNamespaces, ['acp-bridge']);
   assert.equal(bundle.window.__DSH_ACP_BRIDGE_TEAM_TOGGLE__, undefined);
   assert.deepEqual(bundle.teamCalls, []);
-  // The GLM quota card left the composer ring and mounts through shell.overlay.
   const overlay = bundle.registered.filter((entry) => entry.name === 'shell.overlay');
   assert.deepEqual(overlay.map((entry) => entry.id), ['acp-bridge-sidebar-quota']);
 });

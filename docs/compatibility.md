@@ -19,6 +19,9 @@ Single source of truth for the host and client contracts of dsh-acp-bridge. Keep
 - Model selection uses the host directory. A continuable child can switch models only when the host exposes `subagents.selectModelByUser` (0.2.3-alpha.3 onward). See `packages/client/ui-model-selection/src/client/service.ts`.
 - 模型选择由宿主目录处理。仅在宿主支持时允许可继续对话的子代理切换模型，一次性子代理不显示选择器。
 
+- Follow the main session (`uiSession.adapter.current` in `ui-session`) and its routable `modelDirectories.directoryFor(id).store` selection. Only `deepseek-account` uses `remote.account.getBalance(accountUi.clientMetadata(locale))` while signed in. Reset on `account-ui/change` and refresh with `account-ui/refresh` (see `ui-settings-account` and `ui-account-notifications`). Only `zai-coding-cn` uses the GLM route.
+- 额度卡片跟随主会话模型目录中的有效选择。仅 `deepseek-account` 读取 DSH 登录账号余额，账号切换或退出时清空，设置页刷新时同步更新。仅 `zai-coding-cn` 使用 GLM 额度接口。
+
 ## Vendored provenance
 
 - dsh-zui 0.7.2 base `3f9df3de4ea5f4b289b9116258e0f198613665d6`, reviewed through [0.8.3](https://github.com/DanMo661/DSH-Zui/commit/f6f33e5db3361ffac08b739b4abe61e78151a0b1). Adopted partial completion counts and quota rings. Show rings only for unambiguous, known windows. Keep every row in the sidebar.

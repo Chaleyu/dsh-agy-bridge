@@ -1,8 +1,8 @@
 # dsh-acp-bridge
 
-将本地 ACP 代理接入 DeepSeek Harness（DSH）。在同一处选择模型、设置并发上限、调整界面，并查看 GLM 额度。
+将本地 ACP 代理接入 DeepSeek Harness（DSH）。在同一处选择模型、设置并发上限、调整界面，并查看当前模型的余额或额度。
 
-Use local ACP agents in DeepSeek Harness (DSH). Choose a model, limit concurrency, customize the interface and check GLM quota.
+Use local ACP agents in DeepSeek Harness (DSH). Choose a model, limit concurrency, customize the interface and check the current model’s balance or quota.
 
 ## 安装 / Install
 
@@ -45,8 +45,8 @@ Settings lists mounted providers only. Antigravity is registered by default. Oth
   Layout, accent, smooth caret, model picker and sidebar preferences stay in this browser. Switch back to the native picker at any time.
 - **模型 / Models**　按提供方、模型名称或 ID 搜索。目录先显示缓存，后台刷新后自动更新。思考档位取自后端，可直接切换智能体团队协作，点信息图标查看说明。关闭时沿用 DSH 的确认流程。
   Search by provider, model name or ID. Cached models appear while the directory refreshes automatically. Reasoning levels come from each backend. Toggle agent teamwork inline or open the info tooltip for details. DSH handles confirmation when required.
-- **额度 / Quota**　使用 DSH 凭据 `ZAI_CODING_CN_API_KEY`。外环为 5 小时，内环为每周。同类窗口有多个或用量未知时省略对应圆环，明细仍全部显示。`--` 表示未知，刷新失败时标记缓存状态。
-  Configure the DSH credential `ZAI_CODING_CN_API_KEY`. The outer ring shows five-hour usage and the inner ring weekly usage. Duplicate or unknown windows omit that ring. All rows remain visible, with `--` for unknown usage and a stale indicator on refresh failure.
+- **余额与额度 / Balance and quota**　侧栏跟随主会话当前模型。DeepSeek 账号显示 DSH 的账户余额和正数赠送余额，GLM Coding Plan 显示 5 小时、每周和工具额度。其他提供方（包括 DeepSeek API Key）自动隐藏。刷新失败时保留上次结果并标明时间。
+  The sidebar follows the main session’s selected model. DeepSeek shows the DSH account balance and positive bonus balances. GLM Coding Plan shows five-hour, weekly and tool quotas. Other providers, including DeepSeek API keys, hide the card. Failed refreshes keep the last result with a stale timestamp.
 
 更多参数见[高级配置](docs/configuration.md)和[兼容性说明](docs/compatibility.md)。See [Advanced configuration](docs/configuration.md) and [Compatibility](docs/compatibility.md).
 

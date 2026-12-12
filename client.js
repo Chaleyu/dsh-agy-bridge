@@ -24,7 +24,6 @@
  * - 权限模式配色：在 `conversation.input.permission` 的同一选举格里包一层宿主自己的触发器，
  *   按 ZCode display.tsx 的规则给「完全权限」等着色（见 renderPermissionSeat）。
  * - 模型座位：接管 `conversation.input.model`，ZCode 双栏面板 + 思考强度滑杆（见 ModelSeat）。
- * - 额度明细：工作区侧栏顶端的额度卡片（见 SidebarQuota）；非 Coding Plan 的 provider 零请求。
  *
  * 接入方式：ui-conversation 把内置 Todo dock 注册在 list slot
  * `conversation.input.dock`、id 为 `todo`。list slot 按 priority 升序排列、
@@ -110,6 +109,10 @@
       'directory.workflow': '工作流目录',
       'directory.commands': '命令目录',
       'quota.title': 'GLM 额度',
+      'quota.deepseek': 'DeepSeek 余额',
+      'quota.balance': '账户余额',
+      'quota.bonus': '赠送余额',
+      'quota.unavailable': '暂时无法读取账户余额',
       'quota.empty': '暂无额度数据',
       'quota.exhausted': '已用尽',
       'quota.other': '其他额度',
@@ -215,6 +218,10 @@
       'directory.workflow': 'Workflow directory',
       'directory.commands': 'Command directory',
       'quota.title': 'GLM quota',
+      'quota.deepseek': 'DeepSeek balance',
+      'quota.balance': 'Account balance',
+      'quota.bonus': 'Bonus balance',
+      'quota.unavailable': 'Account balance unavailable',
       'quota.empty': 'No quota data',
       'quota.exhausted': 'Exhausted',
       'quota.other': 'Other quota',
@@ -1994,31 +2001,19 @@
         return [busy, failed, reason, run];
       }
 
-      /** 造一个「当前会话的模型目录」hook（与 composer 的模型选择器共用同一份快照），用来把子智能体投影里的原始 id 翻成显示名。
-       *  getService 在每次取目录时现调：modelDirectories 是可选服务，可能晚到；拿不到服务或 directoryFor 抛（会话解析不到目录）都给空目录，标签退回原始 id。 */
-      function makeModelCatalogHook(getService) {
-        return function useModelCatalog(sessionId) {
-          // 服务按身份进依赖：可选服务晚到 / 撤离后的下一次渲染就会跟上。
-          let service;
+      function useDirectory(service, sessionId, binding) {
+        const directory = useMemo(() => {
           try {
-            service = getService();
-          } catch (error) {
-            service = undefined;
+            return sessionId ? service?.directoryFor(sessionId) : undefined;
+          } catch {
+            return undefined;
           }
-          const directory = useMemo(() => {
-            try {
-              return service && typeof service.directoryFor === 'function' ? service.directoryFor(sessionId) : undefined;
-            } catch (error) {
-              return undefined;
-            }
-          }, [service, sessionId]);
-          const store = directory && directory.store;
-          const state = useSyncExternalStore(
-            store ? (listener) => store.subscribe(listener) : () => () => {},
-            () => (store ? store.getSnapshot() : null),
-          );
-          return state && Array.isArray(state.groups) ? state.groups : EMPTY;
-        };
+        }, [service, sessionId, binding]);
+        const store = directory?.store;
+        return useSyncExternalStore(
+          useCallback(listener => store ? store.subscribe(listener) : NOOP, [store]),
+          () => store?.getSnapshot() ?? null,
+        );
       }
 
       /** 子智能体的模型标签：投影 values.modelSelection 的 next（没有则 lastUsed）→「模型名 · 档位名」。
@@ -2133,10 +2128,6 @@
         );
       }
 
-      // ------------------------------------------------------------------
-      // GLM Coding Plan 额度：数据层（useQuota）+ 侧栏额度卡片（QuotaPanel）
-      // ------------------------------------------------------------------
-
       const QUOTA_ROUTE = '/api/dsh-zui/quota';
       /** 官方用量页：与 dsh-glm-quota-dock 的入口同一地址、同一打开方式（新标签页 + noopener）。 */
       const QUOTA_USAGE_URL = 'https://bigmodel.cn/coding-plan/personal/usage';
@@ -2237,24 +2228,39 @@
         return result.miss === undefined ? result : { kind: result.miss };
       }
 
-      /**
-       * 额度数据。enabled 为 false 时既不请求也不更新（非 Coding Plan 的 provider 零请求）。
-       * 返回 { enabled, snap, error, absent, loading, refresh }：
-       *   snap    最近一次成功 payload 的归一化结构（stale 的也算，stale 标记在里面）
-       *   error   没有快照时的错误文本；有快照时失败只体现在 snap.stale / lastError（Host 回的是旧数据）
-       *   absent  'noroute'（路由不在）/ 'unconfigured'（凭据未配置）/ null —— 这两种不渲染额度
-       *   loading 有请求在途
-       *   refresh (force) → 立即请求；force 带 ?force=1 绕过 Host 缓存。在途时并入同一个请求。
-       */
-      function useQuota(enabled) {
+      const balanceFormats = ['trunc', 'halfExpand'].map(roundingMode =>
+        new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2, roundingMode }));
+
+      const nonzeroBalance = amount => /[1-9]/.test(amount.split(/[eE]/, 1)[0]);
+
+      function formatWallet({ currency, balance }) {
+        const symbol = currency === 'CNY' ? '¥' : '$';
+        if (!nonzeroBalance(balance)) return symbol + '0.00';
+        const negative = balance.startsWith('-');
+        const magnitude = negative ? balance.slice(1) : balance;
+        const amount = balanceFormats[negative ? 1 : 0].format(magnitude);
+        if (amount === '0.00') return (negative ? '-' : '<') + symbol + '0.01';
+        return (negative ? '-' : '') + symbol + (amount === '∞' ? magnitude : amount);
+      }
+
+      async function fetchBalance(scope) {
+        const metadata = scope.accountUi.clientMetadata(scope.locale.getSnapshot().active);
+        const result = await scope.remote.account.getBalance(metadata);
+        if (result.ok && result.value === null) return { kind: 'unconfigured' };
+        if (!result.ok || result.value.status !== 'ready') return { kind: 'failed', error: 'balance' };
+        const { value, bonusWallets } = result.value;
+        const wallets = [
+          ...value.map(wallet => ({ label: 'quota.balance', amount: formatWallet(wallet) })),
+          ...bonusWallets.filter(({ balance }) => !balance.startsWith('-') && nonzeroBalance(balance))
+            .map(wallet => ({ label: 'quota.bonus', amount: formatWallet(wallet) })),
+        ];
+        return { kind: 'ok', wallets, fetchedAt: Date.now() };
+      }
+
+      function useQuota(load) {
         const [view, setView] = useState(QUOTA_INITIAL);
         const runRef = useRef(null);
         useEffect(() => {
-          if (!enabled) {
-            // 切到别的 provider：停下、清在途标记，已有快照留着（切回来时先显示旧值再刷新）。
-            setView((current) => (current.loading ? { ...current, loading: false } : current));
-            return undefined;
-          }
           let alive = true;
           let timer = null;
           const lifetime = new AbortController();
@@ -2271,7 +2277,7 @@
           const run = (force) => {
             if (inflight !== null) return inflight;
             setView((current) => ({ ...current, loading: true }));
-            const task = fetchQuota(force, AbortSignal.any([lifetime.signal, AbortSignal.timeout(25_000)]))
+            const task = load(force, AbortSignal.any([lifetime.signal, AbortSignal.timeout(25_000)]))
               .then((result) => {
                 if (!alive) return;
                 if (result.kind === 'ok') {
@@ -2338,9 +2344,9 @@
             document.removeEventListener('wheel', markActivity);
             document.removeEventListener('visibilitychange', onVisibility);
           };
-        }, [enabled]);
+        }, [load]);
         const refresh = useCallback((force) => (runRef.current ? runRef.current(force === true) : Promise.resolve()), []);
-        return useMemo(() => ({ ...view, enabled, refresh }), [view, enabled, refresh]);
+        return useMemo(() => ({ ...view, refresh }), [view, refresh]);
       }
 
 
@@ -2377,7 +2383,7 @@
       }
 
       /** 额度面板：标题行（标题 · 套餐档位 · 刷新）/ 状态行 / 每个存在的窗口一行 / 底部「打开官方用量页」。 */
-      function QuotaPanel({ quota, t, lang, onRefresh, onClose, onEnter, onLeave }) {
+      function QuotaPanel({ quota, deepseek, t, lang, onRefresh, onClose, onEnter, onLeave }) {
         const locale = localeOf(lang);
         // hourCycle h23：中午 12 点是 12:00 而不是 00:00，也不带 AM/PM。
         const clock = (ms) => new Date(ms).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
@@ -2392,13 +2398,13 @@
         if (snap) {
           status = h(
             'div',
-            { key: 'status', className: 'dsc-quota-status', 'data-stale': stale ? 'true' : undefined, title: quota.error || snap.lastError || undefined },
+            { key: 'status', className: 'dsc-quota-status', 'data-stale': stale ? 'true' : undefined, title: deepseek && quota.error ? t('quota.unavailable') : quota.error || snap.lastError || undefined },
             t(stale ? 'quota.staleSince' : 'quota.updatedAt', { time: clock(snap.fetchedAt) }),
           );
         } else if (busy) {
           status = h('div', { key: 'status', className: 'dsc-quota-status' }, t('directory.loading'));
         } else if (quota.error) {
-          status = h('div', { key: 'status', className: 'dsc-quota-error', role: 'alert' }, t('quota.failed', { message: quota.error }));
+          status = h('div', { key: 'status', className: 'dsc-quota-error', role: 'alert' }, deepseek ? t('quota.unavailable') : t('quota.failed', { message: quota.error }));
         }
         return h(
           'div',
@@ -2407,7 +2413,7 @@
             'div',
             { className: 'dsc-quota-head' },
             quotaRings(rows),
-            h('span', { className: 'dsc-title' }, t('quota.title')),
+            h('span', { className: 'dsc-title' }, t(deepseek ? 'quota.deepseek' : 'quota.title')),
             h('div', { className: 'dsc-quota-actions' },
               level ? h('span', { key: 'level', className: 'dsc-badge' }, level.charAt(0).toUpperCase() + level.slice(1)) : null,
               h(
@@ -2426,13 +2432,16 @@
             ),
           ),
           status,
-          snap && !rows.length ? h('div', { className: 'dsc-quota-status' }, t('quota.empty')) : null,
+          snap?.wallets?.map(({ label, amount }, index) => h('div', { key: index, className: 'dsc-quota-rowhead' },
+            h('span', { className: 'dsc-quota-label' }, t(label)),
+            h('span', { className: 'dsc-quota-value' }, amount))),
+          snap && !rows.length && !snap.wallets?.length ? h('div', { className: 'dsc-quota-status' }, t('quota.empty')) : null,
           rows.map((usage, index) => quotaRow({
             id: usage.kind + '-' + index, usage, t,
             label: [usage.kind === 'other' ? usage.type || t('quota.other') : t('quota.window.' + usage.kind), usage.name].filter(Boolean).join(' · '),
             when: usage.kind === 'fiveHour' ? clock : day,
           })),
-          h(
+          !deepseek && h(
             'div',
             { className: 'dsc-quota-foot' },
             h('a', { className: 'dsc-quota-link', href: QUOTA_USAGE_URL, target: '_blank', rel: 'noopener', onClick: onClose }, t('quota.openUsage'), EXTLINK_ICON),
@@ -2625,8 +2634,6 @@
       }
 
       // ------------------------------------------------------------------
-      // GLM quota card at the top of the workspace sidebar (ACP Bridge).
-      // Replaces the composer ring: same data, same Host route, same panel body.
       // The workspace browser owns no slot above its section header, so the card
       // mounts through shell.overlay and portals into an anchor placed as the
       // first child of the browser root ([data-sidebar-workspace-header] parent).
@@ -2690,21 +2697,32 @@
         }, [enabled]);
         return host;
       }
-      function SidebarQuota({ t, lang }) {
+      function SidebarQuota({ main, models, account, t, lang }) {
         const [on, setOn] = useState(quotaPrefOn);
         useEffect(() => {
           const sync = () => setOn(quotaPrefOn());
           window.addEventListener(QUOTA_PREF, sync);
           return () => window.removeEventListener(QUOTA_PREF, sync);
         }, []);
-        const quota = useQuota(on);
-        const snap = quota.snap;
-        const visible = on && quota.absent === null && (snap !== null || quota.error !== null);
+        const binding = useSyncExternalStore(main.subscribe, main.getSnapshot);
+        const state = useDirectory(models, on ? binding.key : undefined, binding);
+        const provider = state?.routable ? state.current?.provider : undefined;
+        const revision = useSyncExternalStore(account.subscribe, account.getSnapshot);
+        const deepseek = provider === 'deepseek-account';
+        if (deepseek ? !account.load : provider !== 'zai-coding-cn') return null;
+        return h(QuotaCard, { key: deepseek ? 'account-' + revision : provider,
+          load: deepseek ? account.load : fetchQuota, refreshes: deepseek ? account.refreshes : null, deepseek, t, lang });
+      }
+
+      function QuotaCard({ load, refreshes, deepseek, t, lang }) {
+        const quota = useQuota(load);
+        useEffect(() => refreshes?.subscribe(quota.refresh), [refreshes, quota.refresh]);
+        const visible = quota.absent === null && (quota.snap !== null || quota.error !== null);
         const host = useSidebarAnchor(visible);
         if (!visible || !host) return null;
         return ReactDOM.createPortal(
-          h('div', { className: 'dsc-quota-side', role: 'region', 'aria-label': t('quota.title') },
-            h(QuotaPanel, { quota, t, lang, onRefresh: () => void quota.refresh(true), onClose: NOOP, onEnter: NOOP, onLeave: NOOP })),
+          h('div', { className: 'dsc-quota-side', role: 'region', 'aria-label': t(deepseek ? 'quota.deepseek' : 'quota.title') },
+            h(QuotaPanel, { quota, deepseek, t, lang, onRefresh: () => void quota.refresh(true), onClose: NOOP, onEnter: NOOP, onLeave: NOOP })),
           host,
         );
       }
@@ -4092,7 +4110,7 @@
           const actions = {
             // 名册 / 目录行上的模型标签：父会话的模型目录（可选服务 modelDirectories，现取）把型号 id 翻成显示名。
             // 这一层才拿得到真实的 ctx；做成身份稳定的 hook 经 actions 传进胶囊。
-            useModelCatalog: makeModelCatalogHook(() => ctx.modelDirectories),
+            useModelCatalog: sessionId => useDirectory(ctx.get('modelDirectories'), sessionId)?.groups ?? EMPTY,
             /**
              * 打开一个子智能体子会话：送进**右侧边栏**（官方 openChildAside 同款：sidebarRight.openResource +
              * subagentchat 资源）。地址与官方 subagentChatAddress 逐字一致——必须是带主机名的
@@ -4184,12 +4202,28 @@
               return undefined;
             }
           });
-          // GLM quota card at the top of the workspace sidebar.
-          ctx.slots.inject('shell.overlay', () =>
-            ctx.slots.register({ name: 'shell.overlay', id: 'acp-bridge-sidebar-quota', locale: NS }, (props) => h(SidebarQuota, { ...props, lang: currentLang() })),
-          );
-          // 模型座位：modelDirectories 是可选服务。到位后接管 composer 自带的模型选择器
-          // （同一份会话目录状态）；缺席的宿主上只是没有这一项，插件其余部分照常。
+          const account = createRevisionSource();
+          account.refreshes = createRevisionSource();
+          ctx.inject(['accountUi', 'remote', 'remote.account'], scope => {
+            const update = (state, reset) => {
+              const signedIn = state?.view?.status === 'credential-stored' && !state.failed;
+              if (!reset && signedIn === Boolean(account.load)) return;
+              account.load = signedIn ? () => fetchBalance(scope) : undefined;
+              account.bump();
+            };
+            scope.on('account-ui/change', update);
+            scope.on('account-ui/refresh', () => account.refreshes.bump());
+            update(scope.accountUi?.getSnapshot(), true);
+            return () => update(undefined, true);
+          });
+          ctx.inject(['modelDirectories', 'uiSession'], scope => {
+            const main = scope.uiSession.adapter.current;
+            const models = scope.modelDirectories;
+            scope.slots.inject('shell.overlay', () =>
+              scope.slots.register({ name: 'shell.overlay', id: 'acp-bridge-sidebar-quota', locale: NS },
+                props => h(SidebarQuota, { ...props, account, main, models, lang: currentLang() })),
+            );
+          });
           ctx.inject(['modelDirectories'], (scope) => {
             const models = scope.modelDirectories;
             const foreign = createForeignSlots(ctx);
@@ -11150,8 +11184,8 @@ var COPY = {
     caretHint: "\u5149\u6807\u968F\u6587\u5B57\u5E73\u6ED1\u6ED1\u52A8\uFF0C\u989C\u8272\u8DDF\u968F\u5F3A\u8C03\u8272\u3002",
     pickerTitle: "\u589E\u5F3A\u6A21\u578B\u9009\u62E9\u5668",
     pickerHint: "\u5382\u5546\u56FE\u6807\u53CC\u680F\u9762\u677F\u4E0E\u601D\u8003\u5F3A\u5EA6\u6ED1\u6746\uFF0C\u517C\u5BB9\u539F\u751F\u6A21\u578B\u83DC\u5355\u7684\u63D2\u4EF6\u9009\u9879\uFF08\u5982\u667A\u80FD\u4F53\u56E2\u961F\uFF09\u3002\u5173\u95ED\u540E\u4F7F\u7528 DSH \u539F\u751F\u6A21\u578B\u9009\u62E9\u5668\u3002",
-    quotaTitle: "\u4FA7\u680F\u663E\u793A GLM \u989D\u5EA6",
-    quotaHint: "\u5728\u5DE5\u4F5C\u533A\u5217\u8868\u9876\u90E8\u663E\u793A GLM Coding Plan \u7684 5 \u5C0F\u65F6 / \u6BCF\u5468 / \u5DE5\u5177\u989D\u5EA6\uFF1B\u672A\u914D\u7F6E\u51ED\u636E\u65F6\u81EA\u52A8\u9690\u85CF\u3002",
+    quotaTitle: "\u4FA7\u680F\u663E\u793A\u4F59\u989D\u4E0E\u989D\u5EA6",
+    quotaHint: "\u8DDF\u968F\u5F53\u524D\u6A21\u578B\u663E\u793A DeepSeek \u8D26\u53F7\u4F59\u989D\u6216 GLM Coding Plan \u989D\u5EA6\u3002\u5176\u4ED6\u63D0\u4F9B\u65B9\u81EA\u52A8\u9690\u85CF\u3002",
     skinUnavailable: "\u5E03\u5C40\u6A21\u5757\u6CA1\u6709\u52A0\u8F7D\uFF0C\u6B64\u9879\u6682\u4E0D\u53EF\u7528\u3002"
   },
   en: {
@@ -11184,8 +11218,8 @@ var COPY = {
     caretHint: "The caret glides with the text and follows the accent colour.",
     pickerTitle: "Enhanced model picker",
     pickerHint: "Two-column panel with vendor icons and an effort slider; keeps plugin options of the native model menu (such as agent teams). Turn it off to use the stock picker.",
-    quotaTitle: "GLM quota in the sidebar",
-    quotaHint: "Shows the GLM Coding Plan 5-hour / weekly / tool quota above the workspace list; hidden while no credential is configured.",
+    quotaTitle: "Balance and quota in the sidebar",
+    quotaHint: "Show the DeepSeek account balance or GLM Coding Plan quota for the current model. Hidden for other providers.",
     skinUnavailable: "The layout module is not loaded, so this option is unavailable."
   }
 };

@@ -48,8 +48,8 @@ const COPY = {
     caretHint: '光标随文字平滑滑动，颜色跟随强调色。',
     pickerTitle: '增强模型选择器',
     pickerHint: '厂商图标双栏面板与思考强度滑杆，兼容原生模型菜单的插件选项（如智能体团队）。关闭后使用 DSH 原生模型选择器。',
-    quotaTitle: '侧栏显示 GLM 额度',
-    quotaHint: '在工作区列表顶部显示 GLM Coding Plan 的 5 小时 / 每周 / 工具额度；未配置凭据时自动隐藏。',
+    quotaTitle: '侧栏显示余额与额度',
+    quotaHint: '跟随当前模型显示 DeepSeek 账号余额或 GLM Coding Plan 额度。其他提供方自动隐藏。',
     skinUnavailable: '布局模块没有加载，此项暂不可用。',
   },
   en: {
@@ -82,8 +82,8 @@ const COPY = {
     caretHint: 'The caret glides with the text and follows the accent colour.',
     pickerTitle: 'Enhanced model picker',
     pickerHint: 'Two-column panel with vendor icons and an effort slider; keeps plugin options of the native model menu (such as agent teams). Turn it off to use the stock picker.',
-    quotaTitle: 'GLM quota in the sidebar',
-    quotaHint: 'Shows the GLM Coding Plan 5-hour / weekly / tool quota above the workspace list; hidden while no credential is configured.',
+    quotaTitle: 'Balance and quota in the sidebar',
+    quotaHint: 'Show the DeepSeek account balance or GLM Coding Plan quota for the current model. Hidden for other providers.',
     skinUnavailable: 'The layout module is not loaded, so this option is unavailable.',
   },
 }
