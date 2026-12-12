@@ -53,12 +53,11 @@ blue-500，最高档叠 blue-500→purple-500 的 oklab 渐变）与快速气泡
 
 **到场动画**（`.dsc-arrive`）与动作时长 / 曲线 token 来自 `styles.css` 的 `.wf-arrive`。
 
-**额度圆环**（`quotaRingSvg` + `.dsc-quota*` 样式）的几何借自 `context.tsx` 的 `ContextIcon`：viewBox 24、
-半径 10、描边 4、轨道 opacity .25、弧 opacity .7、圆头端点、从 12 点方向起画（rotate −90°）、弧长 = 已用比例；
-尺寸从 ZCode 的 14px 放到 18px。已用比例的色彩阈值（<60 绿、60–85 黄、≥85 红，取 DSH 的 state 色）、数字槽定宽、
-悬停 / 聚焦 / 点击打开的面板与「打开官方用量页」入口都是本插件自实现；ZCode 的重置卡（依赖 ZCode 登录 JWT +
-业务 JWT，仅凭 API key 调不了）没有移植。`context.tsx` 的文件头写明它派生自 vercel/ai-elements
-（Copyright 2023 Vercel, Inc.，Apache License 2.0），ZCode 做了本地集成与适配；本插件只借了上述几何常量。
+**额度圆环 / Quota rings**
+
+侧栏的 `quotaRings` 沿用 ZCode `ContextIcon` 的 24 单位画布、圆头描边与顶部起点，结合 DSH-Zui 0.8.3 的五小时外环和每周内环。环与进度条共用 DSH 状态色。ZCode 的 `context.tsx` 源自 vercel/ai-elements（Copyright 2023 Vercel, Inc.，Apache License 2.0）。
+
+The sidebar uses the 24-unit view box, rounded strokes and top origin from ZCode’s `ContextIcon`, adapted from vercel/ai-elements (Copyright 2023 Vercel, Inc., Apache License 2.0). The five-hour and weekly rings follow DSH-Zui 0.8.3 and share the DSH status colors with the bars.
 
 **权限模式配色**的规则来自 `display.tsx`（高权限档持续保持 warning 色，hover 与展开不回退；
 guarded 档用 icon-blue），色值为 ZCode `theme-zai-light` / `theme-zai-dark` 的 token 实值。

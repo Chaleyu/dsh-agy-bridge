@@ -20,11 +20,127 @@ test('quota keeps all windows and distinguishes unknown, exhausted, stale and em
   const snap = parseQuota({ ok: true, quota: { limits } });
   assert.deepEqual(snap.windows.map(w => w.usedPct), [null, null, 0, 99.9, 100, 30]);
   const render = (snap, error) => JSON.stringify(QuotaPanel({ quota: { snap, error }, lang: 'en', t: key => key }));
+  const rings = (five, week, number) => render(parseQuota({ ok: true, quota: { limits: [
+    { type: 'TOKENS_LIMIT', unit: 3, number: 5, percentage: five },
+    { type: 'CREDIT_LIMIT', unit: 6, number, percentage: week },
+  ] } }));
+  assert.doesNotMatch(render(snap), /dsc-quota-ring/);
+  assert.match(rings(60, 25.5), /"data-kind":"fiveHour","data-tone":"warn".*?"strokeDashoffset":40/);
+  assert.match(rings(60, 25.5), /"data-kind":"weekly","data-tone":"ok".*?"strokeDashoffset":74.5/);
+  assert.match(rings(0, 85, 1), /"data-kind":"weekly","data-tone":"error"/);
+  assert.doesNotMatch(rings(0, 85, 2), /"data-kind":"weekly"/);
+  assert.doesNotMatch(rings(0, null), /dsc-quota-arc/);
   assert.match(render(snap, 'offline'), /quota.staleSince/);
   assert.match(render(snap), /quota.exhausted/);
   assert.match(render(parseQuota({ ok: true, quota: null })), /quota.empty/);
   assert.match(render(null, 'offline'), /quota.failed/);
   assert.equal(parseQuota({ ok: false, configured: false }).kind, 'unconfigured');
+});
+
+test('activity reports partial completion without hiding live or failed work', async () => {
+  const { window } = await mountClientBundle(new URL('client.js', root), { inspectZui: true });
+  const { scopeActivity, deriveActivity, makeT } = window.inspectZui;
+  const activity = (status, toolRuns = []) => {
+    const children = [{ id: 'child', state: 'done' }];
+    const scope = scopeActivity({ turns: {}, toolRuns, workflowRuns: [{ status }], children, settledJobs: [] });
+    return deriveActivity({ agents: children, liveJobs: [], scope });
+  };
+  const partial = activity('cancelled');
+  assert.equal(partial.count, 1);
+  assert.equal(partial.total, 2);
+  assert.equal(activity('completed').total, undefined);
+  const scope = scopeActivity({
+    turns: { boundary: 2, turnOrder: [1], turns: new Map([[1, { start: { time: 100 } }]]) },
+    children: [], toolRuns: [], workflowRuns: [{ turn: 2, status: 'completed' }],
+    settledJobs: [{ startedAt: 150, status: 'completed' }],
+  });
+  assert.equal(deriveActivity({ agents: [], liveJobs: [], scope }).total, undefined);
+  assert.equal(activity('failed').label, 'activity.failed');
+  assert.equal(activity('running').label, 'activity.running');
+  assert.equal(activity('completed', [{ id: 'a', agent: true, failed: true, interrupted: true }]).total, 3);
+  for (const lang of ['zh', 'en']) {
+    const t = makeT(null, lang);
+    assert.match(t('activity.ariaTotal', { ...partial, label: t(partial.label) }), /1.*2/);
+  }
+});
+
+test('model options forward native team controls with the active session', async () => {
+  const { window } = await mountClientBundle(new URL('client.js', root), { inspectZui: true });
+  const { createForeignSlots, renderForeign } = window.inspectZui;
+  const foreign = createForeignSlots({ locale: { bind: ns => key => ns + '.' + key } });
+  const entry = {
+    component: () => null,
+    options: { key: 'agent-team' },
+    locale: 'team',
+    inject: id => ({ selectTeamMode: () => id }),
+  };
+  const useProjection = () => ({ enabled: true });
+  const dismiss = () => {};
+  for (const sessionId of ['first', 'second']) {
+    const [element] = renderForeign(foreign, entry, { sessionId, useProjection }, { dismiss }).children;
+    const { props } = element.type(element.props);
+    assert.equal(props.selectTeamMode(), sessionId);
+    assert.equal(props.t('mode'), 'team.mode');
+    assert.equal(props.useProjection, useProjection);
+    assert.equal(props.dismiss, dismiss);
+  }
+});
+
+test('teamwork uses an inline switch with native visibility, confirmation and failures', async () => {
+  const { window } = await mountClientBundle(new URL('client.js', root), { inspectZui: true });
+  const { createForeignSlots, renderModelOption } = window.inspectZui;
+  const calls = [];
+  const option = { options: { id: 'agent-team' }, locale: 'agent-team', component: () => null };
+  const pane = {
+    options: { key: 'agent-team' }, locale: 'agent-team',
+    inject: id => ({
+      selectTeamMode: async enabled => { calls.push([id, enabled]); return enabled ? null : 'locked'; },
+      requestDisableConfirmation: () => calls.push('confirm'),
+    }),
+  };
+  const panes = [pane];
+  const foreign = createForeignSlots({
+    slots: { entriesOfSlot: key => key === 'conversation.input.model.pane' ? panes : [] },
+    locale: { bind: () => (key, args) => args?.message ?? key },
+  });
+  const owner = { locked: false, dismiss: () => calls.push('dismiss'), reportFailure: error => calls.push(error) };
+  const values = { agentTeam: { enabled: true }, modelSelection: { lastUsed: 'model' } };
+  const base = {
+    sessionId: 'root',
+    useSession: select => select({ subagent: null }),
+    useSessions: select => select({ byId: {} }),
+    useProjection: key => values[key],
+  };
+  const render = () => {
+    const [entry] = renderModelOption(foreign, option, base, owner, 0).children;
+    const toggle = entry.type(entry.props);
+    return toggle && toggle.type(toggle.props);
+  };
+  const [label, control] = render().children;
+  assert.equal(label.children[1].props.label, 'mode.description');
+  assert.equal(label.children[1].props.openOnClick, true);
+  assert.equal(control.props.label, 'command.title');
+  assert.equal(control.props.checked, true);
+  await control.props.onChange(false);
+  assert.deepEqual(calls.splice(0), ['dismiss', 'confirm']);
+  values.modelSelection.lastUsed = null;
+  await render().children[1].props.onChange(false);
+  assert.deepEqual(calls.splice(0), [['root', false], 'locked']);
+  values.agentTeam.enabled = false;
+  await render().children[1].props.onChange(true);
+  assert.deepEqual(calls.splice(0), [['root', true]]);
+  owner.locked = true;
+  assert.equal(render().children[1].props.disabled, true);
+  owner.locked = false;
+  values.modelSelection = undefined;
+  assert.equal(render().children[1].props.disabled, true);
+  values.agentTeam = undefined;
+  assert.equal(render(), null);
+  values.agentTeam = { enabled: true };
+  base.useSession = select => select({ subagent: {} });
+  assert.equal(render(), null);
+  panes.pop();
+  assert.equal(renderModelOption(foreign, option, base, owner, 0).children[0].props.entry, option);
 });
 
 test('quota route registers as a buffered GET behind the connection service', async () => {
@@ -94,42 +210,43 @@ test('missing configForms still mounts the settings section', async () => {
   const bundle = await mountClientBundle(new URL('client.js', root), { missingServices: ['configForms'] });
   assert.deepEqual(bundle.failures, []);
   assert.ok(bundle.registered.some((entry) => entry.name === 'conversation.input.model'));
-  assert.ok(bundle.registered.some((entry) => entry.name === 'settings.section'));
   assert.ok(bundle.registered.some((entry) => entry.name === 'settings.section.icon'));
-  assert.ok(bundle.window.__DSH_ACP_BRIDGE_UI__.some((panel) => panel.id === 'session-manager'));
+  assert.deepEqual(bundle.registered.filter(e => e.name === 'settings.section').map(e => e.id).sort(), ['acp-bridge']);
 });
 
-test('the outer factory mounts every bundled half behind one settings section', async () => {
+test('bridge and appearance share the only settings page', async () => {
   const bundle = await mountClientBundle(new URL('client.js', root));
   const names = bundle.registered.map((entry) => entry.name);
   const ids = bundle.registered.map((entry) => entry.id);
   const keys = bundle.registered.map((entry) => entry.key);
-  // Only the merged surface claims a settings row; sessions and islands hand
-  // their panels over through the registry instead.
-  assert.equal(names.filter((name) => name === 'settings.section').length, 1, 'one merged settings section');
-  assert.equal(ids.filter((id) => id === 'acp-bridge').length, 2, 'section and its icon');
-  assert.equal(names.filter((name) => name === 'settings.section.icon').length, 1, 'one settings icon');
-  assert.ok(!ids.includes('session-manager'), 'sessions no longer claims a settings row');
-  assert.ok(!ids.includes('islands-ui'), 'islands no longer claims a settings row');
+  for (const name of ['settings.section', 'settings.section.icon']) {
+    const entries = bundle.registered.filter(entry => entry.name === name);
+    assert.deepEqual(entries.map(entry => entry.id).sort(), ['acp-bridge']);
+    assert.ok(entries.every(entry => typeof entry.Component === 'function'));
+  }
+  const section = bundle.registered.find(e => e.name === 'settings.section');
+  for (const lang of ['zh-CN', 'en']) {
+    bundle.window.document.documentElement.lang = lang;
+    const page = section.Component({});
+    const [agents, config, appearance] = page.children;
+    assert.equal(agents.props.t.agentsTitle, lang === 'en' ? 'Local ACP agents' : '本地 ACP Agent');
+    const panel = config.children[0];
+    const form = panel.type({ ...panel.props, useAcpConfig: () => ({ writable: true, fields: {} }) });
+    assert.deepEqual(form.children[0].map(field => field.props.key), ['poolSize', 'idleMinutes']);
+    assert.equal(appearance.type(appearance.props).children.length, 3);
+  }
   // zui: todo dock takeover, subagent cards, model and permission seats
   assert.ok(ids.includes('todo'), 'zui todo capsule takes over the dock');
   assert.equal(keys.filter((key) => key !== null).length, 3, 'subagent, subagent_fork and turn-trigger keys');
   assert.ok(names.includes('conversation.input.model'), 'model seat is registered');
   assert.ok(names.includes('conversation.input.permission'), 'permission seat is registered');
   assert.deepEqual(bundle.failures, []);
-  // The bridge tab binds to the loader entry id the bundle patch inserts, not
-  // to the historical `agy-bridge` settings namespace.
   assert.deepEqual(bundle.configNamespaces, ['acp-bridge']);
-  // The model menu projects foreign option rows instead of drawing its own team
-  // row, so no remote-backed fallback global is installed any more.
   assert.equal(bundle.window.__DSH_ACP_BRIDGE_TEAM_TOGGLE__, undefined);
   assert.deepEqual(bundle.teamCalls, []);
   // The GLM quota card left the composer ring and mounts through shell.overlay.
   const overlay = bundle.registered.filter((entry) => entry.name === 'shell.overlay');
   assert.deepEqual(overlay.map((entry) => entry.id), ['acp-bridge-sidebar-quota']);
-  const panels = bundle.window.__DSH_ACP_BRIDGE_UI__;
-  assert.deepEqual(panels.map((entry) => entry.id), ['session-manager', 'islands-ui']);
-  for (const entry of panels) assert.equal(typeof entry.Component, 'function');
 });
 
 
@@ -137,6 +254,7 @@ test('uiEnabled defaults on and the quota overrides stay optional', async () => 
   const { resolveBridgeConfig } = await import('../dist/config.js');
   const defaults = resolveBridgeConfig({});
   assert.equal(defaults.uiEnabled, true);
+  assert.equal('sessionsEnabled' in resolveBridgeConfig({ sessionsEnabled: true }), false);
   assert.deepEqual(defaults.quota, {
     endpoint: undefined,
     apiKeyRef: undefined,
@@ -172,6 +290,61 @@ test('flipping the picker preference withdraws and re-registers the seat', async
   bundle.window.localStorage.setItem('acp-bridge:model-picker', 'panel');
   bundle.window.dispatchEvent({ type: 'acp-bridge:model-picker' });
   assert.equal(liveSeats().length, 1);
+});
+
+test('provider rail uses the native fish, monochrome brand marks and readable custom initials', async () => {
+  const { window } = await mountClientBundle(new URL('client.js', root), { inspectZui: true });
+  const { VendorLogo } = window.inspectZui;
+  const fish = VendorLogo({ id: 'deepseek-account', name: 'DeepSeek 账号' }).children[0];
+  assert.equal(typeof fish.type, 'function');
+  assert.equal(fish.props.size, 21);
+  const sources = new Map();
+  for (const [id, name, kind] of [
+    ['agy-acp', 'Antigravity (Google AI Pro)', 'gemini'],
+    ['gemini-acp', 'Gemini CLI', 'gemini'],
+    ['codex-acp', 'Codex CLI (ACP)', 'openai'],
+    ['codex-acp', 'CLI', 'openai'],
+    ['splash', 'Splash', 'splash'],
+    ['openai-compatible', 'Splash', 'splash'],
+    ['openai', 'OpenAI', 'openai'],
+    ['openai-compatible', 'Qwen Token Plan', 'qwen'],
+    ['agy-acp', 'Local', 'gemini'],
+    ['provider', '智谱 GLM', 'zai'],
+    ['zhipu', 'Local', 'zai'],
+    ['provider', 'Z.ai', 'zai'],
+    ['provider', 'MiMo', 'xiaomi'],
+    ['provider', '小米', 'xiaomi'],
+    ['xai', 'xAI', 'grok'],
+    ['provider', 'Grok', 'grok'],
+    ['provider', 'Gork', 'grok'],
+    ['lm-studio', 'Local', 'lmstudio'],
+    ['provider', 'LM Studio', 'lmstudio'],
+    ['opencode', 'OpenCode', 'opencode'],
+    ['provider', 'Open Code', 'opencode'],
+    ['openroute', 'Local', 'openrouter'],
+    ['provider', 'OpenRouter', 'openrouter'],
+    ['copilot', 'Copilot', 'copilot'],
+    ['provider', 'GitHubCopilot', 'copilot'],
+    ['provider', 'Hunyuan', 'hunyuan'],
+    ['provider', '腾讯混元', 'hunyuan'],
+    ['provider', '通义千问', 'qwen'],
+    ['custom', 'Claude Code', 'claude'],
+  ]) {
+    const result = VendorLogo({ id, name });
+    assert.equal(result.props['data-vendor'], kind);
+    const glyph = result.children[0];
+    assert.equal(glyph.props.className, 'dsc-vlogo-mask');
+    const url = glyph.props.style.maskImage.slice(4, -1);
+    assert.match(url, /^data:image\/svg\+xml;base64,[A-Za-z0-9+/]+=*$/);
+    if (sources.has(kind)) assert.equal(url, sources.get(kind));
+    sources.set(kind, url);
+  }
+  assert.equal(new Set(sources.values()).size, sources.size);
+  for (const [name, label] of [['Custom', 'Cu'], ['Studio Local', 'SL'], ['本地代理', '本地']]) {
+    const fallback = VendorLogo({ id: 'openai-compatible', name });
+    assert.equal(fallback.props['data-vendor'], 'other');
+    assert.equal(fallback.children[0], label);
+  }
 });
 
 test('model search matches provider and model IDs or names without changing the catalog', async () => {

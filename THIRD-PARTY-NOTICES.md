@@ -1,8 +1,20 @@
 # 第三方开源组件声明
 
-本项目包含或改编自以下采用 MIT 许可证的开源项目。以下版权声明与许可证文本适用于相应部分。
+本项目包含或改编自以下开源项目。以下版权声明与许可证文本适用于相应部分。
 本项目对原始代码的修改仍按 MIT 许可证发布；本项目整体许可见 LICENSE。
 上述项目与本项目无隶属关系，本声明不构成任何形式的背书。
+
+## Simple Icons
+
+模型选择器内嵌 [Simple Icons 的小米图标](https://github.com/simple-icons/simple-icons/blob/7dad6e38d8e8b8081e75d0a6d9a245e4d3f3e097/icons/xiaomi.svg)原文件。图标集采用 [CC0 1.0](https://github.com/simple-icons/simple-icons/blob/7dad6e38d8e8b8081e75d0a6d9a245e4d3f3e097/LICENSE.md)，商标归小米所有。
+
+The picker embeds the unmodified Xiaomi SVG from Simple Icons (CC0 1.0). The trademark belongs to Xiaomi.
+
+## Lobe Icons
+
+模型选择器随包内嵌 [Lobe Icons](https://github.com/lobehub/lobe-icons) 的部分 SVG 图标（`@lobehub/icons-static-svg` 1.107.0）。版权归 LobeHub 所有，详见 [MIT 许可](LICENSES/LobeHub-MIT.txt)。品牌标识归各自权利人所有。
+
+The picker bundles selected SVG icons from `@lobehub/icons-static-svg` 1.107.0, copyright (c) 2023 LobeHub. See the [MIT license](LICENSES/LobeHub-MIT.txt). Brand marks belong to their respective owners.
 
 ## dsh-agy-native
 
@@ -108,37 +120,6 @@ SOFTWARE.
 MIT License
 
 Copyright (c) 2026 DSH-Zui contributors
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-```
-
-## dsh-sessions-manager
-
-- 仓库：https://github.com/TOBYCAI/dsh-sessions-manager
-- 许可证：MIT
-
-本项目的会话归档路由、设置页会话管理节与客户端界面改编自该项目。
-
-```text
-MIT License
-
-Copyright (c) 2026 TOBYCAI
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

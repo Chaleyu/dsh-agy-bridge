@@ -1,9 +1,11 @@
 #!/usr/bin/env node
+import { execFileSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import process from 'node:process';
 
-const file = process.argv[2] || '/tmp/acp-bridge-pack.json';
-const parsed = JSON.parse(await readFile(file, 'utf8'));
+const file = process.argv[2];
+const parsed = JSON.parse(file ? await readFile(file, 'utf8') :
+  execFileSync('npm', ['pack', '--dry-run', '--ignore-scripts', '--json'], { encoding: 'utf8' }));
 const pack = Array.isArray(parsed) ? parsed[0] : parsed;
 if (!pack || !Array.isArray(pack.files)) {
   throw new Error('npm pack JSON has no files array');
@@ -14,6 +16,11 @@ const required = [
   'LICENSE',
   'THIRD-PARTY-NOTICES.md',
   'README.md',
+  'NOTICE.md',
+  'LICENSES/ZCode-APACHE-2.0.txt',
+  'LICENSES/LobeHub-MIT.txt',
+  'docs/configuration.md',
+  'docs/compatibility.md',
   'cordis.patch.yml',
   'dist/index.js',
   'dist/index.d.ts',
@@ -25,13 +32,15 @@ const required = [
   'dist/session-runtime.js',
   'dist/turn-queue.js',
   'dist/turn-usage.js',
-  'dist/sessions/index.js',
-  'dist/session-manager.js',
   'dist/ui/zui-host.js',
+  'dist/ui/zui-host.d.ts',
+  'dist/cli.js',
   'client.js',
 ];
 const missing = required.filter((item) => !paths.has(item));
 const forbidden = [...paths].filter((item) =>
+  /^dist\/ui\/settings\//.test(item) ||
+  /^dist\/session(?:s\/|-manager\.)/.test(item) ||
   /(^|\/)node_modules\//.test(item) ||
   /(^|\/)\.DS_Store$/.test(item) ||
   /\.tsbuildinfo$/.test(item)

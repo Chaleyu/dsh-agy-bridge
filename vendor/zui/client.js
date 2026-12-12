@@ -80,6 +80,7 @@
       'activity.failed': '失败',
       'activity.title': '智能体活动',
       'activity.aria': '智能体活动：{label} {count}',
+      'activity.ariaTotal': '智能体活动：{label} {count}，共 {total} 条',
       'activity.summaryTitle': '本轮活动总结',
       'fallback.label': '状态胶囊显示失败，正在自动重试',
       'agent.running': '运行中',
@@ -184,6 +185,7 @@
       'activity.failed': 'Failed',
       'activity.title': 'Agent activity',
       'activity.aria': 'Agent activity: {label} {count}',
+      'activity.ariaTotal': 'Agent activity: {label} {count} of {total}',
       'activity.summaryTitle': 'Turn summary',
       'fallback.label': 'Status capsules failed to render; retrying automatically',
       'agent.running': 'Running',
@@ -431,14 +433,21 @@
     '.dsc-modelpop-cols{display:flex;gap:6px;align-items:stretch;min-height:0}',
     '.dsc-modelpop-side{flex:none;width:36px;max-height:min(280px,38dvh);overflow:hidden auto;display:flex;flex-direction:column;align-items:center;gap:2px;padding-right:5px;border-right:0.5px solid var(--dsw-alias-border-l1)}',
     '.dsc-modelpop-side .dsc-mrow{justify-content:center;width:32px;min-height:32px;height:32px;padding:0}',
-    '.dsc-vlogo{flex:none;display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:7px;background:color-mix(in srgb,var(--dsc-vc,var(--dsw-alias-label-secondary)) 14%,transparent);color:var(--dsc-vc,var(--dsw-alias-label-primary))}',
-    '.dsc-vlogo svg{display:block;width:16px;height:16px}',
-    '.dsc-vlogo-letter{font-size:12px;line-height:1;font-weight:600}',
+    '.dsc-vlogo{flex:none;display:inline-grid;place-items:center;width:24px;height:24px;font-size:11px;line-height:1;font-weight:600}',
+    '.dsc-vlogo svg{display:block;width:21px;height:auto}',
+    '.dsc-vlogo-mask{width:20px;height:20px;background:currentColor;mask:center/contain no-repeat}',
     '.dsc-modelpop[data-pane]>:not(.dsc-modelpop-detail){display:none}',
     '.dsc-modelpop-detail{display:flex;flex-direction:column;min-width:260px}',
     '.dsc-modelpop-detailhead{display:flex;align-items:center;gap:4px;min-height:30px;margin-bottom:3px;padding:0 2px 3px;border-bottom:0.5px solid var(--dsw-alias-border-l1)}',
     '.dsc-modelpop-detailtitle{font-size:13px;line-height:20px;font-weight:500;color:var(--dsw-alias-label-primary)}',
     '.dsc-modelpop-options{display:flex;flex-direction:column;gap:1px;margin-top:3px;padding-top:3px;border-top:0.5px solid var(--dsw-alias-border-l1)}',
+    '.dsc-team-row{position:relative;display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:34px;padding:0 8px;border-radius:var(--dsw-radius-md);color:var(--dsw-alias-label-primary);font-size:13px;line-height:20px}',
+    '.dsc-team-label{display:inline-flex;align-items:center;gap:4px;min-width:0;overflow-wrap:anywhere}',
+    '.dsc-team-label .dsc-team-info{position:relative;z-index:1;flex:none;width:20px;height:20px;padding:0;color:var(--dsw-alias-label-caption)}',
+    '.dsc-team-row .dsc-team-switch{position:static}',
+    '.dsc-team-switch::after{content:"";position:absolute;inset:0;border-radius:var(--dsw-radius-md)}',
+    '.dsc-team-row:has(.dsc-team-switch:focus-visible){background:var(--dsw-alias-interactive-bg-hover)}',
+    '@media (hover:hover){.dsc-team-row:has(.dsc-team-switch:not(:disabled)):hover{background:var(--dsw-alias-interactive-bg-hover)}}',
     '.acpb-quotaHost{flex:none;padding:2px 0 10px}',
     '.dsc-quota-side{box-sizing:border-box;padding:8px 10px 6px;border:0.5px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-lg,10px);background:color-mix(in srgb,var(--dsw-alias-interactive-bg-hover) 60%,transparent);font-size:13px}',
     '.dsc-quota-side .dsc-quota-pop{width:auto;padding:0}',
@@ -491,8 +500,10 @@
     '.dsc-trigger-glyph{flex:none;display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px}',
     // ---- 额度面板：标题行（标题 · 套餐档位 · 刷新）/ 状态行 / 每个存在的窗口一行 / 底部「打开官方用量页」 ----
     '.dsc-quota-pop{box-sizing:border-box;display:flex;flex-direction:column;width:264px;padding:2px}',
-    '.dsc-quota-head{display:flex;align-items:center;gap:6px;min-height:28px}',
-    '.dsc-quota-head .dsc-title{flex:1;min-width:0}',
+    '.dsc-quota-head{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-height:28px}',
+    '.dsc-quota-head .dsc-title{flex:1 1 auto;min-width:0;white-space:normal;overflow-wrap:anywhere}',
+    '.dsc-quota-actions{display:flex;align-items:center;gap:6px;max-width:100%;margin-inline-start:auto}',
+    '.dsc-quota-actions .dsc-badge{box-sizing:border-box;min-width:0;flex:0 1 auto;white-space:normal;overflow-wrap:anywhere}',
     '.dsc-quota-refresh[data-busy=true] svg{animation:dsc-rotate .9s linear infinite}',
     '.dsc-quota-status{font-size:12px;line-height:16px;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-tertiary)}',
     '.dsc-quota-status[data-stale=true]{color:var(--dsw-alias-state-warn-primary)}',
@@ -504,9 +515,12 @@
     '.dsc-quota-value[data-tone=warn]{color:var(--dsw-alias-state-warn-primary)}',
     '.dsc-quota-value[data-tone=error]{color:var(--dsw-alias-state-error-primary)}',
     '.dsc-quota-bar{height:4px;border-radius:999px;background:var(--dsw-alias-interactive-bg-hover);overflow:hidden}',
-    '.dsc-quota-fill{height:100%;border-radius:inherit;background:var(--dsw-alias-state-success-primary);transition:width 300ms ease}',
-    '.dsc-quota-fill[data-tone=warn]{background:var(--dsw-alias-state-warn-primary)}',
-    '.dsc-quota-fill[data-tone=error]{background:var(--dsw-alias-state-error-primary)}',
+    '.dsc-quota-fill,.dsc-quota-ring{color:var(--dsw-alias-state-success-primary)}',
+    '.dsc-quota-fill[data-kind=weekly],.dsc-quota-ring[data-kind=weekly]{color:var(--dsw-alias-state-business-primary)}',
+    '.dsc-quota-fill[data-tone=warn],.dsc-quota-ring[data-tone=warn]{color:var(--dsw-alias-state-warn-primary)}',
+    '.dsc-quota-fill[data-tone=error],.dsc-quota-ring[data-tone=error]{color:var(--dsw-alias-state-error-primary)}',
+    '.dsc-quota-fill{height:100%;border-radius:inherit;background:currentColor;transition:width 300ms ease}',
+    '.dsc-quota-arc{transition:stroke-dashoffset 300ms ease}',
     '.dsc-quota-reset{font-size:12px;line-height:16px;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-tertiary)}',
     '.dsc-quota-foot{margin-top:8px;padding-top:6px;border-top:0.5px solid var(--dsw-alias-border-l1)}',
     '.dsc-quota-link{box-sizing:border-box;display:inline-flex;align-items:center;gap:6px;min-height:26px;margin:0;padding:3px 6px;border:0;border-radius:var(--dsw-radius-md);background:none;color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;line-height:16px;text-align:left;text-decoration:none;white-space:nowrap;cursor:pointer}',
@@ -890,6 +904,7 @@
         const archiveRuns = [];
         let archived = false;
         let runningRuns = 0;
+        let anonymous = 0;
         const dispatchTurn = new Map();
         for (const run of toolRuns) {
           if (!run.agent) continue;
@@ -901,6 +916,7 @@
           if (run.running || !inBatch(run.turn)) continue;
           const state = run.failed ? (run.interrupted ? 'ended' : 'failed') : turnClosed(turns, run.turn) ? 'done' : 'idle';
           if (state === 'idle') continue;
+          anonymous += 1;
           agents.push({
             id: 'call:' + run.id,
             label: run.argName || run.receiptName || run.name,
@@ -933,7 +949,8 @@
         }
         for (const job of settledJobs) if (inBatch(turnAt(turns, job.startedAt))) jobs.push(job);
         if (archiveAgents.length > 0 || archiveRuns.length > 0) archived = true;
-        return { agents, runs, jobs, archiveAgents, archiveRuns, archived, runningRuns };
+        const total = children.length + workflowRuns.length + jobs.length + anonymous;
+        return { agents, runs, jobs, archiveAgents, archiveRuns, archived, runningRuns, total };
       }
 
       // 结束态 → ZCode 的 ActivityResult；未知状态按「已停止」计，不默认当成功。
@@ -980,7 +997,10 @@
         if (liveCount > 0) return { mode: 'live', label: 'activity.running', count: liveCount, avatars: running, ...turn };
         const avatars = pickAvatars(scope.agents.concat(scope.archiveAgents));
         if (failedCount > 0) return { mode: 'summary', label: 'activity.failed', count: failedCount, avatars, ...turn };
-        if (completedCount > 0) return { mode: 'summary', label: 'activity.completed', count: completedCount, avatars, ...turn };
+        if (completedCount > 0) {
+          const total = scope.total > completedCount ? scope.total : undefined;
+          return { mode: 'summary', label: 'activity.completed', count: completedCount, total, avatars, ...turn };
+        }
         if (stoppedCount > 0) return { mode: 'summary', label: 'activity.stopped', count: stoppedCount, avatars, ...turn };
         // 只剩历史目录（ZCode hasHistoryEntry）：已完成 0。没有可打开的目录（仅终端历史）就不画。
         if (scope.archived && canNavigate) return { mode: 'summary', label: 'activity.completed', count: 0, avatars, ...turn };
@@ -2124,7 +2144,6 @@
       const QUOTA_BACKOFF_MS = [30_000, 60_000, 120_000, 300_000];
       const QUOTA_INITIAL = { snap: null, error: null, absent: null, loading: false };
 
-      /** 已用比例的色彩阈值（本插件自定，不是 ZCode 的）：<60 绿、60–85 黄、≥85 红。 */
       function quotaTone(used) {
         return used >= 85 ? 'error' : used >= 60 ? 'warn' : 'ok';
       }
@@ -2135,9 +2154,9 @@
       function isFiveHourLimit(limit) {
         return isQuotaTokenWindow(quotaLimitType(limit)) && Number(limit.unit) === 3 && Number(limit.number) === 5;
       }
-      /** 每周：同类型 + unit 6。 */
       function isWeeklyLimit(limit) {
-        return isQuotaTokenWindow(quotaLimitType(limit)) && Number(limit.unit) === 6;
+        return isQuotaTokenWindow(quotaLimitType(limit)) && Number(limit.unit) === 6 &&
+          (limit.number === undefined || Number(limit.number) === 1);
       }
       /** 工具（月）：TIME_LIMIT + unit 5（月）+ number 1。 */
       function isToolLimit(limit) {
@@ -2321,7 +2340,22 @@
       }
 
 
-      /** 面板里的一行：标签 | 大号已用百分比，细进度条，重置时间（5 小时给 HH:mm，周 / 工具给「M月D日」）。 */
+      function quotaRings(rows) {
+        const rings = ['fiveHour', 'weekly'].flatMap(kind => {
+          const matches = rows.filter(row => row.kind === kind);
+          if (matches.length !== 1 || matches[0].usedPct === null) return [];
+          const used = matches[0].usedPct;
+          const circle = { cx: 12, cy: 12, r: kind === 'weekly' ? 6.1 : 9.9 };
+          return [h('g', { key: kind, className: 'dsc-quota-ring', 'data-kind': kind, 'data-tone': quotaTone(used) },
+            h('circle', { ...circle, opacity: 0.24 }),
+            used > 0 ? h('circle', { ...circle, className: 'dsc-quota-arc', pathLength: 100, strokeDasharray: 100, strokeDashoffset: 100 - used, strokeLinecap: 'round' }) : null,
+          )];
+        });
+        if (!rings.length) return null;
+        return h('svg', { width: 20, height: 20, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 3, 'aria-hidden': true },
+          h('g', { transform: 'rotate(-90 12 12)' }, rings));
+      }
+
       function quotaRow({ id, label, usage, when, t }) {
         const tone = usage.usedPct === null ? undefined : quotaTone(usage.usedPct);
         return h(
@@ -2333,7 +2367,7 @@
             h('span', { className: 'dsc-quota-label' }, label),
             h('span', { className: 'dsc-quota-value', 'data-tone': tone }, usage.usedPct === null ? '--' : usage.usedPct === 100 ? t('quota.exhausted') + ' 100%' : usage.usedPct + '%'),
           ),
-          h('div', { className: 'dsc-quota-bar' }, h('div', { className: 'dsc-quota-fill', 'data-tone': tone, style: { width: (usage.usedPct ?? 0) + '%' } })),
+          h('div', { className: 'dsc-quota-bar' }, h('div', { className: 'dsc-quota-fill', 'data-kind': usage.kind, 'data-tone': tone, style: { width: (usage.usedPct ?? 0) + '%' } })),
           usage.resetAt === null ? null : h('div', { className: 'dsc-quota-reset' }, t('quota.resetsAt', { time: when(usage.resetAt) })),
         );
       }
@@ -2368,21 +2402,23 @@
           h(
             'div',
             { className: 'dsc-quota-head' },
+            quotaRings(rows),
             h('span', { className: 'dsc-title' }, t('quota.title')),
-            // 套餐档位原样，只是首字母大写（pro → Pro）。
-            level ? h('span', { key: 'level', className: 'dsc-badge' }, level.charAt(0).toUpperCase() + level.slice(1)) : null,
-            h(
-              'button',
-              {
-                type: 'button',
-                className: 'dsc-quota-refresh',
-                title: t('quota.refresh'),
-                'aria-label': t('quota.refresh'),
-                'aria-disabled': busy ? 'true' : undefined,
-                'data-busy': busy ? 'true' : undefined,
-                onClick: onRefresh,
-              },
-              ICON.refresh(),
+            h('div', { className: 'dsc-quota-actions' },
+              level ? h('span', { key: 'level', className: 'dsc-badge' }, level.charAt(0).toUpperCase() + level.slice(1)) : null,
+              h(
+                'button',
+                {
+                  type: 'button',
+                  className: 'dsc-quota-refresh',
+                  title: t('quota.refresh'),
+                  'aria-label': t('quota.refresh'),
+                  'aria-disabled': busy ? 'true' : undefined,
+                  'data-busy': busy ? 'true' : undefined,
+                  onClick: onRefresh,
+                },
+                ICON.refresh(),
+              ),
             ),
           ),
           status,
@@ -2472,40 +2508,12 @@
       const NOOP = () => {};
 
       function createForeignSlots(ctx) {
-        const injectCache = typeof WeakMap === 'function' ? new WeakMap() : null;
-        const tCache = new Map();
-        const bindT = (ns) => {
-          if (typeof ns !== 'string' || ns === '') return undefined;
-          if (!tCache.has(ns)) {
-            let bound;
-            try {
-              bound = ctx.locale.bind(ns);
-            } catch (error) {
-              bound = undefined;
-            }
-            tCache.set(ns, bound);
-          }
-          return tCache.get(ns);
-        };
         const injected = (entry, sessionId) => {
-          const inject = typeof entry.inject === 'function' ? entry.inject : entry.options && entry.options.inject;
+          const inject = entry.inject ?? entry.options?.inject;
           if (typeof inject !== 'function') return {};
-          let bySession = injectCache ? injectCache.get(entry) : undefined;
-          if (!bySession) {
-            bySession = new Map();
-            if (injectCache) injectCache.set(entry, bySession);
-          }
-          let out = bySession.get(sessionId);
-          if (!out) {
-            const face = inject(sessionId) || {};
-            const { hooks, keyedHooks, ...rest } = face;
-            out = rest;
-            if (hooks && typeof hooks === 'object') {
-              for (const name of Object.keys(hooks)) {
-                out['use' + name.charAt(0).toUpperCase() + name.slice(1)] = observableHookOf(hooks[name]);
-              }
-            }
-            bySession.set(sessionId, out);
+          const { hooks, keyedHooks, ...out } = inject(sessionId) || {};
+          for (const name of Object.keys(hooks ?? {})) {
+            out['use' + name.charAt(0).toUpperCase() + name.slice(1)] = observableHookOf(hooks[name]);
           }
           return out;
         };
@@ -2533,8 +2541,10 @@
             }
           },
           props(entry, sessionId) {
-            const t = bindT(entry.locale ?? (entry.options && entry.options.locale));
-            return t === undefined ? injected(entry, sessionId) : { ...injected(entry, sessionId), t };
+            const props = injected(entry, sessionId);
+            const ns = entry.locale ?? entry.options?.locale;
+            if (ns && ctx.locale) props.t = ctx.locale.bind(ns);
+            return props;
           },
         };
       }
@@ -2572,6 +2582,11 @@
         return out;
       }
 
+      function ForeignEntry({ foreign, entry, base, owner }) {
+        const props = useMemo(() => foreign.props(entry, base.sessionId), [foreign, entry, base.sessionId]);
+        return h(entry.component, { ...standardPropsOf(base), ...props, ...owner });
+      }
+
       function renderForeign(foreign, entry, base, owner, fallback, index) {
         const Component = entry && entry.component;
         if (typeof Component !== 'function' && !(Component && typeof Component === 'object')) return fallback ?? null;
@@ -2580,95 +2595,29 @@
         return h(
           ForeignBoundary,
           { key, fallback: fallback ?? null },
-          h(Component, { ...standardPropsOf(base), ...foreign.props(entry, base.sessionId), ...owner }),
+          h(ForeignEntry, { foreign, entry, base, owner }),
         );
       }
 
-      // ------------------------------------------------------------------
-      // Vendor marks for the provider rail. Simple geometric marks drawn here
-      // (no third-party logo assets are bundled); unknown providers get a monogram.
-      // ------------------------------------------------------------------
-
-      const VENDORS = [
-        { test: /deepseek/, kind: 'deepseek', color: '#4D6BFE' },
-        { test: /antigravity|\bagy\b|agy-|gemini|google|vertex/, kind: 'gemini', color: '#4796E3' },
-        { test: /anthropic|claude/, kind: 'claude', color: '#D97757' },
-        { test: /openai|codex|gpt|azure/, kind: 'openai' },
-        { test: /moonshot|kimi/, kind: 'moon' },
-        { test: /zhipu|glm|z\.?ai|bigmodel/, kind: 'zai', color: '#3859FF' },
-        { test: /qwen|tongyi|dashscope|aliyun|alibaba|bailian/, kind: 'qwen', color: '#615CED' },
-        { test: /xiaomi|mimo/, kind: 'mi', color: '#FF6900' },
-        { test: /minimax/, kind: 'minimax', color: '#E2167E' },
-        { test: /\bxai\b|x-ai|grok/, kind: 'xai' },
-        { test: /openrouter/, kind: 'openrouter', color: '#6566F1' },
-        { test: /ollama|lm-?studio|llama|local/, kind: 'local' },
-      ];
-
-      let fishLogo = null;
+      let primitives;
       try {
-        const primitives = require('@deepseek-ai/dsh-client-ui-primitives');
-        if (primitives && typeof primitives.FISH_LOGO_PATH === 'string') {
-          fishLogo = { path: primitives.FISH_LOGO_PATH, viewBox: primitives.FISH_LOGO_VIEWBOX || '0 0 24 24' };
-        }
-      } catch (error) {
-        fishLogo = null;
-      }
-
-      function vendorOf(id, name) {
-        const text = (String(id || '') + ' ' + String(name || '')).toLowerCase();
-        return VENDORS.find((vendor) => vendor.test.test(text)) || null;
-      }
-
-      function vendorGlyph(kind) {
-        const S = { fill: 'none', stroke: 'currentColor', strokeLinecap: 'round', strokeLinejoin: 'round' };
-        const box = (children, viewBox) => h('svg', { viewBox: viewBox || '0 0 24 24', width: 16, height: 16, 'aria-hidden': true, focusable: false }, children);
-        switch (kind) {
-          case 'deepseek':
-            if (fishLogo) return box([h('path', { key: 'p', d: fishLogo.path, fill: 'currentColor' })], fishLogo.viewBox);
-            return null;
-          case 'gemini':
-            return box([h('path', { key: 'p', fill: 'currentColor', d: 'M12 2c.55 5.3 4.7 9.45 10 10-5.3.55-9.45 4.7-10 10-.55-5.3-4.7-9.45-10-10 5.3-.55 9.45-4.7 10-10z' })]);
-          case 'claude': {
-            const rays = [];
-            for (let index = 0; index < 12; index += 1) {
-              const angle = (Math.PI * 2 * index) / 12;
-              const outer = index % 2 === 0 ? 10 : 7.5;
-              rays.push(h('path', { key: index, ...S, strokeWidth: 2.2, d: 'M' + (12 + 2.6 * Math.cos(angle)).toFixed(2) + ' ' + (12 + 2.6 * Math.sin(angle)).toFixed(2) + 'L' + (12 + outer * Math.cos(angle)).toFixed(2) + ' ' + (12 + outer * Math.sin(angle)).toFixed(2) }));
-            }
-            return box(rays);
-          }
-          case 'openai':
-            return box([0, 60, 120].map((deg) => h('ellipse', { key: deg, ...S, strokeWidth: 1.7, cx: 12, cy: 12, rx: 4.2, ry: 9, transform: 'rotate(' + deg + ' 12 12)' })));
-          case 'moon':
-            return box([h('path', { key: 'p', fill: 'currentColor', d: 'M14.5 3a9 9 0 1 0 6.6 14.9A7.4 7.4 0 0 1 14.5 3z' })]);
-          case 'zai':
-            return box([h('path', { key: 'p', ...S, strokeWidth: 2.4, d: 'M6 6.5h12L6 17.5h12' })]);
-          case 'qwen':
-            return box([h('path', { key: 'p', ...S, strokeWidth: 2, d: 'M12 3l7.8 4.5v9L12 21l-7.8-4.5v-9z' }), h('path', { key: 'q', ...S, strokeWidth: 2, d: 'M12 8.5v7M8.8 10.2l6.4 3.6M15.2 10.2l-6.4 3.6' })]);
-          case 'mi':
-            return box([h('path', { key: 'p', ...S, strokeWidth: 2.2, d: 'M5.5 17V8.5h7.2a2.3 2.3 0 0 1 2.3 2.3V17M10.2 17v-5M18.5 8.5V17' })]);
-          case 'minimax':
-            return box([h('path', { key: 'p', ...S, strokeWidth: 2.2, d: 'M4 13v-2M8 17V7M12 20V4M16 16V8M20 13v-2' })]);
-          case 'xai':
-            return box([h('path', { key: 'p', ...S, strokeWidth: 2.2, d: 'M5 5l14 14M19 5l-5.5 5.5M10.5 13.5L5 19' })]);
-          case 'openrouter':
-            return box([h('path', { key: 'p', ...S, strokeWidth: 2, d: 'M3 12h6l5-5h6M9 12l5 5h6M17 4.5L20 7l-3 2.5M17 14.5l3 2.5-3 2.5' })]);
-          case 'local':
-            return box([h('rect', { key: 'r', ...S, strokeWidth: 2, x: 3.5, y: 4.5, width: 17, height: 12, rx: 2 }), h('path', { key: 'p', ...S, strokeWidth: 2, d: 'M9 20h6M12 16.5V20' })]);
-          default:
-            return null;
-        }
+        primitives = require('@deepseek-ai/dsh-client-ui-primitives');
+      } catch {
+        primitives = undefined;
       }
 
       function VendorLogo({ id, name }) {
-        const vendor = vendorOf(id, name);
-        const glyph = vendor ? vendorGlyph(vendor.kind) : null;
-        const label = String(name || id || '?').trim();
-        return h(
-          'span',
-          { className: 'dsc-vlogo', 'data-vendor': vendor ? vendor.kind : 'other', style: vendor && vendor.color ? { '--dsc-vc': vendor.color } : undefined, 'aria-hidden': true },
-          glyph || h('span', { className: 'dsc-vlogo-letter' }, label.charAt(0).toUpperCase()),
-        );
+        const vendor = providerLogos.resolve(id, name);
+        let glyph;
+        if (vendor?.kind === 'deepseek' && primitives?.FishLogo) {
+          glyph = h(primitives.FishLogo, { size: 21 });
+        } else if (vendor?.src) {
+          const maskImage = 'url(data:image/svg+xml;base64,' + vendor.src + ')';
+          glyph = h('span', { className: 'dsc-vlogo-mask', style: { maskImage } });
+        } else {
+          glyph = providerLogos.initials(name || id);
+        }
+        return h('span', { className: 'dsc-vlogo', 'data-vendor': vendor?.kind ?? 'other', 'aria-hidden': true }, glyph);
       }
 
       // ------------------------------------------------------------------
@@ -2754,6 +2703,60 @@
             h(QuotaPanel, { quota, t, lang, onRefresh: () => void quota.refresh(true), onClose: NOOP, onEnter: NOOP, onLeave: NOOP })),
           host,
         );
+      }
+
+      function TeamSwitch({ useProjection, controls, owner }) {
+        const { selectTeamMode, requestDisableConfirmation, t } = controls;
+        const mode = useProjection('agentTeam');
+        const selection = useProjection('modelSelection');
+        const [pending, setPending] = useState(false);
+        if (mode === undefined) return null;
+        const disabled = owner.locked || pending || selection === undefined;
+        const select = async enabled => {
+          if (disabled) return;
+          if (!enabled && selection.lastUsed !== null) {
+            owner.dismiss();
+            requestDisableConfirmation();
+            return;
+          }
+          setPending(true);
+          try {
+            const failure = await selectTeamMode(enabled);
+            if (failure !== null) owner.reportFailure(t('mode.failed', { message: failure }));
+          } catch (error) {
+            owner.reportFailure(t('mode.failed', { message: error instanceof Error ? error.message : String(error) }));
+          } finally {
+            setPending(false);
+          }
+        };
+        const label = t('command.title');
+        const description = t('mode.description');
+        return h('div', { className: 'dsc-team-row' },
+          h('span', { className: 'dsc-team-label' },
+            h('span', null, label),
+            h(primitives.Tooltip, { label: description, side: 'top', delayMs: 300, maxWidth: 300, portal: true, openOnClick: true },
+              h(primitives.Button, { variant: 'ghost', size: 'sm', className: 'dsc-team-info', 'aria-label': description },
+                h(primitives.IconInfoOutlineRegular, { size: 11, 'aria-hidden': true })))),
+          h(primitives.Switch, { className: 'dsc-team-switch', checked: mode.enabled, disabled, label, onChange: select }));
+      }
+
+      function TeamOption({ foreign, pane, base, owner, fallback }) {
+        const { sessionId, useSession, useSessions, useProjection } = base;
+        const addressedChild = useSession(snapshot => snapshot.subagent !== null);
+        const listedChild = useSessions(state => state.byId[sessionId]?.origin === 'subagent');
+        const controls = useMemo(() => foreign.props(pane, sessionId), [foreign, pane, sessionId]);
+        if (addressedChild || listedChild) return null;
+        if (typeof controls.selectTeamMode !== 'function' || typeof controls.requestDisableConfirmation !== 'function' || typeof controls.t !== 'function') return fallback;
+        return h(TeamSwitch, { useProjection, controls, owner });
+      }
+
+      function renderModelOption(foreign, entry, base, owner, index) {
+        const fallback = renderForeign(foreign, entry, base, owner, null, index);
+        if (entry.options?.id !== 'agent-team' || entry.locale !== 'agent-team') return fallback;
+        const pane = foreign.entries('conversation.input.model.pane').find(item => item.options?.key === 'agent-team' && item.locale === 'agent-team');
+        if (!pane || !primitives?.Switch || !primitives.Tooltip || !primitives.Button || !primitives.IconInfoOutlineRegular) return fallback;
+        return h(ForeignBoundary, { key: 'agent-team:' + base.sessionId, fallback },
+          h(TeamOption, { foreign, pane, base, owner, fallback }));
       }
 
       function ModelSeat(props) {
@@ -2943,7 +2946,7 @@
           if (entries.length === 0) return null;
           const owner = { ...menuControls, openPane };
           return h('div', { className: 'dsc-modelpop-options', role: 'group' },
-            entries.map((entry, index) => renderForeign(foreign, entry, props, owner, null, index)));
+            entries.map((entry, index) => renderModelOption(foreign, entry, props, owner, index)));
         }
         function renderPaneView() {
           const entry = foreign ? foreign.entries('conversation.input.model.pane').find((item) => item.options && item.options.key === pane.key) : undefined;
@@ -3022,7 +3025,7 @@
                         title: providerName(group) + ' · ' + t('model.count', { count: group.models.length }),
                         'aria-label': providerName(group),
                       },
-                      h(VendorLogo, { id: group.id, name: group.name }),
+                      h(VendorLogo, { id: group.id, name: providerName(group) }),
                     ),
                   ),
                 ),
@@ -3091,8 +3094,6 @@
                       : null,
                   )
                 : null,
-              // Native model-menu options (agent team summary, pstack workflow switch…),
-              // after model and reasoning controls exactly like the stock menu.
               renderOptionRows(),
               errorText ? h('div', { className: 'dsc-modelpop-error', role: 'alert' }, errorText) : null,
             ),
@@ -3611,7 +3612,7 @@
         }
 
         const label = t(activity.label);
-        const capsuleLabel = t('activity.aria', { label, count: activity.count });
+        const capsuleLabel = t(activity.total === undefined ? 'activity.aria' : 'activity.ariaTotal', { label, count: activity.count, total: activity.total });
         // 外层不包盒子：出场 / 退场的动画盒由 Presence 提供（见 StatusRow）。
         return h(
           React.Fragment,
@@ -3625,7 +3626,7 @@
             title,
             icon: activity.avatars.length > 0 ? h(AvatarStack, { agents: activity.avatars }) : ICON.pulse(),
             text: label,
-            count: activity.count,
+            count: activity.total === undefined ? activity.count : activity.count + ' / ' + activity.total,
             'data-mode': mode,
           }),
           h(Popover, { key: 'popover', open, anchorRef, onClose, label: title }, body, directories),
@@ -4137,11 +4138,6 @@
               } catch (error) {
                 /* 目标不可用时静默：目录行保持可展开，再点一次即可 */
               }
-            },
-            agentTeamsSetEnabled(targetSessionId, enabled) {
-              const teams = services.remote?.agentTeams;
-              if (!teams || typeof teams.setEnabled !== 'function') return { ok: false, error: { message: 'agentTeams service unavailable' } };
-              return teams.setEnabled(targetSessionId, enabled);
             },
           };
 

@@ -6760,16 +6760,6 @@ function createYieldGuard(deps) {
           };
         }
 
-        // ACP Bridge: the page is a tab inside the merged settings section, not a
-        // section of its own. The outer bundle collects it here.
-        if (typeof window.__DSH_ACP_BRIDGE_UI__ !== 'undefined') {
-          window.__DSH_ACP_BRIDGE_UI__.push({
-            id: 'islands-ui',
-            Component: IslandsSettingsPage,
-            Icon: IslandsSectionIcon,
-          });
-        }
-
         if (isForced()) {
           shellStructure = detectStructure();
           setCompat({ status: 'ok', missing: [], forced: true, version: shellVersion, structure: shellStructure });

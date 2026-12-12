@@ -66,7 +66,7 @@ function reactStub() {
 export async function mountClientBundle(file, options = {}) {
   const source = await (await import('node:fs/promises')).readFile(file, 'utf8');
   const code = options.inspectZui
-    ? source.replace('function parseQuota(payload)', 'window.inspectZui = { parseQuota, QuotaPanel, orderProviders, makeT }; function parseQuota(payload)')
+    ? source.replace('function parseQuota(payload)', 'window.inspectZui = { parseQuota, QuotaPanel, orderProviders, makeT, scopeActivity, deriveActivity, createForeignSlots, renderForeign, renderModelOption, VendorLogo }; function parseQuota(payload)')
     : source;
 
   const document = {
@@ -205,8 +205,8 @@ export async function mountClientBundle(file, options = {}) {
         // registration it made.
         return () => { for (const record of owned) { record.disposed = true; record.live = false; } };
       },
-      register: (entry) => {
-        const record = { slot: 'direct', inject: entry?.inject, name: entry?.name ?? null, id: entry?.id ?? null, key: entry?.key ?? null, live: true, disposed: false };
+      register: (entry, Component) => {
+        const record = { Component, slot: 'direct', inject: entry?.inject, name: entry?.name ?? null, id: entry?.id ?? null, key: entry?.key ?? null, live: true, disposed: false };
         registered.push(record);
         // A register made while an inject callback runs belongs to that
         // callback's disposer, exactly like the real loader.
