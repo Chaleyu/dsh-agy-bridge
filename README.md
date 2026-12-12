@@ -66,24 +66,28 @@ agy acp --stdio  ←→  LoopbackMcpBridge (127.0.0.1, 随机 Token)
 
 ## 构建与安装
 
+GitHub 仓库名为 `dsh-agy-bridge`，安装后的包名和命令均为 `dsh-acp-bridge`。支持版本见[兼容性说明](docs/compatibility.md)。
+
+The GitHub repository is `dsh-agy-bridge`. The installed package and CLI are both named `dsh-acp-bridge`. Supports DSH `>=0.2.3-alpha.2 <0.3.0-0`. See [compatibility](docs/compatibility.md).
+
 ```bash
-cd dsh-acp-bridge
+cd dsh-agy-bridge
 pnpm install
 pnpm build
 ```
 
-构建产物在 `dist/`，并且**已纳入版本控制范围**（`.gitignore` 不再忽略它）。因此从本地目录或 GitHub 直接安装时，目标机不需要再安装 TypeScript 或执行构建。兼容 DSH `>= 0.2.3-alpha.2`（构建使用 `0.2.3-alpha.3` 类型；peer 范围同时接受运行中的 `0.2.3-alpha.2`）。
+构建产物在 `dist/`，并且**已纳入版本控制范围**（`.gitignore` 不再忽略它）。因此从本地目录或 GitHub 直接安装时，目标机不需要再安装 TypeScript 或执行构建。兼容 DSH `>=0.2.3-alpha.2 <0.3.0-0`（构建使用 `0.2.3-alpha.3` 类型；peer 范围同时接受运行中的 `0.2.3-alpha.2`）。
 
 **从 GitHub 安装**（仓库已提交 `dist/`，无需允许构建脚本）：
 
 ```bash
-dsh plugin --profile desktop add github:Chaleyu/dsh-acp-bridge
+dsh plugin --profile desktop add github:Chaleyu/dsh-agy-bridge
 ```
 
 生产环境建议固定 commit，避免后续推送改变实际运行的代码：
 
 ```bash
-dsh plugin --profile desktop add github:Chaleyu/dsh-acp-bridge#<commit-sha>
+dsh plugin --profile desktop add github:Chaleyu/dsh-agy-bridge#<commit-sha>
 ```
 
 本地开发使用链接安装：
@@ -117,7 +121,7 @@ dsh plugin --profile desktop remove dsh-sessions-manager
 dsh plugin --profile desktop remove dsh-islands-ui
 
 # 2. 安装合并版
-dsh plugin --profile desktop add github:Chaleyu/dsh-acp-bridge
+dsh plugin --profile desktop add github:Chaleyu/dsh-agy-bridge
 # 或 npm / tarball
 # dsh plugin --profile desktop add dsh-acp-bridge@0.2.0
 ```

@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, chore/acp-bridge-identity]
   pull_request:
   workflow_call:
     inputs:
@@ -38,13 +38,15 @@ jobs:
         run: pnpm typecheck
       - name: Test and build
         run: pnpm test
-      - name: Check committed dist
+      - name: Check committed build outputs
         run: |
-          if ! git diff --exit-code -- dist; then
-            echo "::error::dist/ is stale; run pnpm build and commit dist/"
+          if [ -n "$(git status --porcelain -- dist client.js)" ]; then
+            echo "::error::Run pnpm build and commit dist/ and client.js"
             exit 1
           fi
-      - name: Pack dry run
-        run: npm pack --dry-run --json --cache /tmp/agy-bridge-npm-cache > /tmp/agy-bridge-pack.json
       - name: Verify package contents
-        run: node scripts/verify-pack.mjs /tmp/agy-bridge-pack.json
+        run: |
+          mkdir -p .tmp
+          trap 'unlink .tmp/pack.json' EXIT
+          npm pack --dry-run --json > .tmp/pack.json
+          node scripts/verify-pack.mjs .tmp/pack.json
