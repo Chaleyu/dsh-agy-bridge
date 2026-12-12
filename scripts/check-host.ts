@@ -36,7 +36,7 @@ async function checkHost(version: string, revision: string) {
     assert.equal(evaluatePluginCompatibility(plugin), undefined);
     assert.equal(typeof (await load('dsh-acp-bridge')).apply, 'function');
     console.log('Loaded', plugin.name, plugin.version, 'on DSH', version);
-    for (const file of ['test', 'src', 'client', 'vendor', 'scripts/client-options.ts', 'tsconfig.json']) cpSync(file, join(workspace, file), { recursive: true });
+    for (const file of ['test', 'src', 'client', 'vendor', 'scripts/client-options.ts', 'scripts/bump-version.ts', '.githooks/pre-commit', 'tsconfig.json']) cpSync(file, join(workspace, file), { recursive: true });
     for (const file of ['dist', 'client.js', 'package.json']) {
       cpSync(join(workspace, 'node_modules/dsh-acp-bridge', file), join(workspace, file), { recursive: true });
     }

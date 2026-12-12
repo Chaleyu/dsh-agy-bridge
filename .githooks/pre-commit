@@ -1,0 +1,5 @@
+#!/bin/sh
+set -eu
+node="$HOME/.dsh/dsh-runtimes/dsh-primary-runtime/dependencies/node/bin/node"
+if [ ! -x "$node" ]; then node=node; fi
+exec "$node" --experimental-strip-types scripts/bump-version.ts

@@ -1,0 +1,47 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import test from 'node:test';
+
+test('version bumps once per staged batch and preserves unstaged edits and explicit releases', t => {
+  mkdirSync('.tmp', { recursive: true });
+  const cwd = mkdtempSync(resolve('.tmp/version-'));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const env = { ...process.env };
+  for (const key of Object.keys(env)) if (key.startsWith('GIT_')) delete env[key];
+  const options = { cwd, env, encoding: 'utf8', stdio: 'pipe' } as const;
+  const git = (...args: string[]) => execFileSync('git', ['-c', 'core.hooksPath=/dev/null', ...args], options);
+  const bump = () => execFileSync(process.execPath, ['--experimental-strip-types', resolve('scripts/bump-version.ts')], options);
+  const file = resolve(cwd, 'package.json');
+  git('init', '-q');
+  writeFileSync(file, '{"version":"1.2.9"}');
+  const sample = resolve(cwd, 'sample');
+  writeFileSync(sample, 'before');
+  git('add', 'sample', 'package.json');
+  git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', '-c', 'commit.gpgSign=false', 'commit', '-qm', 'Initial');
+  mkdirSync(resolve(cwd, 'scripts'));
+  copyFileSync('scripts/bump-version.ts', resolve(cwd, 'scripts/bump-version.ts'));
+  const commit = (...args: string[]) => git('-c', 'core.hooksPath=' + resolve('.githooks'), '-c', 'user.name=Fixture',
+    '-c', 'user.email=fixture@example.invalid', '-c', 'commit.gpgSign=false', 'commit', '-qm', 'Batch', ...args);
+  writeFileSync(sample, 'after');
+  assert.throws(() => commit('--only', 'sample'), /commit without path arguments/);
+  assert.equal(readFileSync(file, 'utf8'), '{"version":"1.2.9"}');
+  bump();
+  assert.equal(git('diff', '--cached'), '');
+  writeFileSync(file, '{"version":"1.2.9","staged":true}');
+  git('add', 'package.json');
+  writeFileSync(file, '{"version":"1.2.9","unstaged":true}');
+  bump();
+  bump();
+  assert.equal(git('show', ':package.json'), '{"version":"1.2.10","staged":true}');
+  assert.equal(readFileSync(file, 'utf8'), '{"version":"1.2.10","unstaged":true}');
+  git('add', 'sample');
+  commit();
+  assert.equal(git('show', 'HEAD:package.json'), '{"version":"1.2.10","staged":true}');
+  assert.equal(git('diff', '--cached'), '');
+  writeFileSync(file, '{"version":"2.0.0"}');
+  git('add', 'package.json');
+  bump();
+  assert.equal(git('show', ':package.json'), '{"version":"2.0.0"}');
+});

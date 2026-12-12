@@ -123,6 +123,6 @@ Complete ALL of these before ANY commit:
 
 ## Releasing
 
-- Version X.Y.Z.
+- Version X.Y.Z. Increment the patch once per change batch unless an explicit version is staged. After staging the batch, run `node --experimental-strip-types scripts/bump-version.ts` before the final build and tests. The local `.githooks/pre-commit` repeats this check without incrementing twice. Enable it on new clones with `git config --local core.hooksPath .githooks` if no existing hook manager is configured.
 - Review all the commits and changes since the last tagged release; mention resolved issues in the release notes.
 - Releases are cut by tagging: `git tag vX.Y.Z && gh release create vX.Y.Z`; distribute the `npm pack` tarball through `scripts/install-local.ts` until the package is published.
