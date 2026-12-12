@@ -52,7 +52,7 @@ export type Summaries = Record<
   { title?: string; running?: boolean; projectionValues?: { subagentTiming?: Timing } }
 >;
 export type Statuses = Map<string, { running?: boolean }>;
-export type AgentEntry = { id: string; label?: string; mode?: string; createdAt?: number };
+export type AgentEntry = { id: string; name?: string; label?: string; mode?: string; createdAt?: number };
 export type Agent = AgentEntry & {
   createdAt: number;
   label: string;
@@ -117,3 +117,37 @@ export type Workflow = { name: string; turn?: number; status: string; phases?: {
 export type Account = Store<number> & { usageUrl?: string; load?: Load; refreshes: Store<number> };
 export type Models = { directoryFor(sessionId: string): { store: Store<Directory> } };
 export type AccountState = { view?: { status: string; links?: { usageUrl?: string } }; failed?: boolean };
+
+export type Projections = Record<string, { values?: {
+  subagentCatalog?: AgentEntry[];
+  modelSelection?: { next?: Selection | null; lastUsed?: Selection | null };
+} }>;
+export type SessionView = { byId: Summaries; projectionsBySession: Projections };
+export type ToolReceipt = { kind?: string; name?: string; childId?: string; subagentId?: string; runId?: string };
+export type ToolBlock = {
+  args?: { text(key: string): string | undefined };
+  meta?: ToolReceipt;
+  name?: string;
+  kind?: string;
+  time?: number;
+  callTime?: number | null;
+  callId?: string;
+  call?: { name: string; argsRaw: string } | null;
+  argsRaw?: string;
+  arguments?: string;
+  turn?: number;
+  isError?: boolean;
+  error?: { code?: string };
+  content?: readonly { type: string; text?: string }[];
+};
+export type CardProps = {
+  sessionId: string;
+  toolName: string;
+  phase: 'preparing' | 'start' | 'result';
+  block: ToolBlock;
+  lang: string;
+  t?: Translate;
+  useSessions?<T>(select: (state: SessionView) => T): T;
+  useSessionStatus?<T>(select: (state: Statuses) => T): T;
+  useDisclosure?(): { expanded: boolean; toggle(): void };
+};

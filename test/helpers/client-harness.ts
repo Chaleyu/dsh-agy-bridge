@@ -30,8 +30,9 @@ type Inspect = {
   QuotaButton(props: SlotProps): ElementStub;
   makeT(t: Translate | null, lang: string): Translate;
   orderProviders(groups: Group[], query: string, name: (group: Group) => string): Group[];
-  scopeActivity(input: object): object;
-  deriveActivity(input: object): { count: number; total?: number; label: string };
+  selectActivity(input: object): { toolRuns: object[] };
+  scopeActivity(input: object): { agents: { id: string; state: string }[] };
+  deriveActivity(input: object): { count: number; total?: number; label: string; avatars: object[]; running?: object[] };
   createForeignSlots(scope: object): object;
   renderForeign(foreign: object, entry: object, base: object, owner: object): ElementStub;
   renderModelOption(foreign: object, entry: object, base: object, owner: object, index: number): ElementStub;
@@ -74,7 +75,7 @@ function requireModule(name: string) {
 export async function mountClientBundle(file: URL, options: Options = {}) {
   const source = await readFile(file, 'utf8');
   const code = options.inspectZui
-    ? source.replace('function parseQuota(payload)', 'window.inspectZui = { parseQuota, QuotaPanel, QuotaButton, orderProviders, makeT, scopeActivity, deriveActivity, createForeignSlots, renderForeign, renderModelOption, VendorLogo }; function parseQuota(payload)')
+    ? source.replace('function parseQuota(payload)', 'window.inspectZui = { parseQuota, QuotaPanel, QuotaButton, orderProviders, makeT, selectActivity, scopeActivity, deriveActivity, createForeignSlots, renderForeign, renderModelOption, VendorLogo }; function parseQuota(payload)')
     : source;
   const document = {
     head: { appendChild: noop, querySelectorAll: () => [] },

@@ -18,6 +18,11 @@ const foregroundSchema = {
   },
 } as const;
 
+function receiptMeta(_args: unknown, value: { kind: 'foreground'; runId: string } | { kind: 'continuable'; subagentId: string }): JsonValue {
+  if (value.kind === 'foreground') return { kind: value.kind, runId: value.runId };
+  return { kind: value.kind, subagentId: value.subagentId };
+}
+
 function outputValueText(values: JsonValue[]): string {
   return values
     .filter(
@@ -155,6 +160,7 @@ export function registerAgySubagentTool(ctx: Context, options: SubagentToolOptio
               foregroundSchema,
             ],
           },
+          presentationMeta: receiptMeta,
           render: (_args, value) => [{
             type: 'text',
             text:
@@ -265,6 +271,7 @@ export function bindAcpSubagentTool(ctx: Context, limiter: Semaphore, settings: 
       },
       output: {
         schema: foregroundSchema,
+        presentationMeta: receiptMeta,
         render: (_args, value) => [{ type: 'text', text: outputValueText(value.output) }],
       },
       isConcurrencySafe: () => true,

@@ -27,6 +27,9 @@ Single source of truth for the host and client contracts of dsh-acp-bridge. Keep
 - dsh-zui 0.7.2 base `3f9df3de4ea5f4b289b9116258e0f198613665d6`, reviewed through [0.8.3](https://github.com/DanMo661/DSH-Zui/commit/f6f33e5db3361ffac08b739b4abe61e78151a0b1). Adopted partial completion counts and quota rings. Show rings only for unambiguous, known windows. Paired rings show usage (outer and number for 5 hours, inner for the week). Single rings show remaining quota. Keep every row in the dialog.
 - Zui 从 0.7.2 对照至 0.8.3，采用部分完成计数和额度双环。仅为数值已知且同类唯一的窗口绘制圆环。双环显示已用比例，外环和数字对应 5 小时，内环对应每周。单环显示剩余比例。弹窗保留全部明细。
 
+- The TypeScript port of the 0.8.3 status capsules uses the `todo` entry in `conversation.input.dock`. Cards use `tool.call.toolview` for `subagent`, `subagent_fork`, `subagent_acp` and `subagent_agy_ui`. Foreground results are final. Activation receipts follow the child session via its ID or the parent catalog. Notifications use `conversation.chat.node` with `turn-trigger`.
+- 0.8.3 状态胶囊的 TypeScript 移植版使用 `conversation.input.dock` 的 `todo` 入口。卡片通过 `tool.call.toolview` 接入上述四种工具。前台结果直接确定状态，后台回执按子会话 ID 或父会话目录关联真实进度。通知使用 `conversation.chat.node` 的 `turn-trigger` 入口。
+
 - The picker preserves the host `FishLogo` aspect ratio. Other icons are local monochrome masks from `@lobehub/icons-static-svg`, Simple Icons (Xiaomi) and a custom wave-shaped S for Splash. Codex uses OpenAI, Antigravity uses Gemini, Zhipu uses Z.ai, MiMo uses Xiaomi and xAI uses Grok. Unknown providers use initials.
 - 模型选择器保留宿主 `FishLogo` 的原始宽高比。其余图标使用本地单色蒙版，来源为 `@lobehub/icons-static-svg`、Simple Icons（小米）及为 Splash 自制的浪纹 S 图标。Codex 使用 OpenAI，Antigravity 使用 Gemini，智谱使用 Z.ai，MiMo 使用小米，xAI 使用 Grok。未知提供方显示名称缩写。
 

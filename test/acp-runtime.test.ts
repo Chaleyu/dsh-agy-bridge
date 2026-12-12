@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { Context } from '@deepseek-ai/cordis';
 import SubagentRuntime, { type SubagentProvider, type SubagentResult, type SubagentRun } from '@deepseek-ai/dsh-subagent';
 import ToolsService from '@deepseek-ai/dsh-tools';
-import { bindAcpSubagentTool } from '../dist/tools/subagent-tool.js';
+import { bindAcpSubagentTool, registerAgySubagentTool } from '../dist/tools/subagent-tool.js';
 import { LlmRuntime, createAssistantMessage, createToolResultMessage, type GenerateOptions } from '@deepseek-ai/dsh-llm';
 import { AgyAcpAdapter, Semaphore, resolveBridgeConfig } from '../dist/core.js';
 import { createGenericAcpDriver } from '../dist/drivers/generic.js';
@@ -498,6 +498,19 @@ async function subagentHost(t: TestContext) {
   return { ctx, opts, calls, tool, requiredTool, sync, run };
 }
 
+test('bridge cards receive only the run or child identifier and delivery kind', async t => {
+  const { ctx } = await subagentHost(t);
+  const dispose = registerAgySubagentTool(ctx, { toolName: 'subagent_agy_ui', providerId: 'agy', defaultModel: () => 'test' });
+  assert.ok(dispose);
+  t.after(dispose);
+  const project = ctx.tools.get('subagent_agy_ui')?.output?.presentationMeta;
+  assert.ok(project);
+  const background = { kind: 'continuable', subagentId: 'child' };
+  const foreground = { kind: 'foreground', runId: 'run' };
+  assert.deepEqual(project({}, background), background);
+  assert.deepEqual(project({}, { ...foreground, output: ['private'] }), foreground);
+});
+
 test('ACP delegation follows the configured provider and cancels queued and accepted calls', { timeout: 5000 }, async t => {
   const { ctx, opts, tool, requiredTool, sync, run } = await subagentHost(t);
   const config = opts.getConfig();
@@ -575,6 +588,7 @@ if (process.env.DSH_HOST_CHECK) test('official DSH ACP provider drives a fresh s
   await plugin;
   const reply = await run();
   assert.equal(reply.kind, 'foreground');
+  assert.deepEqual(requiredTool().output?.presentationMeta?.({}, reply), { kind: 'foreground', runId: reply.runId });
   const block = requiredTool().output?.render({}, reply)[0];
   assert.ok(block?.type === 'text');
   assert.equal(block.text, 'fixture reply');

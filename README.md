@@ -50,6 +50,12 @@ Settings lists mounted providers only. Antigravity is registered by default. Oth
 
 更多参数见[高级配置](docs/configuration.md)和[兼容性说明](docs/compatibility.md)。See [Advanced configuration](docs/configuration.md) and [Compatibility](docs/compatibility.md).
 
+## 状态胶囊与子智能体卡片 / Status capsules and subagent cards
+
+输入框上方的胶囊显示待办进度和活跃任务数。点击可查看子智能体、工作流和后台命令，打开子会话或停止运行中的任务。任务结束后保留摘要。展开对话中的子智能体卡片可查看任务描述、提示词和前台执行结果。
+
+The capsules above the composer show to-do progress and the active task count. Open them to inspect subagents, workflows and background commands, open a child session or stop a running task. A summary remains after completion. Expand a subagent card in the conversation to read the description, prompt and foreground output.
+
 ## 工具与权限 / Tools and permissions
 
 | 工具 / Tool | 用途 / Purpose |

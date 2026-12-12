@@ -138,6 +138,62 @@ test('sidebar follows the main model directory and resets DeepSeek wallets acros
   assert.ok(JSON.stringify(failed).includes(signedIn.view.links.usageUrl));
 });
 
+test('subagent cards follow the child session and preserve foreground output and disclosure', async () => {
+  const { registered } = await mountClientBundle(new URL('client.js', root));
+  let toggled = false;
+  const render = (tool: string, block: object, phase = 'result', running = false) => {
+    const entry = registered.find(item => item.name === 'tool.call.toolview' && item.key === tool);
+    assert.ok(entry);
+    const wrapper = entry.Component({
+      sessionId: 'parent', phase,
+      block: { args: { text: (key: string) => key === 'description' ? 'Review project' : '' }, ...block },
+      useSessions: (select: (state: object) => unknown) => select({
+        projectionsBySession: { parent: { values: { subagentCatalog: [{ id: 'child', name: 'reviewer' }] } } },
+        byId: { child: { projectionValues: { subagentTiming: { settledMs: 63000, lastTurnCompleted: true } } } },
+      }),
+      useSessionStatus: (select: (state: object) => unknown) => select(new Map([['child', { running }]])),
+      useDisclosure: () => ({ expanded: true, toggle() { toggled = true; } }),
+    });
+    return wrapper.type(wrapper.props);
+  };
+  const state = (card: ElementStub) => card.props['data-state'];
+  assert.equal(state(render('subagent', {}, 'preparing')), 'running');
+  assert.equal(state(render('subagent_fork', {}, 'start')), 'running');
+  assert.equal(state(render('subagent', { meta: { kind: 'activation', name: 'reviewer' } }, 'result', true)), 'running');
+  assert.equal(state(render('subagent', { meta: { kind: 'activation', name: 'parent/reviewer' } })), 'done');
+  assert.equal(state(render('subagent', { meta: { kind: 'activation', name: 'missing' } })), 'idle');
+  assert.equal(state(render('subagent_agy_ui', { meta: { kind: 'continuable', subagentId: 'child' } })), 'done');
+  assert.equal(state(render('subagent_acp', { isError: true })), 'failed');
+  assert.equal(state(render('subagent_acp', { isError: true, error: { code: 'interrupted' } })), 'ended');
+  const card = render('subagent_acp', {
+    meta: { kind: 'foreground', runId: 'child' }, content: [{ type: 'text', text: 'Review complete' }],
+  }, 'result', true);
+  assert.equal(state(card), 'done');
+  assert.match(JSON.stringify(card), /Review complete/);
+  assert.equal(card.children[0].props['aria-expanded'], true);
+  card.children[0].props.onClick();
+  assert.equal(toggled, true);
+});
+
+test('activity snapshots count ACP results once with or without a catalog match', async () => {
+  const { window } = await mountClientBundle(new URL('client.js', root), { inspectZui: true });
+  const { selectActivity, scopeActivity } = window.inspectZui;
+  const result = { kind: 'tool-result', callId: 'call', call: { name: 'subagent_acp', argsRaw: '{}' },
+    meta: { kind: 'foreground', runId: 'child' } };
+  const node = { kind: 'tool-call', data: { root: result } };
+  const chat = { order: ['tool'], nodes: new Map([['tool', node]]) };
+  const state = { views: new Map([['chat', chat]]) };
+  const activity = selectActivity(state);
+  assert.equal(selectActivity(state), activity);
+  const summarize = (children: object[]) => scopeActivity({ ...activity, children, settledJobs: [] }).agents;
+  for (const children of [[], [{ id: 'child', state: 'done' }], [{ id: 'child', state: 'idle' }]]) {
+    const agents = summarize(children);
+    assert.equal(agents.length, 1);
+    assert.equal(agents[0]?.id, 'child');
+    assert.equal(agents[0]?.state, 'done');
+  }
+});
+
 test('activity reports partial completion without hiding live or failed work', async () => {
   const { window } = await mountClientBundle(new URL('client.js', root), { inspectZui: true });
   const { scopeActivity, deriveActivity, makeT } = window.inspectZui;
@@ -146,6 +202,25 @@ test('activity reports partial completion without hiding live or failed work', a
     const scope = scopeActivity({ turns: {}, toolRuns, workflowRuns: [{ status }], children, settledJobs: [] });
     return deriveActivity({ agents: children, liveJobs: [], scope });
   };
+  const agents = Array.from({ length: 55 }, (_, id) => ({ id: String(id), running: true }));
+  const live = deriveActivity({ agents, liveJobs: [], scope: scopeActivity({
+    turns: {}, children: agents, toolRuns: [], workflowRuns: [], settledJobs: [],
+  }) });
+  assert.equal(live.count, 55);
+  assert.equal(live.avatars.length, 3);
+  assert.equal(live.running?.length, 55);
+  const closed = { latest: 1, turnOrder: [1], turns: new Map([[1, { status: 'closed' }]]) };
+  const dispatch = { id: 'call', name: 'subagent_acp', agent: true, turn: 1 };
+  const scoped = (run: object, children: object[]) => scopeActivity({
+    turns: closed, toolRuns: [{ ...dispatch, ...run }], children, workflowRuns: [], settledJobs: [],
+  });
+  const pending = deriveActivity({ agents: [], liveJobs: [], scope: scoped({ running: true }, []) });
+  assert.equal(pending.count, 1);
+  assert.equal(pending.label, 'activity.running');
+  for (const children of [[], [{ id: 'child', state: 'idle' }]]) {
+    const run = { name: 'subagent_agy_ui', meta: { kind: 'continuable', subagentId: 'child' } };
+    assert.equal(scoped(run, children).agents.length, 0);
+  }
   const partial = activity('cancelled');
   assert.equal(partial.count, 1);
   assert.equal(partial.total, 2);
@@ -366,7 +441,7 @@ test('bridge and appearance share the only settings page', async () => {
     assert.deepEqual(sections.map((section: { props: SlotProps }) => section.props.title), lang === 'en' ? ['Composer', 'Sidebar'] : ['输入区', '侧栏']);
   }
   assert.ok(ids.includes('todo'), 'zui todo capsule takes over the dock');
-  assert.equal(keys.filter((key) => key != null).length, 3, 'subagent, subagent_fork and turn-trigger keys');
+  assert.deepEqual(keys.filter(Boolean).sort(), ['subagent', 'subagent_acp', 'subagent_agy_ui', 'subagent_fork', 'turn-trigger']);
   assert.ok(names.includes('conversation.input.model'), 'model seat is registered');
   assert.ok(names.includes('conversation.input.permission'), 'permission seat is registered');
   assert.deepEqual(bundle.failures, []);
