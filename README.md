@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="https://raw.githubusercontent.com/Chaleyu/dsh-agy-bridge/main/icon.svg" width="112" height="112" alt="ACP Bridge">
+</p>
+
 # dsh-acp-bridge
 
 将本地 ACP 代理接入 DeepSeek Harness（DSH）。在同一处选择模型、设置并发上限、调整界面，并查看当前模型的余额或额度。

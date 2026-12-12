@@ -13,6 +13,7 @@ if (!pack || !Array.isArray(pack.files)) {
 const paths = new Set(pack.files.map((item) => item.path));
 const required = [
   'package.json',
+  'icon.svg',
   'LICENSE',
   'THIRD-PARTY-NOTICES.md',
   'README.md',

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import type { Limit, SlotProps } from '../vendor/zui/types.js';
 
@@ -417,7 +418,10 @@ test('missing configForms still mounts the settings section', async () => {
   const bundle = await mountClientBundle(new URL('client.js', root), { missingServices: ['configForms'] });
   assert.deepEqual(bundle.failures, []);
   assert.ok(bundle.registered.some((entry) => entry.name === 'conversation.input.model'));
-  assert.ok(bundle.registered.some((entry) => entry.name === 'settings.section.icon'));
+  const icon = bundle.registered.find(entry => entry.name === 'settings.section.icon')?.Component({ size: 20 });
+  assert.equal(icon?.props.width, 20);
+  assert.equal(icon?.props.height, 20);
+  assert.equal(icon?.props.src, 'data:image/svg+xml;base64,' + readFileSync(new URL('icon.svg', root), 'base64'));
   assert.deepEqual(bundle.registered.filter(e => e.name === 'settings.section').map(e => e.id).sort(), ['acp-bridge']);
 });
 
