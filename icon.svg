@@ -1,13 +1,19 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="256" height="256">
   <title>ACP Bridge</title>
   <defs>
-    <linearGradient id="bridge" gradientUnits="userSpaceOnUse" x1="34" y1="136" x2="211" y2="93">
-      <stop stop-color="#008fff"/>
-      <stop offset="1" stop-color="#00f1fa"/>
+    <linearGradient id="bridge" gradientUnits="userSpaceOnUse" x1="2" y1="10" x2="22" y2="14">
+      <stop stop-color="#2864ef"/>
+      <stop offset=".5" stop-color="#008bc9"/>
+      <stop offset="1" stop-color="#00a58b"/>
     </linearGradient>
   </defs>
-  <rect width="256" height="256" rx="41" fill="#020b31"/>
-  <path fill="url(#bridge)" d="M28 159a100 100 0 0 1 200 0v1a25 25 0 1 1-23-4 77 77 0 0 0-154 0 25 25 0 1 1-23 4Z"/>
-  <path fill="#40f5c5" d="M68 163a60 60 0 0 1 120 0h-18a42 42 0 0 0-84 0Z"/>
-  <circle cx="128" cy="180" r="22.5" fill="#40f5c5"/>
+  <g fill="none" stroke="url(#bridge)">
+    <path stroke-width="2.5" d="M3.75 17.25V14a8.25 8.25 0 0 1 16.5 0v3.25"/>
+    <path stroke-width="2" d="M7.5 14a4.5 4.5 0 0 1 9 0"/>
+  </g>
+  <g fill="url(#bridge)">
+    <circle cx="3.75" cy="17.25" r="2.25"/>
+    <circle cx="12" cy="17.25" r="2.25"/>
+    <circle cx="20.25" cy="17.25" r="2.25"/>
+  </g>
 </svg>

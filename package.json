@@ -1,6 +1,6 @@
 {
   "name": "dsh-acp-bridge",
-  "version": "0.4.2",
+  "version": "0.4.3",
   "icon": "./icon.svg",
   "description": "Local ACP providers for DeepSeek Harness with a shared concurrency limit, official ACP subagent integration, model selection and sidebar quota.",
   "type": "module",

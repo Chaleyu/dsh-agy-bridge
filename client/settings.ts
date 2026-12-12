@@ -5,7 +5,6 @@ import type {
   SettingsFormShell,
   SettingsFieldState,
 } from '@deepseek-ai/dsh-client-ui-primitives';
-import icon from '../icon.svg';
 import type { RequireModule } from './index';
 
 const FIELDS = ['poolSize', 'idleMinutes'] as const;
@@ -371,7 +370,17 @@ function factory(require: RequireModule) {
   ].join('\n');
 
   function BridgeIcon({ size = 16 }) {
-    return h('img', { src: 'data:image/svg+xml;base64,' + icon, width: size, height: size, alt: '' });
+    return h(
+      'svg',
+      {
+        width: size, height: size, viewBox: '0 0 16 16', 'aria-hidden': true,
+        fill: 'none', stroke: 'currentColor', strokeWidth: 1.25, strokeLinecap: 'round',
+      },
+      h('path', { d: 'M2.5 10.65V8.25a5.5 5.5 0 0 1 11 0v2.4M5.25 8.25a2.75 2.75 0 0 1 5.5 0' }),
+      h('circle', { cx: 2.5, cy: 12, r: 1.35 }),
+      h('circle', { cx: 8, cy: 12, r: 1.35 }),
+      h('circle', { cx: 13.5, cy: 12, r: 1.35 }),
+    );
   }
 
   function apply(ctx: SettingsContext) {

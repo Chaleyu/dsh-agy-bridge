@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import type { Limit, SlotProps } from '../vendor/zui/types.js';
 
@@ -418,11 +417,9 @@ test('missing configForms still mounts the settings section', async () => {
   const bundle = await mountClientBundle(new URL('client.js', root), { missingServices: ['configForms'] });
   assert.deepEqual(bundle.failures, []);
   assert.ok(bundle.registered.some((entry) => entry.name === 'conversation.input.model'));
-  const icon = bundle.registered.find(entry => entry.name === 'settings.section.icon')?.Component({ size: 20 });
-  assert.equal(icon?.props.width, 20);
-  assert.equal(icon?.props.height, 20);
-  assert.equal(icon?.props.src, 'data:image/svg+xml;base64,' + readFileSync(new URL('icon.svg', root), 'base64'));
-  assert.deepEqual(bundle.registered.filter(e => e.name === 'settings.section').map(e => e.id).sort(), ['acp-bridge']);
+  for (const name of ['settings.section', 'settings.section.icon']) {
+    assert.deepEqual(bundle.registered.filter(entry => entry.name === name).map(entry => entry.id), ['acp-bridge']);
+  }
 });
 
 test('bridge and appearance share the only settings page', async () => {
@@ -430,12 +427,19 @@ test('bridge and appearance share the only settings page', async () => {
   const names = bundle.registered.map((entry) => entry.name);
   const ids = bundle.registered.map((entry) => entry.id);
   const keys = bundle.registered.map((entry) => entry.key);
-  for (const name of ['settings.section', 'settings.section.icon']) {
-    const entries = bundle.registered.filter(entry => entry.name === name);
-    assert.deepEqual(entries.map(entry => entry.id).sort(), ['acp-bridge']);
-    assert.ok(entries.every(entry => typeof entry.Component === 'function'));
-  }
-  const section = bundle.registered.find(e => e.name === 'settings.section');
+  const icons = bundle.registered.filter(entry => entry.name === 'settings.section.icon');
+  assert.deepEqual(icons.map(entry => entry.id), ['acp-bridge']);
+  const [bridgeIcon] = icons;
+  assert.ok(bridgeIcon);
+  const icon = bridgeIcon.Component({});
+  assert.equal(icon.type, 'svg');
+  assert.equal(icon.props.width, 16);
+  assert.equal(icon.props.stroke, 'currentColor');
+  assert.equal(icon.props.fill, 'none');
+  assert.equal(bridgeIcon.Component({ size: 20 }).props.height, 20);
+  const pages = bundle.registered.filter(entry => entry.name === 'settings.section');
+  assert.deepEqual(pages.map(entry => entry.id), ['acp-bridge']);
+  const section = pages[0];
   assert.ok(section);
   for (const lang of ['zh-CN', 'en']) {
     bundle.window.document.documentElement.lang = lang;
