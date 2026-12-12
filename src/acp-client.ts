@@ -18,7 +18,8 @@ import type {
   AcpSubscriptionTier,
 } from './types.js';
 
-const MAX_NDJSON_LINE_BYTES = 32 * 1024 * 1024; // 32 MiB (avoids 256 KiB model-catalog overflow)
+import { lineReader, objectOrEmpty, parseFrame, record, validOptions, validResult, type Frame, type RpcMethodMap, type RpcParams } from './acp-wire.js';
+
 const MAX_STDERR_TAIL_CHARS = 4096;
 
 /**
@@ -101,15 +102,6 @@ export interface AcpStreamCallbacks {
   onUsageUpdate?: (used: number, size: number) => void;
 }
 
-interface JsonRpcWireMessage {
-  jsonrpc?: string;
-  id?: number | string;
-  method?: string;
-  params?: Record<string, unknown>;
-  result?: unknown;
-  error?: { code?: number; message?: string; data?: unknown };
-}
-
 /**
  * Persistent JSON-RPC 2.0 client over one official `agy acp --stdio` child process.
  */
@@ -125,7 +117,7 @@ export class AcpWorkerClient {
   #proc?: ChildProcessWithoutNullStreams;
   #tempCwd?: string;
   #rpcId = 0;
-  readonly #pendingRpcs = new Map<number | string, Deferred<unknown> & { method: string }>();
+  readonly #pendingRpcs = new Map<number | string, Pick<Deferred<unknown>, 'resolve' | 'reject'>>();
   #stderrTail = '';
   #closed = false;
   #closeError?: Error;
@@ -225,7 +217,7 @@ export class AcpWorkerClient {
 
     this.#attachStdoutReader(proc);
 
-    const initResult = (await this.#rpc(
+    const initResult = await this.#rpc(
       'initialize',
       {
         protocolVersion: 1,
@@ -233,20 +225,12 @@ export class AcpWorkerClient {
         clientCapabilities: {},
       },
       this.#startupTimeoutMs,
-    )) as {
-      protocolVersion?: number;
-      agentCapabilities?: Record<string, unknown>;
-    };
-
-    const caps = initResult?.agentCapabilities ?? {};
-    const promptCaps = (caps.promptCapabilities ?? {}) as Record<string, unknown>;
-    const sessionCaps = (caps.sessionCapabilities ?? caps.session_capabilities ?? {}) as Record<
-      string,
-      unknown
-    >;
-    const metaAgy = (((caps._meta as Record<string, unknown> | undefined)?.antigravity ??
-      {}) as Record<string, unknown>);
-    const sysPromptCap = (metaAgy.systemPrompt ?? {}) as Record<string, unknown>;
+    );
+    const caps = initResult.agentCapabilities ?? {};
+    const promptCaps = objectOrEmpty(caps.promptCapabilities);
+    const sessionCaps = objectOrEmpty(caps.sessionCapabilities ?? caps.session_capabilities);
+    const metaAgy = objectOrEmpty(objectOrEmpty(caps._meta).antigravity);
+    const sysPromptCap = objectOrEmpty(metaAgy.systemPrompt);
 
     this.#capabilities = {
       protocolVersion: initResult?.protocolVersion ?? 1,
@@ -272,20 +256,11 @@ export class AcpWorkerClient {
   }): Promise<AcpNewSessionResult> {
     await this.start();
 
-    const res = (await this.#rpc(
+    const res = await this.#rpc(
       'session/new',
       this.#sessionParams(opts),
       this.#startupTimeoutMs,
-    )) as AcpSessionState & {
-      sessionId: string;
-      _meta?: {
-        antigravity?: {
-          tier?: AcpSubscriptionTier;
-        };
-      };
-    };
-
-    if (!res?.sessionId) throw new Error(this.#driver.id + ' returned no ACP session id');
+    );
     const session = this.#sessions.get(res.sessionId);
     if (!session) throw new Error('ACP session closed during creation');
     const models = readSessionModels(session.pendingOptions
@@ -337,7 +312,7 @@ export class AcpWorkerClient {
         'session/load',
         { sessionId: opts.sessionId, ...this.#sessionParams(opts) },
         this.#startupTimeoutMs,
-      ) as AcpSessionState | null;
+      );
       const session = this.#sessions.get(opts.sessionId);
       if (!session) throw new Error('ACP session closed during load');
       session.loading = false;
@@ -365,7 +340,7 @@ export class AcpWorkerClient {
     session.updated = false;
     if (session.configId && !session.legacy?.availableModels?.some(model => model.modelId === rawModelId)) {
       const response = await this.#rpc('session/set_config_option',
-        { sessionId, configId: session.configId, value: rawModelId }, this.#startupTimeoutMs) as AcpSessionState | null;
+        { sessionId, configId: session.configId, value: rawModelId }, this.#startupTimeoutMs);
       if (!session.updated && response?.configOptions) this.#updateOptions(sessionId, response.configOptions);
     } else {
       await this.#rpc('session/set_model', { sessionId, modelId: rawModelId }, this.#startupTimeoutMs);
@@ -420,7 +395,7 @@ export class AcpWorkerClient {
           prompt: parts,
         },
         timeoutMs,
-      ) as Promise<AcpPromptResponse>
+      )
     ).finally(() => {
       if (session.promptId === nextRpcId) {
         session.promptId = undefined;
@@ -484,60 +459,52 @@ export class AcpWorkerClient {
   }
 
   #attachStdoutReader(proc: ChildProcessWithoutNullStreams): void {
-    let buffer: Buffer = Buffer.alloc(0);
+    const read = lineReader(line => this.#handleIncomingMessage(parseFrame(line)));
     proc.stdout.on('data', (chunk: Buffer) => {
-      buffer = buffer.length === 0 ? Buffer.from(chunk) : Buffer.concat([buffer, chunk]);
-      while (true) {
-        const newlineIdx = buffer.indexOf(0x0a); // '\n'
-        if (newlineIdx < 0) {
-          if (buffer.byteLength > MAX_NDJSON_LINE_BYTES) {
-            this.#handleFatalClose(
-              new Error(`ACP frame exceeded ${MAX_NDJSON_LINE_BYTES} bytes limit`),
-            );
-            buffer = Buffer.alloc(0);
-          }
-          break;
-        }
-        const lineBuf = buffer.subarray(0, newlineIdx);
-        buffer = buffer.subarray(newlineIdx + 1);
-        const line = lineBuf.toString('utf8').trim();
-        if (!line) continue;
-        try {
-          const parsed = JSON.parse(line) as JsonRpcWireMessage;
-          this.#handleIncomingMessage(parsed);
-        } catch (err) {
-          this.#handleFatalClose(new Error(`Malformed JSON-RPC frame from ${this.#driver.id}: ${String(err)}`));
-          break;
-        }
+      if (this.#closed) return;
+      try {
+        read(chunk);
+      } catch (err) {
+        this.#handleFatalClose(new Error(`Malformed JSON-RPC frame from ${this.#driver.id}: ${String(err)}`));
+        proc.kill();
       }
     });
   }
 
-  #handleIncomingMessage(msg: JsonRpcWireMessage): void {
-    const sessionId = msg.params?.sessionId;
+  #handleIncomingMessage(msg: Frame): void {
+    if (!('method' in msg)) {
+      const pending = this.#pendingRpcs.get(msg.id);
+      if (!pending) return;
+      this.#pendingRpcs.delete(msg.id);
+      if (msg.error) {
+        pending.reject(new Error(`ACP RPC error (${msg.error.code ?? 'unknown'}): ${msg.error.message}`));
+      } else {
+        pending.resolve(msg.result);
+      }
+      return;
+    }
+    const sessionId = msg.params.sessionId;
     const session = typeof sessionId === 'string' ? this.#sessions.get(sessionId) : undefined;
     if (msg.method === 'session/request_permission') {
-      const params = (msg.params ?? {}) as {
-        toolCall?: { name?: string; rawInput?: Record<string, unknown> };
-        options?: Array<{ kind?: string; optionId?: string }>;
-      };
-      const permissionToolName = params.toolCall?.name;
+      const tool = objectOrEmpty(msg.params.toolCall);
+      const permissionToolName = typeof tool.name === 'string' ? tool.name : undefined;
       const allowedBuiltin =
         typeof permissionToolName === 'string' &&
         session?.allowedBuiltinTools?.has(permissionToolName) === true;
       const allowed = allowedBuiltin || Boolean(
         session?.endpoint?.isAllowedPermissionRequest(
           permissionToolName,
-          params.toolCall?.rawInput,
+          record(tool.rawInput) ? tool.rawInput : undefined,
         ),
       );
       const desiredKind = allowed ? 'allow_once' : 'reject_once';
-      const selected = params.options?.find((opt) => opt.kind === desiredKind);
+      const options: unknown[] = Array.isArray(msg.params.options) ? msg.params.options : [];
+      const selected = options.filter(record).find(opt => opt.kind === desiredKind);
       if (msg.id !== undefined) {
         this.#writeJsonRpc({
           id: msg.id,
           result: {
-            outcome: selected?.optionId
+            outcome: typeof selected?.optionId === 'string' && selected.optionId
               ? { outcome: 'selected', optionId: selected.optionId }
               : { outcome: 'cancelled' },
           },
@@ -548,25 +515,21 @@ export class AcpWorkerClient {
 
     if (msg.method === 'session/update') {
       if (!session || typeof sessionId !== 'string') return;
-      const update = (msg.params?.update ?? {}) as {
-        sessionUpdate?: string;
-        configOptions?: AcpSessionState['configOptions'];
-        content?: { type?: string; text?: string };
-        used?: number;
-        size?: number;
-      };
+      const update = objectOrEmpty(msg.params.update);
+      const content = objectOrEmpty(update.content);
+      const text = content.type === 'text' && typeof content.text === 'string' ? content.text : '';
       const kind = update.sessionUpdate;
       if (kind === 'config_option_update') {
-        this.#updateOptions(sessionId, update.configOptions);
+        if (validOptions(update.configOptions)) this.#updateOptions(sessionId, update.configOptions);
         return;
       }
       if (session.promptId === undefined) return;
-      if (kind === 'agent_thought_chunk' && update.content?.type === 'text' && update.content.text) {
-        session.callbacks?.onThoughtDelta?.(update.content.text);
+      if (kind === 'agent_thought_chunk' && text) {
+        session.callbacks?.onThoughtDelta?.(text);
         return;
       }
-      if (kind === 'agent_message_chunk' && update.content?.type === 'text' && update.content.text) {
-        const upstreamError = this.#driver.classifyInBandError(update.content.text);
+      if (kind === 'agent_message_chunk' && text) {
+        const upstreamError = this.#driver.classifyInBandError(text);
         if (upstreamError) {
           // Trip circuit breaker immediately on attempt 1 so `agy` never hammers Google 7 more times
           this.cancelPrompt(sessionId);
@@ -575,10 +538,10 @@ export class AcpWorkerClient {
           pending?.reject(upstreamError);
           return;
         }
-        if (this.#driver.isInterruptedNotice(update.content.text)) {
+        if (this.#driver.isInterruptedNotice(text)) {
           return;
         }
-        session.callbacks?.onTextDelta?.(update.content.text);
+        session.callbacks?.onTextDelta?.(text);
         return;
       }
       if (
@@ -591,48 +554,33 @@ export class AcpWorkerClient {
       return;
     }
 
-    if (msg.method) {
-      if (msg.id !== undefined) {
-        this.#writeJsonRpc({
-          id: msg.id,
-          error: { code: -32601, message: `Unsupported client method: ${msg.method}` },
-        });
-      }
-      return;
-    }
-
     if (msg.id !== undefined) {
-      const pending = this.#pendingRpcs.get(msg.id);
-      if (!pending) return;
-      this.#pendingRpcs.delete(msg.id);
-      if (msg.error) {
-        const errMsg = msg.error.message || JSON.stringify(msg.error);
-        pending.reject(new Error(`ACP RPC error (${String(msg.error.code ?? 'unknown')}): ${errMsg}`));
-      } else {
-        // A single stdout chunk can contain both the reply and a config update.
-        // Reserve the ID synchronously, before the createSession continuation runs.
-        if (pending.method === 'session/new') {
-          const id = (msg.result as { sessionId?: string } | null)?.sessionId;
-          if (id) this.#sessions.set(id, { loading: true });
-        }
-        pending.resolve(msg.result);
-      }
+      this.#writeJsonRpc({
+        id: msg.id,
+        error: { code: -32601, message: `Unsupported client method: ${msg.method}` },
+      });
     }
   }
 
-  #rpc(method: string, params: Record<string, unknown>, timeoutMs?: number): Promise<unknown> {
+  #rpc<K extends keyof RpcMethodMap>(method: K, params: RpcParams[K], timeoutMs?: number): Promise<RpcMethodMap[K]> {
     if (!this.alive || !this.#proc) {
       return Promise.reject(this.#closeError ?? new Error('dsh-acp-bridge: worker is not running'));
     }
     const id = ++this.#rpcId;
-    const deferred = createDeferred<unknown>();
-    this.#pendingRpcs.set(id, { ...deferred, method });
+    const deferred = createDeferred<RpcMethodMap[K]>();
+    this.#pendingRpcs.set(id, { reject: deferred.reject, resolve: value => {
+      if (!validResult(method, value)) return deferred.reject(new Error('Invalid ACP result for ' + method));
+      if (method === 'session/new' && record(value) && typeof value.sessionId === 'string') {
+        this.#sessions.set(value.sessionId, { loading: true });
+      }
+      deferred.resolve(value);
+    } });
 
     let timer: NodeJS.Timeout | undefined;
     if (timeoutMs && timeoutMs > 0) {
       timer = setTimeout(() => {
         if (this.#pendingRpcs.delete(id)) {
-          if (method === 'session/prompt' && typeof params.sessionId === 'string') {
+          if (method === 'session/prompt' && 'sessionId' in params && typeof params.sessionId === 'string') {
             this.cancelPrompt(params.sessionId);
           }
           deferred.reject(new Error(`ACP RPC '${method}' timed out after ${timeoutMs}ms`));

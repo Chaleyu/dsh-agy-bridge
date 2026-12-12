@@ -4,9 +4,9 @@ Single source of truth for the host and client contracts of dsh-acp-bridge. Keep
 
 ## Supported dsh
 
-- `engines.dsh` is `>=0.2.3-alpha.2 <0.3.0-0 || 0.3.0-alpha.1`.
-- Development uses 0.3.0-alpha.1. Desktop smoke testing uses 0.2.3-alpha.2. `pnpm check:hosts` installs the packed plugin with DSH app-boot and matching runtime peers for 0.2.3-alpha.2, .3, .4 and 0.3.0-alpha.1. The second argument to `scripts/check-host.ts` pins the Cordis family revision from each tag.
-- 开发依赖使用 0.3.0-alpha.1，桌面实测使用 0.2.3-alpha.2。`pnpm check:hosts` 在上述四组宿主依赖中分别安装插件包、验证加载条件、运行类型检查和测试。
+- `engines.dsh` is `>=0.2.3-alpha.2 <0.3.0-0 || 0.3.0-alpha.1 || 0.3.0-rc.1`.
+- Development uses 0.3.0-alpha.1. Desktop smoke testing uses 0.2.3-alpha.2. `pnpm check:hosts` installs the packed plugin with DSH app-boot and matching runtime peers for 0.2.3-alpha.2, .3, .4, 0.3.0-alpha.1 and 0.3.0-rc.1. The second argument to `scripts/check-host.ts` pins the Cordis family revision from each tag.
+- 开发依赖使用 0.3.0-alpha.1，桌面实测使用 0.2.3-alpha.2。`pnpm check:hosts` 在上述五组宿主依赖中分别安装插件包、验证加载条件、运行类型检查和测试。
 
 ## Client slot contracts
 
@@ -48,7 +48,7 @@ Single source of truth for the host and client contracts of dsh-acp-bridge. Keep
 
 - `@deepseek-ai/dsh-subagent-acp` is an optional host plugin. Match `acpSubagentProvider` (default `acp`, disabled by `none`) through `getProvider` and `subagent/provider-added` / `subagent/provider-removed`. DSH exposes names and capabilities, not package identity. Reserve that name for a trusted provider. See `packages/subagent/{subagent,subagent-acp}/src/index.ts`.
 - `subagent_acp` uses caller delivery and a shared pool slot. DSH resolves the working directory. The external child owns its model and tools. Omit route, preset, schema and depth options. After startup, cancellation requires disposal of the exact activation. The host matrix exercises the official backend with a local stdio fixture.
-- 官方子代理插件按需挂载。桥接器通过名称和能力匹配提供方，无法核实包身份，请将配置的名称留给可信提供方。默认监听 `acp`，填 `none` 关闭。工具在前台等待并共享并发额度，工作目录由 DSH 解析，模型和工具由子进程决定。启动后取消时释放对应任务。四个宿主版本均使用官方插件与本地测试进程验证。
+- 官方子代理插件按需挂载。桥接器通过名称和能力匹配提供方，无法核实包身份，请将配置的名称留给可信提供方。默认监听 `acp`，填 `none` 关闭。工具在前台等待并共享并发额度，工作目录由 DSH 解析，模型和工具由子进程决定。启动后取消时释放对应任务。五个宿主版本均使用官方插件与本地测试进程验证。
 
 ## ACP runtime
 

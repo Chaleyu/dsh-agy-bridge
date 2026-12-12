@@ -10,6 +10,7 @@ const hosts = [
   ['0.2.3-alpha.3', '2'],
   ['0.2.3-alpha.4', '3'],
   ['0.3.0-alpha.1', '4'],
+  ['0.3.0-rc.1', 'stable'],
 ] as const;
 
 async function checkHost(version: string, revision: string) {
@@ -18,13 +19,14 @@ async function checkHost(version: string, revision: string) {
     const archive = execFileSync('npm', ['pack', '--silent', '--ignore-scripts', '--pack-destination', workspace], { encoding: 'utf8' }).trim();
     const manifest = join(workspace, 'package.json');
     writeFileSync(manifest, JSON.stringify({ private: true, type: 'module' }));
+    const suffix = revision === 'stable' ? '' : '-alpha.' + revision;
     const packages = ['app-boot', 'llm', 'attachment', 'subagent', 'subagent-acp', 'subprocess-local', 'tools', 'web', 'util-values'];
     execFileSync('npm', [
-      'install', '--prefer-offline', '--ignore-scripts', '--no-audit', '--no-fund', '--no-save', './' + archive,
+      'install', revision === 'stable' ? '--prefer-online' : '--prefer-offline', '--ignore-scripts', '--no-audit', '--no-fund', '--no-save', './' + archive,
       ...packages.map(name => `@deepseek-ai/dsh-${name}@${version}`),
-      ...['group', 'loader', 'include'].map(name => `@deepseek-ai/cordis-plugin-${name}@1.2.0-alpha.${revision}`),
-      `@deepseek-ai/cordis@4.2.0-alpha.${revision}`, `@deepseek-ai/cosmokit@1.10.0-alpha.${revision}`,
-      `@deepseek-ai/schemastery@3.20.0-alpha.${revision}`,
+      ...['group', 'loader', 'include'].map(name => `@deepseek-ai/cordis-plugin-${name}@1.2.0${suffix}`),
+      `@deepseek-ai/cordis@4.2.0${suffix}`, `@deepseek-ai/cosmokit@1.10.0${suffix}`,
+      `@deepseek-ai/schemastery@3.20.0${suffix}`,
     ], { cwd: workspace, stdio: 'inherit' });
     const local = createRequire(manifest);
     const load = (name: string) => import(pathToFileURL(local.resolve(name)).href);
