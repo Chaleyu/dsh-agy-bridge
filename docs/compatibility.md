@@ -5,13 +5,15 @@ Single source of truth for the host and client contracts of dsh-acp-bridge. Keep
 ## Supported dsh
 
 - `engines.dsh` is `>=0.2.3-alpha.2 <0.3.0-0 || 0.3.0-alpha.1`.
-- Desktop smoke testing uses 0.2.3-alpha.2. CI installs the packed plugin with DSH app-boot and runtime peers for 0.2.3-alpha.2, .3, .4 and 0.3.0-alpha.1. The second argument to `scripts/check-host.sh` pins the matching Cordis family prerelease from each host tag.
-- 桌面实测使用 0.2.3-alpha.2。CI 在上述四组宿主依赖中安装插件包、检查加载条件、运行类型检查和测试。0.3 系列目前只支持 0.3.0-alpha.1。
+- Development uses 0.3.0-alpha.1. Desktop smoke testing uses 0.2.3-alpha.2. `pnpm check:hosts` installs the packed plugin with DSH app-boot and matching runtime peers for 0.2.3-alpha.2, .3, .4 and 0.3.0-alpha.1. The second argument to `scripts/check-host.sh` pins the Cordis family revision from each tag.
+- 开发依赖使用 0.3.0-alpha.1，桌面实测使用 0.2.3-alpha.2。`pnpm check:hosts` 在上述四组宿主依赖中分别安装插件包、验证加载条件、运行类型检查和测试。
 
 ## Client slot contracts
 
 - `conversation.input.model` children (`.label` single, `.options` list, `.pane` keyed) are owned by `@deepseek-ai/dsh-client-ui-model-selection` (see its `src/client/index.ts` and `slots.ts`). This package projects foreign registrations into its own popover and never redeclares those children: `SlotCore.register` throws on a second declaration (`scoped-slots.tsx`).
-- The unified settings page registers `settings.section` plus `settings.section.icon` from a slots-only scope; `configForms` is bound lazily inside `apply` via `ctx.inject`, because boot-time churn of that service tears down any scope forked on it and the registrations are never re-run. The sidebar quota card rides `shell.overlay` and portals to the workspace header (`[data-sidebar-workspace-header]`).
+- The bridge and appearance page `acp-bridge` registers `settings.section` and `settings.section.icon` from a slots-only scope (see `packages/client/ui-settings/src/client/contract/slots.ts`). `configForms` is bound lazily inside `apply` via `ctx.inject`, because boot-time churn of that service tears down any scope forked on it and the registrations are never re-run. The sidebar quota card rides `shell.overlay` and portals to the workspace header (`[data-sidebar-workspace-header]`).
+- The enhanced picker renders the native `agent-team` option as an inline switch using the pane callbacks and locale from `ui-agent-team/src/client/mount.ts`. Follow `TeamModeToggle.tsx` for root visibility, locks and disable confirmation. Fall back to the native row when the pane is unavailable. Bind injected props for the mounted row and current session only. Return the disposer from `webServer.register` to Cordis on the agents route. The host keeps the route until disposal (`packages/host/webserver/src/index.ts`).
+- 桥接与外观共用 `acp-bridge`。表单只编辑并发上限和空闲回收。增强选择器将团队协作显示为行内开关，沿用宿主的可见性、锁定和关闭确认逻辑。缺少面板时回退到原生入口。注入参数只在当前组件和会话有效。卸载时注销提供方查询路由，避免重复注册。
 - The config form namespace equals the loader entry id from `cordis.patch.yml`: `acp-bridge`. `configForms.get` with a wrong namespace renders the unavailable state forever (`dsh-client-ui-settings/src/client/config-form.ts`).
 - A bundled part's `apply` return is forwarded as a cordis effect body (`return feature.apply(scope)` in `scripts/build-client.mjs`): returning a plain object throws `Invalid effect` inside cordis (`fiber.ts` `_execute`), fails the fiber logger-only, and disposes every registration of that part. Parts return a disposer function or nothing.
 - Model selection uses the host directory. A continuable child can switch models only when the host exposes `subagents.selectModelByUser` (0.2.3-alpha.3 onward). See `packages/client/ui-model-selection/src/client/service.ts`.
@@ -19,17 +21,30 @@ Single source of truth for the host and client contracts of dsh-acp-bridge. Keep
 
 ## Vendored provenance
 
-- dsh-zui: main @ `3f9df3de4ea5f4b289b9116258e0f198613665d6` (0.7.2).
-- dsh-sessions-manager: tag v3.8.2 @ `494a27d399e1b665c30eab4c55eca8dd00f754b9`.
+- dsh-zui 0.7.2 base `3f9df3de4ea5f4b289b9116258e0f198613665d6`, reviewed through [0.8.3](https://github.com/DanMo661/DSH-Zui/commit/f6f33e5db3361ffac08b739b4abe61e78151a0b1). Adopted partial completion counts and quota rings. Show rings only for unambiguous, known windows. Keep every row in the sidebar.
+- Zui 从 0.7.2 对照至 0.8.3，采用部分完成计数和额度双环。仅为数值已知且同类唯一的窗口绘制圆环，侧栏保留全部明细。
 - dsh-islands-ui: tag v1.3.0 @ `f1bc5f9f44c5d02cb74b1b3eb6a1650c206f3d11`.
 - The copies iterate in this repo; upstreams stay reference for diffs only.
+
+- The picker preserves the host `FishLogo` aspect ratio. Other icons are local monochrome masks from `@lobehub/icons-static-svg`, Simple Icons (Xiaomi) and a custom wave-shaped S for Splash. Codex uses OpenAI, Antigravity uses Gemini, Zhipu uses Z.ai, MiMo uses Xiaomi and xAI uses Grok. Unknown providers use initials.
+- 模型选择器保留宿主 `FishLogo` 的原始宽高比。其余图标使用本地单色蒙版，来源为 `@lobehub/icons-static-svg`、Simple Icons（小米）及为 Splash 自制的浪纹 S 图标。Codex 使用 OpenAI，Antigravity 使用 Gemini，智谱使用 Z.ai，MiMo 使用小米，xAI 使用 Grok。未知提供方显示名称缩写。
 
 ## ACP backends
 
 - agy: native ACP server over `agy acp --stdio`.
-- claude: `@zed-industries/claude-code-acp` adapter binary.
-- codex: `@agentclientprotocol/codex-acp` (homebrew).
-- `additionalAcpAgents`: empty mounts every detected agent, `none` mounts agy only.
+- gemini: `gemini --experimental-acp`.
+- opencode: `opencode acp`.
+- claude: `@zed-industries/claude-code-acp` adapter binary (`claude-code-acp` or `claude-agent-acp`).
+- codex: `@agentclientprotocol/codex-acp` (Homebrew). CLI precedence is `CODEX_PATH`, PATH, ChatGPT for macOS, then the bundled CLI. The ACP catalog determines available models and efforts.
+- Codex 依次使用 `CODEX_PATH`、PATH、macOS 版 ChatGPT 和适配器内置的 CLI。可用模型和推理档位以 ACP 返回的目录为准。
+- `additionalAcpAgents`: empty mounts every detected agent, `none` mounts agy only. The settings endpoint lists registered routes only, without probing local binaries.
+- 设置页仅列出已挂载的本地 ACP 提供方，打开时不扫描或执行本机命令。
+
+## ACP subagents / ACP 子代理
+
+- `@deepseek-ai/dsh-subagent-acp` is an optional host plugin. Match `acpSubagentProvider` (default `acp`, disabled by `none`) through `getProvider` and `subagent/provider-added` / `subagent/provider-removed`. DSH exposes names and capabilities, not package identity. Reserve that name for a trusted provider. See `packages/subagent/{subagent,subagent-acp}/src/index.ts`.
+- `subagent_acp` uses caller delivery and a shared pool slot. DSH resolves the working directory. The external child owns its model and tools. Omit route, preset, schema and depth options. After startup, cancellation requires disposal of the exact activation. The host matrix exercises the official backend with a local stdio fixture.
+- 官方子代理插件按需挂载。桥接器通过名称和能力匹配提供方，无法核实包身份，请将配置的名称留给可信提供方。默认监听 `acp`，填 `none` 关闭。工具在前台等待并共享并发额度，工作目录由 DSH 解析，模型和工具由子进程决定。启动后取消时释放对应任务。四个宿主版本均使用官方插件与本地测试进程验证。
 
 ## ACP runtime
 
@@ -42,5 +57,6 @@ Single source of truth for the host and client contracts of dsh-acp-bridge. Keep
 
 ## Verification gates
 
-- `node --test --test-force-exit test/*.test.mjs` holds the behavior pins; `test/ui.test.mjs` mounts the merged client bundle against stubbed slots and primitives.
+- `pnpm check` runs the source audit, typecheck, build, tests and package inspection locally. `test/ui.test.mjs` mounts the merged client bundle against stubbed slots and primitives.
+- 本地执行 `pnpm check` 完成源码扫描、类型检查、构建、测试和包内容检查。桌面安装后重新启用插件并刷新界面，检查设置、模型菜单与侧栏额度。
 - Live: `scripts/install-local.mjs` plus a bundle toggle, then a GUI pass over settings, model popover and sidebar quota.

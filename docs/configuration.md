@@ -1,0 +1,62 @@
+# 高级配置 / Advanced configuration
+
+在 DSH 配置中编辑已有的 `acp-bridge` 条目。日常设置只需在「设置 → ACP Bridge」调整 `poolSize` 和 `idleMinutes`。变更挂载列表或额度路由后重新启用插件。
+
+Edit the existing `acp-bridge` entry in the DSH profile. **Settings → ACP Bridge** exposes `poolSize` and `idleMinutes`. Re-enable the plugin after changing provider registrations or the quota route.
+
+```yaml
+id: acp-bridge
+name: dsh-acp-bridge
+config:
+  additionalAcpAgents: [codex, claude]
+  poolSize: 2
+  idleMinutes: 60
+  quotaApiKeyRef: ZAI_CODING_CN_API_KEY
+```
+
+## 后端与资源 / Backends and resources
+
+| 字段 / Field | 默认值 / Default | 用途 / Purpose |
+| --- | --- | --- |
+| `additionalAcpAgents` | `[]` | 自动探测。可填 `gemini`、`claude`、`codex`、`opencode`。仅用 agy 填 `[none]`。 / Detect all, list extra agent IDs or use `[none]` for agy only. |
+| `poolSize` | 2 | 共享并发数，1–8。 / Shared concurrency, 1–8. |
+| `idleMinutes` | 60 | 空闲回收分钟数，0 表示常驻。 / Idle timeout in minutes, 0 keeps workers warm. |
+| `providerId` | `agy-acp` | Antigravity 路由。 / Antigravity route. |
+| `providerName` | `Antigravity (AGY ACP)` | 路由显示名。 / Provider display name. |
+| `agyPath` | `''` | 留空自动定位 agy。 / Locate agy automatically when empty. |
+| `workingDirectory` | `''` | 留空使用隔离临时目录。 / Use an isolated temporary directory when empty. |
+| `defaultModel` | `''` | 辅助调用默认模型，留空由目录决定。 / Auxiliary model, defaults to the catalog choice. |
+| `defaultEffort` | `medium` | 推理档位 / Reasoning level — `low`, `medium`, `high`, `xhigh`. |
+| `proxy` | `''` | 子进程代理，留空时 agy 直连。 / Child process proxy. Empty means direct access for agy. |
+| `batchWindowMs` | 25 | MCP 工具合批窗口。 / MCP batch interval in ms. |
+| `startupTimeoutMs` | 30000 | ACP 启动超时。 / ACP startup timeout in ms. |
+| `requestTimeoutMs` | 0 | 单轮超时，0 由宿主取消。 / Turn timeout in ms, 0 leaves cancellation to DSH. |
+| `maxToolOutputBytes` | 0 | 工具输出上限，0 不限。 / Tool output limit in bytes, 0 is unlimited. |
+| `maxContextWindow` | 500000 | 向 DSH 声明的上下文上限。 / Context window cap advertised to DSH. |
+| `resumeSessions` | `true` | 允许 ACP 协议恢复上下文。 / Allow ACP context recovery via `session/load`. |
+
+## 工具 / Tools
+
+| 字段 / Field | 默认值 / Default | 用途 / Purpose |
+| --- | --- | --- |
+| `searchOverride` | `true` | 选择 agy 为全局搜索提供方，超时至少 300000 ms。关闭后仍可调用 `agy_web_search`。 / Select agy for global search with a minimum 300000 ms timeout. The standalone search tool remains available when disabled. |
+| `delegationGuide` | `true` | 注入委派指南。 / Provide delegation instructions. |
+| `registerSubagentTools` | `true` | 注册子代理工具。 / Register subagent tools. |
+| `acpSubagentProvider` | `acp` | 匹配可信的官方插件提供方名称。`none` 仅关闭 `subagent_acp`。 / Match a trusted provider by name. Use `none` to disable only `subagent_acp`. |
+| `readImageAgy` | `true` | 为文本模型启用图片转述和读图工具。 / Enable image relay and the image reader. |
+| `agyImageTool` | `true` | 启用 CLI 生图工具。 / Enable CLI image generation. |
+| `imageModel` | `''` | 留空沿用默认模型。 / Inherit the default model when empty. |
+| `imageEffort` | `''` | 留空沿用默认推理档位。 / Inherit the default reasoning level when empty. |
+| `imageTimeoutMs` | 240000 | 生图超时。 / Image generation timeout in ms. |
+| `imageMaxBytes` | 20971520 | 单张图片大小上限。 / Maximum image size in bytes. |
+| `imageOutputDir` | `''` | 复制目录，留空保留原路径。 / Copy destination. Empty keeps the original path. |
+
+## 侧栏额度 / Sidebar quota
+
+| 字段 / Field | 默认值 / Default | 用途 / Purpose |
+| --- | --- | --- |
+| `uiEnabled` | `true` | 挂载额度路由。外观偏好由客户端保存。 / Serve the quota route. Appearance preferences stay on the client. |
+| `quotaEndpoint` | `''` | 额度服务默认地址 / Default endpoint — `https://open.bigmodel.cn`. |
+| `quotaApiKeyRef` | `''` | DSH 凭据名，默认 / DSH credential name, defaults to `ZAI_CODING_CN_API_KEY`. |
+| `quotaApiKey` | `''` | 明文密钥。建议使用凭据引用。 / Inline key. Prefer a credential reference. |
+| `quotaMinIntervalSec` | 0 | 0 使用默认 60 秒，最短 30 秒。 / 0 uses the 60-second default, minimum 30 seconds. |
