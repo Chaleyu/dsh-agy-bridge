@@ -5149,6 +5149,8 @@ return module.exports; } });
       'model.listLoading': '正在刷新模型列表…',
       'model.retry': '重试',
       'model.empty': '暂无可用模型',
+      'model.search': '搜索提供商或模型',
+      'model.noMatch': '没有匹配的模型',
       'model.error': '模型操作失败：{message}',
       'model.sessionInUse': '当前会话已被占用，可能是其他正在运行的 DSH 导致的，请退出其他正在运行的 DSH 后重试。',
       'model.accountProvider': 'DeepSeek 账号',
@@ -5251,6 +5253,8 @@ return module.exports; } });
       'model.listLoading': 'Refreshing model list…',
       'model.retry': 'Retry',
       'model.empty': 'No models available.',
+      'model.search': 'Search providers or models',
+      'model.noMatch': 'No matching models.',
       'model.error': 'Model action failed: {message}',
       'model.sessionInUse': 'This session is already in use. Quit other running DSH instances and try again.',
       'model.accountProvider': 'DeepSeek Account',
@@ -5428,6 +5432,7 @@ return module.exports; } });
     // 零宽——滑杆「消失」就是这个原因。现在两列包进 -cols 行，底部区域纵向堆叠占满整行。
     '.dsc-popover--wide{min-width:min(300px,100vw - 24px);max-width:min(460px,100vw - 24px)}',
     '.dsc-modelpop{display:flex;flex-direction:column;gap:1px;box-sizing:border-box;padding:3px}',
+    '.dsc-modelsearch{box-sizing:border-box;width:100%;min-width:0;padding:6px 8px;margin-bottom:4px;border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-md);background:transparent;color:var(--dsw-alias-label-primary);font:inherit}',
     '.dsc-modelpop-cols{display:flex;gap:6px;align-items:stretch;min-height:0}',
     '.dsc-modelpop-side{flex:none;width:36px;max-height:min(280px,38dvh);overflow:hidden auto;display:flex;flex-direction:column;align-items:center;gap:2px;padding-right:5px;border-right:0.5px solid var(--dsw-alias-border-l1)}',
     '.dsc-modelpop-side .dsc-mrow{justify-content:center;width:32px;min-height:32px;height:32px;padding:0}',
@@ -5448,7 +5453,7 @@ return module.exports; } });
     // 模型列按最宽行收紧（width:max-content）；行自身放开 100% 宽，
     // 由列的 flex stretch 对齐——短名字后面不再拖一长段空白。
     '.dsc-modelpop-main{flex:0 1 auto;width:max-content;max-width:100%;min-width:0;max-height:min(280px,38dvh);overflow:hidden auto;display:flex;flex-direction:column;gap:1px}',
-    '.dsc-modelpop-main .dsc-mrow{width:auto}',
+    '.dsc-modelpop-main .dsc-mrow{width:auto;flex:none;height:auto;white-space:normal}',
     '.dsc-mrow{box-sizing:border-box;display:flex;align-items:center;gap:6px;width:100%;min-height:28px;margin:0;padding:3px 8px;border:0;border-radius:var(--dsw-radius-md);background:none;color:var(--dsw-alias-label-secondary);font:inherit;font-size:13px;line-height:19px;text-align:left;cursor:pointer}',
     '@media(hover:hover){.dsc-mrow:hover:not([aria-disabled=true]){background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}}',
     '.dsc-mrow[aria-checked=true],.dsc-mrow[aria-selected=true]{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}',
@@ -5456,7 +5461,7 @@ return module.exports; } });
     // 防重复提交靠点击守卫，进行中的那一行用行内 spinner 作反馈（ZCode 同样只用 aria-disabled / inert）。
     '.dsc-mrow[aria-disabled=true]{cursor:default}',
     '.dsc-mrow-copy{flex:1;min-width:0;display:flex;align-items:center;gap:6px;overflow:hidden}',
-    '.dsc-mrow-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+    '.dsc-mrow-name{min-width:0;overflow-wrap:anywhere}',
     '.dsc-mrow-check{flex:none;display:inline-flex;width:16px;height:16px;align-items:center;justify-content:center;color:var(--dsw-alias-state-success-primary)}',
     '.dsc-mrow-check svg{width:14px;height:14px}',
     '.dsc-badge{flex:none;display:inline-flex;align-items:center;padding:0 6px;border-radius:999px;background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-secondary);font-size:11px;font-weight:400;line-height:18px}',
@@ -5625,7 +5630,7 @@ return module.exports; } });
       }
 
       function makeT(t, lang) {
-        const dict = DICTS[lang] || DICTS.zh;
+        const dict = DICTS[lang] || DICTS.en;
         return function tt(key, params) {
           let text;
           try {
@@ -5633,7 +5638,7 @@ return module.exports; } });
           } catch (error) {
             text = undefined;
           }
-          if (typeof text !== 'string' || text === '' || text === key) text = dict[key] ?? DICTS.zh[key] ?? key;
+          if (typeof text !== 'string' || text === '' || text === key) text = dict[key] ?? DICTS.en[key] ?? key;
           if (params) {
             for (const name of Object.keys(params)) {
               const token = '{' + name + '}';
@@ -7412,7 +7417,14 @@ return module.exports; } });
       const EMPTY_DIRECTORY = { current: null, groups: [], failures: [], status: 'idle', pending: null, error: null };
 
       /** 目录的 provider 排序：账号最前、官方次之，其余保持目录顺序（与宿主一致）。 */
-      function orderProviders(groups) {
+      function orderProviders(groups, query, providerName) {
+        const needle = query.trim().toLowerCase();
+        if (needle) {
+          const match = (id, name) => [id, name].some(value => String(value).toLowerCase().includes(needle));
+          groups = groups.map(group => match(group.id, providerName(group)) ? group : {
+            ...group, models: group.models.filter(model => match(model.id, model.name)),
+          }).filter(group => group.models.length);
+        }
         const rank = (id) => (id === 'deepseek-account' ? 0 : id === 'deepseek-official' ? 1 : 2);
         return groups.slice().sort((left, right) => rank(left.id) - rank(right.id));
       }
@@ -7764,6 +7776,7 @@ return module.exports; } });
         useForeignSlotVersion(foreign, 'conversation.input.model.pane');
         useForeignSlotVersion(foreign, 'conversation.input.model.label');
         const [open, setOpen] = useState(false);
+        const [query, setQuery] = useState('');
         const [providerId, setProviderId] = useState(null);
         const [errorText, setErrorText] = useState(null);
         // 拖动滑杆时的乐观档位：onChange 只改本地视觉（滑块跟手），
@@ -7780,6 +7793,7 @@ return module.exports; } });
         };
         const close = () => {
           setOpen(false);
+          setQuery('');
           setPane(null);
         };
 
@@ -7799,7 +7813,8 @@ return module.exports; } });
           : effectiveEffort === undefined
             ? t('model.providerDefault')
             : reasoning.efforts.find((level) => level.id === effectiveEffort)?.name ?? effectiveEffort;
-        const ordered = orderProviders(state.groups);
+        const providerName = (group) => (group.id === 'deepseek-account' ? t('model.accountProvider') : group.name);
+        const ordered = orderProviders(state.groups, query, providerName);
         const activeId = providerId ?? (current ? current.provider : null) ?? (ordered[0] ? ordered[0].id : null);
         const activeGroup = ordered.find((group) => group.id === activeId) ?? ordered[0] ?? null;
         const busy = state.pending !== null;
@@ -7872,7 +7887,6 @@ return module.exports; } });
 
         if (!available || !directory) return null;
 
-        const providerName = (group) => (group.id === 'deepseek-account' ? t('model.accountProvider') : group.name);
         const renderName = (group, model, placement, selected) => {
           const badge = model.badge ? h('span', { className: 'dsc-badge', 'data-tone': model.badge.tone }, badgeText(resolveText, model.badge.text)) : null;
           const fallback = h(
@@ -7984,6 +7998,11 @@ return module.exports; } });
               'div',
               { className: 'dsc-modelpop', 'data-pane': pane ? pane.key : undefined },
               pane ? renderPaneView() : null,
+              h('input', {
+                className: 'dsc-modelsearch', type: 'search', value: query,
+                placeholder: t('model.search'), 'aria-label': t('model.search'),
+                onChange: event => setQuery(event.target.value),
+              }),
               // 双列区：provider 列 + 模型列（必须包在 -cols 行里，底部区才能纵向堆叠占满）
               h(
                 'div',
@@ -8028,7 +8047,7 @@ return module.exports; } });
                       (failure.id === 'deepseek-account' ? t('model.accountProvider') : failure.name) + ' · ' + failure.message),
                   ),
                   activeGroup === null || (state.status === 'ready' && totalModels === 0)
-                    ? h('div', { className: 'dsc-modelpop-note' }, t('model.empty'))
+                    ? h('div', { className: 'dsc-modelpop-note' }, t(query.trim() ? 'model.noMatch' : 'model.empty'))
                     : activeGroup.models.map((model) => {
                           const selected = current !== null && activeGroup.id === current.provider && model.id === current.model;
                           const pendingRow = state.pending !== null && state.pending.provider === activeGroup.id && state.pending.model === model.id;
@@ -9040,12 +9059,12 @@ return module.exports; } });
               services.sidebarRight = undefined;
             };
           });
-          let lang = 'zh';
+          let lang = 'en';
           try {
             const active = ctx.locale?.getLocale?.()?.active;
             if (typeof active === 'string') lang = active.toLowerCase().startsWith('zh') ? 'zh' : 'en';
           } catch (error) {
-            lang = 'zh';
+            lang = 'en';
           }
           // 界面语言可以在运行中切换：凡是要按语言格式化日期 / 时间的地方，渲染时现取一次，
           // 不要在加载时把语言钉死（额度面板的「12月6日 / Dec 6」就是这么来的）。
@@ -16119,7 +16138,7 @@ var TEXT_FIELDS = [
   ["proxy", "HTTP \u4EE3\u7406", "agy \u5B50\u8FDB\u7A0B\u4F7F\u7528\u7684\u4EE3\u7406\uFF0C\u4F8B\u5982 http://127.0.0.1:7890\u3002"]
 ];
 var NUMBER_FIELDS = [
-  ["poolSize", "\u5E76\u53D1\u4E0A\u9650", "\u4E3B\u5BF9\u8BDD\u3001\u6DF1\u5EA6\u641C\u7D22\u3001\u5B50\u4EE3\u7406\u4E0E\u56FE\u7247\u8C03\u7528\u5171\u4EAB\u7684 agy \u5E76\u53D1\u4E0A\u9650\u3002"],
+  ["poolSize", "\u5E76\u53D1\u4E0A\u9650", "\u6240\u6709\u540E\u7AEF\u3001\u6DF1\u5EA6\u641C\u7D22\u3001\u5B50\u4EE3\u7406\u4E0E\u56FE\u7247\u8C03\u7528\u5171\u4EAB\u7684\u5E76\u53D1\u4E0A\u9650\u3002"],
   ["idleMinutes", "\u7A7A\u95F2\u56DE\u6536\uFF08\u5206\u949F\uFF09", "\u7A7A\u95F2\u591A\u4E45\u540E\u5173\u95ED ACP \u4F1A\u8BDD\uFF0C0 \u8868\u793A\u5E38\u9A7B\u3002"],
   ["batchWindowMs", "\u5408\u6279\u7A97\u53E3\uFF08\u6BEB\u79D2\uFF09", "\u628A\u5E76\u53D1\u7684 MCP \u5DE5\u5177\u8C03\u7528\u5408\u5E76\u4E3A\u4E00\u6B21 DSH \u5E76\u884C\u6279\u6B21\u3002"],
   ["startupTimeoutMs", "\u542F\u52A8\u8D85\u65F6\uFF08\u6BEB\u79D2\uFF09", "agy acp \u63E1\u624B\u4E0E session/new \u7684\u8D85\u65F6\u3002"],
@@ -16127,6 +16146,21 @@ var NUMBER_FIELDS = [
   ["maxToolOutputBytes", "\u5DE5\u5177\u8F93\u51FA\u4E0A\u9650\uFF08\u5B57\u8282\uFF09", "0 \u8868\u793A\u4E0D\u9650\u5236\u3002"],
   ["maxContextWindow", "\u4E0A\u4E0B\u6587\u7A97\u53E3\u4E0A\u9650", "\u5BF9\u5916\u58F0\u660E\u7684\u4E0A\u4E0B\u6587\u957F\u5EA6\uFF0C\u907F\u514D agy \u9759\u9ED8\u622A\u65AD\u3002"]
 ];
+var EN_FIELDS = {
+  providerId: ["Provider ID", "DSH route ID. Defaults to agy-acp."],
+  agyPath: ["agy path", "Leave blank to search ~/.local/bin and PATH."],
+  workingDirectory: ["Working directory", "Leave blank to use a temporary directory."],
+  defaultModel: ["Default model", "Auxiliary requests use the first available family when blank."],
+  defaultEffort: ["Default reasoning effort", "low | medium | high | xhigh"],
+  proxy: ["HTTP proxy", "Proxy for the agy process, for example http://127.0.0.1:7890."],
+  poolSize: ["Concurrency limit", "Shared by all backends, search, subagents and image requests."],
+  idleMinutes: ["Idle timeout (minutes)", "Close idle ACP sessions. Set to 0 to keep them open."],
+  batchWindowMs: ["Batch window (ms)", "Group concurrent MCP calls into a parallel DSH batch."],
+  startupTimeoutMs: ["Startup timeout (ms)", "Time allowed for the ACP handshake and session creation."],
+  requestTimeoutMs: ["Turn timeout (ms)", "Set to 0 to let DSH control cancellation."],
+  maxToolOutputBytes: ["Tool output limit (bytes)", "Set to 0 for no limit."],
+  maxContextWindow: ["Context window limit", "Cap the advertised context size to avoid silent truncation."]
+};
 var ALL_FIELDS = [...TEXT_FIELDS.map(([key]) => key), ...NUMBER_FIELDS.map(([key]) => key)];
 var ACCENT_SWATCHES = ["", "#4176e6", "#7c5cff", "#2bb673", "#f59e0b", "#e2557f", "#ef4444"];
 var COPY = {
@@ -16265,30 +16299,16 @@ function ConfigPanel(props) {
     return h("p", { className: "acpb-sectionIntro" }, t.unavailable);
   }
   const children = [];
-  for (const [key, label, hint] of TEXT_FIELDS) {
+  for (const [key, ...zh] of [...TEXT_FIELDS, ...NUMBER_FIELDS]) {
+    const [label, hint] = t === COPY.zh ? zh : EN_FIELDS[key];
+    const numeric = NUMBER_FIELDS.some(([name]) => name === key);
     children.push(
       h(P.SettingsValueField, {
         key,
         id: "acpb-" + key,
         label,
         hint,
-        overriddenLabel: t.overridden,
-        resetLabel: t.reset,
-        disabled: !state.writable,
-        ...state.fields[key] || {},
-        onEdit: (text) => props.edit(key, text),
-        onReset: () => props.resetField(key)
-      })
-    );
-  }
-  for (const [key, label, hint] of NUMBER_FIELDS) {
-    children.push(
-      h(P.SettingsValueField, {
-        key,
-        id: "acpb-" + key,
-        label,
-        hint,
-        numeric: true,
+        numeric,
         invalidLabel: t.invalidNumber,
         overriddenLabel: t.overridden,
         resetLabel: t.reset,
@@ -16383,19 +16403,33 @@ function NativeButton({ children, onClick, disabled }) {
 }
 function AgentsSection({ t }) {
   const [state, setState] = (0, import_react.useState)({ loading: true, agents: [], error: null });
+  const request = (0, import_react.useRef)(null);
   const load = (0, import_react.useCallback)((force = false) => {
+    request.current?.abort();
+    const controller = new AbortController();
+    request.current = controller;
     setState((prev) => ({ ...prev, loading: true, error: null }));
-    fetch(force ? AGENTS_ROUTE + "?force=1" : AGENTS_ROUTE, { headers: { accept: "application/json" } }).then(async (res) => {
+    fetch(force ? AGENTS_ROUTE + "?force=1" : AGENTS_ROUTE, { signal: controller.signal, headers: { accept: "application/json" } }).then(async (res) => {
       if (!res.ok) throw new Error("HTTP " + res.status);
       return res.json();
     }).then((data) => {
+      if (controller.signal.aborted) return;
       if (!data?.ok || !Array.isArray(data.agents)) throw new Error(data?.error || t.agentsError);
       setState({ loading: false, agents: data.agents, error: null });
-    }).catch((error) => setState({ loading: false, agents: [], error: String(error && error.message || error) }));
+    }).catch((error) => !controller.signal.aborted && setState({ loading: false, agents: [], error: String(error && error.message || error) }));
   }, [t.agentsError]);
   (0, import_react.useEffect)(() => {
     load();
+    return () => request.current?.abort();
   }, [load]);
+  const note = (agent) => t === COPY.zh ? agent.note : {
+    agy: "Built-in ACP backend.",
+    gemini: "Runs with --experimental-acp.",
+    claude: "Requires claude-code-acp or claude-agent-acp.",
+    codex: "Requires @agentclientprotocol/codex-acp.",
+    opencode: "Runs with opencode acp.",
+    "cursor-agent": "No stable ACP entry point."
+  }[agent.id];
   const rows = state.agents.map(
     (agent) => h(
       "li",
@@ -16407,9 +16441,9 @@ function AgentsSection({ t }) {
         h("span", { className: "acpb-agentName" }, agent.name),
         h("span", { className: "acpb-agentStatus", "data-status": agent.status }, t["status" + agent.status] || agent.status)
       ),
-      h("div", { className: "acpb-agentMeta" }, [agent.binary, agent.version].filter(Boolean).join(" \xB7 ") || agent.note || ""),
+      agent.binary || agent.version ? h("div", { className: "acpb-agentMeta" }, [agent.binary, agent.version].filter(Boolean).join(" \xB7 ")) : null,
       agent.path ? h("div", { className: "acpb-agentPath" }, agent.path) : null,
-      agent.note && agent.status !== "missing" ? h("div", { className: "acpb-agentMeta" }, agent.note) : null,
+      note(agent) ? h("div", { className: "acpb-agentMeta" }, note(agent)) : null,
       agent.provider ? h("div", { className: "acpb-agentMeta" }, t.agentMounted.replace("{provider}", agent.provider)) : null
     )
   );
@@ -16552,21 +16586,22 @@ function AcpSettingsPage(props) {
   );
 }
 var CSS = [
-  ".acpb-root{display:flex;flex-direction:column;gap:20px;max-width:720px;color:var(--dsw-alias-label-primary)}",
-  ".acpb-tabs{display:flex}",
+  ".acpb-root{min-width:0;overflow-wrap:anywhere;display:flex;flex-direction:column;gap:20px;max-width:720px;color:var(--dsw-alias-label-primary)}",
+  ".acpb-tabs{display:flex;flex-wrap:wrap}",
+  ".acpb-tabs [role=tablist]{flex-wrap:wrap;max-width:100%}",
   ".acpb-body{display:flex;flex-direction:column;gap:28px;min-width:0}",
   ".acpb-section{display:flex;flex-direction:column;min-width:0}",
-  ".acpb-sectionHead{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin-bottom:8px}",
+  ".acpb-sectionHead{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:16px;margin-bottom:8px}",
   ".acpb-sectionText{min-width:0}",
   ".acpb-sectionTitle{margin:0;font-size:16px;line-height:24px;font-weight:500;color:var(--dsw-alias-label-primary)}",
   ".acpb-sectionIntro{margin:4px 0 0;font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary)}",
-  ".acpb-row{display:flex;align-items:center;justify-content:space-between;gap:24px;padding:16px 0;border-bottom:0.5px solid var(--dsw-alias-border-l2)}",
+  ".acpb-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:24px;padding:16px 0;border-bottom:0.5px solid var(--dsw-alias-border-l2)}",
   ".acpb-row:last-child{border-bottom:0}",
-  ".acpb-rowText{min-width:0}",
+  ".acpb-rowText{flex:1 1 14rem;min-width:0}",
   ".acpb-rowTitle{font-size:14px;line-height:20px}",
   ".acpb-row[data-disabled=true] .acpb-rowTitle{color:var(--dsw-alias-label-tertiary)}",
   ".acpb-rowHint{margin-top:4px;font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary)}",
-  ".acpb-rowControl{flex:none;display:flex;align-items:center}",
+  ".acpb-rowControl{max-width:100%;flex:none;display:flex;align-items:center}",
   ".acpb-swatches{display:flex;gap:8px;flex-wrap:wrap}",
   ".acpb-swatch{box-sizing:border-box;width:20px;height:20px;padding:0;border-radius:50%;border:0.5px solid var(--dsw-alias-border-l3);cursor:pointer}",
   ".acpb-swatch.is-default{background:conic-gradient(var(--dsw-alias-brand-primary) 0 50%,var(--dsw-alias-label-tertiary) 0)}",
@@ -16575,7 +16610,7 @@ var CSS = [
   ".acpb-error{margin:0;font-size:12px;line-height:18px;color:var(--dsw-alias-state-error-primary)}",
   ".acpb-agentList{list-style:none;margin:4px 0 0;padding:0;display:flex;flex-direction:column;gap:8px}",
   ".acpb-agent{border:0.5px solid var(--dsw-alias-settings-card-stroke);background:var(--dsw-alias-settings-card-fill);border-radius:var(--dsw-radius-xl);padding:12px 14px}",
-  ".acpb-agentHead{display:flex;align-items:center;gap:8px}",
+  ".acpb-agentHead{display:flex;flex-wrap:wrap;align-items:center;gap:8px}",
   ".acpb-agentDot{flex:none;width:8px;height:8px;border-radius:50%;background:var(--dsw-alias-label-tertiary)}",
   ".acpb-agentDot[data-status=ready]{background:var(--dsw-alias-state-success-primary)}",
   ".acpb-agentDot[data-status=adapter]{background:var(--dsw-alias-state-warn-primary)}",

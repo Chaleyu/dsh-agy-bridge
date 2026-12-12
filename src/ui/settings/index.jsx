@@ -15,7 +15,7 @@
  * (Apache-2.0); see NOTICE.md and THIRD-PARTY-NOTICES.md. User-facing copy never
  * names those upstreams.
  */
-import React, { useCallback, useEffect, useId, useMemo, useState } from 'react'
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import * as P from '@deepseek-ai/dsh-client-ui-primitives'
 
 export const inject = ['slots']
@@ -40,7 +40,7 @@ const TEXT_FIELDS = [
 ]
 
 const NUMBER_FIELDS = [
-  ['poolSize', '并发上限', '主对话、深度搜索、子代理与图片调用共享的 agy 并发上限。'],
+  ['poolSize', '并发上限', '所有后端、深度搜索、子代理与图片调用共享的并发上限。'],
   ['idleMinutes', '空闲回收（分钟）', '空闲多久后关闭 ACP 会话，0 表示常驻。'],
   ['batchWindowMs', '合批窗口（毫秒）', '把并发的 MCP 工具调用合并为一次 DSH 并行批次。'],
   ['startupTimeoutMs', '启动超时（毫秒）', 'agy acp 握手与 session/new 的超时。'],
@@ -48,6 +48,22 @@ const NUMBER_FIELDS = [
   ['maxToolOutputBytes', '工具输出上限（字节）', '0 表示不限制。'],
   ['maxContextWindow', '上下文窗口上限', '对外声明的上下文长度，避免 agy 静默截断。'],
 ]
+
+const EN_FIELDS = {
+  providerId: ['Provider ID', 'DSH route ID. Defaults to agy-acp.'],
+  agyPath: ['agy path', 'Leave blank to search ~/.local/bin and PATH.'],
+  workingDirectory: ['Working directory', 'Leave blank to use a temporary directory.'],
+  defaultModel: ['Default model', 'Auxiliary requests use the first available family when blank.'],
+  defaultEffort: ['Default reasoning effort', 'low | medium | high | xhigh'],
+  proxy: ['HTTP proxy', 'Proxy for the agy process, for example http://127.0.0.1:7890.'],
+  poolSize: ['Concurrency limit', 'Shared by all backends, search, subagents and image requests.'],
+  idleMinutes: ['Idle timeout (minutes)', 'Close idle ACP sessions. Set to 0 to keep them open.'],
+  batchWindowMs: ['Batch window (ms)', 'Group concurrent MCP calls into a parallel DSH batch.'],
+  startupTimeoutMs: ['Startup timeout (ms)', 'Time allowed for the ACP handshake and session creation.'],
+  requestTimeoutMs: ['Turn timeout (ms)', 'Set to 0 to let DSH control cancellation.'],
+  maxToolOutputBytes: ['Tool output limit (bytes)', 'Set to 0 for no limit.'],
+  maxContextWindow: ['Context window limit', 'Cap the advertised context size to avoid silent truncation.']
+}
 
 const ALL_FIELDS = [...TEXT_FIELDS.map(([key]) => key), ...NUMBER_FIELDS.map(([key]) => key)]
 
@@ -195,30 +211,16 @@ function ConfigPanel(props) {
     return h('p', { className: 'acpb-sectionIntro' }, t.unavailable)
   }
   const children = []
-  for (const [key, label, hint] of TEXT_FIELDS) {
+  for (const [key, ...zh] of [...TEXT_FIELDS, ...NUMBER_FIELDS]) {
+    const [label, hint] = t === COPY.zh ? zh : EN_FIELDS[key]
+    const numeric = NUMBER_FIELDS.some(([name]) => name === key)
     children.push(
       h(P.SettingsValueField, {
         key,
         id: 'acpb-' + key,
         label,
         hint,
-        overriddenLabel: t.overridden,
-        resetLabel: t.reset,
-        disabled: !state.writable,
-        ...(state.fields[key] || {}),
-        onEdit: (text) => props.edit(key, text),
-        onReset: () => props.resetField(key),
-      }),
-    )
-  }
-  for (const [key, label, hint] of NUMBER_FIELDS) {
-    children.push(
-      h(P.SettingsValueField, {
-        key,
-        id: 'acpb-' + key,
-        label,
-        hint,
-        numeric: true,
+        numeric,
         invalidLabel: t.invalidNumber,
         overriddenLabel: t.overridden,
         resetLabel: t.reset,
@@ -323,22 +325,36 @@ function NativeButton({ children, onClick, disabled }) {
 
 function AgentsSection({ t }) {
   const [state, setState] = useState({ loading: true, agents: [], error: null })
+  const request = useRef(null)
   const load = useCallback((force = false) => {
+    request.current?.abort()
+    const controller = new AbortController()
+    request.current = controller
     setState((prev) => ({ ...prev, loading: true, error: null }))
-    fetch(force ? AGENTS_ROUTE + '?force=1' : AGENTS_ROUTE, { headers: { accept: 'application/json' } })
+    fetch(force ? AGENTS_ROUTE + '?force=1' : AGENTS_ROUTE, { signal: controller.signal, headers: { accept: 'application/json' } })
       .then(async (res) => {
         if (!res.ok) throw new Error('HTTP ' + res.status)
         return res.json()
       })
       .then((data) => {
+        if (controller.signal.aborted) return
         if (!data?.ok || !Array.isArray(data.agents)) throw new Error(data?.error || t.agentsError)
         setState({ loading: false, agents: data.agents, error: null })
       })
-      .catch((error) => setState({ loading: false, agents: [], error: String((error && error.message) || error) }))
+      .catch((error) => !controller.signal.aborted && setState({ loading: false, agents: [], error: String((error && error.message) || error) }))
   }, [t.agentsError])
   useEffect(() => {
     load()
+    return () => request.current?.abort()
   }, [load])
+  const note = agent => t === COPY.zh ? agent.note : ({
+    agy: 'Built-in ACP backend.',
+    gemini: 'Runs with --experimental-acp.',
+    claude: 'Requires claude-code-acp or claude-agent-acp.',
+    codex: 'Requires @agentclientprotocol/codex-acp.',
+    opencode: 'Runs with opencode acp.',
+    'cursor-agent': 'No stable ACP entry point.',
+  })[agent.id]
   const rows = state.agents.map((agent) =>
     h(
       'li',
@@ -347,9 +363,9 @@ function AgentsSection({ t }) {
         h('span', { className: 'acpb-agentDot', 'data-status': agent.status, 'aria-hidden': 'true' }),
         h('span', { className: 'acpb-agentName' }, agent.name),
         h('span', { className: 'acpb-agentStatus', 'data-status': agent.status }, t['status' + agent.status] || agent.status)),
-      h('div', { className: 'acpb-agentMeta' }, [agent.binary, agent.version].filter(Boolean).join(' · ') || agent.note || ''),
+      agent.binary || agent.version ? h('div', { className: 'acpb-agentMeta' }, [agent.binary, agent.version].filter(Boolean).join(' · ')) : null,
       agent.path ? h('div', { className: 'acpb-agentPath' }, agent.path) : null,
-      agent.note && agent.status !== 'missing' ? h('div', { className: 'acpb-agentMeta' }, agent.note) : null,
+      note(agent) ? h('div', { className: 'acpb-agentMeta' }, note(agent)) : null,
       agent.provider ? h('div', { className: 'acpb-agentMeta' }, t.agentMounted.replace('{provider}', agent.provider)) : null,
     ),
   )
@@ -496,21 +512,22 @@ function AcpSettingsPage(props) {
 // Every colour resolves through --dsw-alias-* tokens, mirroring the native
 // settings sections (General rows, Models cards).
 const CSS = [
-  '.acpb-root{display:flex;flex-direction:column;gap:20px;max-width:720px;color:var(--dsw-alias-label-primary)}',
-  '.acpb-tabs{display:flex}',
+  '.acpb-root{min-width:0;overflow-wrap:anywhere;display:flex;flex-direction:column;gap:20px;max-width:720px;color:var(--dsw-alias-label-primary)}',
+  '.acpb-tabs{display:flex;flex-wrap:wrap}',
+  '.acpb-tabs [role=tablist]{flex-wrap:wrap;max-width:100%}',
   '.acpb-body{display:flex;flex-direction:column;gap:28px;min-width:0}',
   '.acpb-section{display:flex;flex-direction:column;min-width:0}',
-  '.acpb-sectionHead{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin-bottom:8px}',
+  '.acpb-sectionHead{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:16px;margin-bottom:8px}',
   '.acpb-sectionText{min-width:0}',
   '.acpb-sectionTitle{margin:0;font-size:16px;line-height:24px;font-weight:500;color:var(--dsw-alias-label-primary)}',
   '.acpb-sectionIntro{margin:4px 0 0;font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary)}',
-  '.acpb-row{display:flex;align-items:center;justify-content:space-between;gap:24px;padding:16px 0;border-bottom:0.5px solid var(--dsw-alias-border-l2)}',
+  '.acpb-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:24px;padding:16px 0;border-bottom:0.5px solid var(--dsw-alias-border-l2)}',
   '.acpb-row:last-child{border-bottom:0}',
-  '.acpb-rowText{min-width:0}',
+  '.acpb-rowText{flex:1 1 14rem;min-width:0}',
   '.acpb-rowTitle{font-size:14px;line-height:20px}',
   '.acpb-row[data-disabled=true] .acpb-rowTitle{color:var(--dsw-alias-label-tertiary)}',
   '.acpb-rowHint{margin-top:4px;font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary)}',
-  '.acpb-rowControl{flex:none;display:flex;align-items:center}',
+  '.acpb-rowControl{max-width:100%;flex:none;display:flex;align-items:center}',
   '.acpb-swatches{display:flex;gap:8px;flex-wrap:wrap}',
   '.acpb-swatch{box-sizing:border-box;width:20px;height:20px;padding:0;border-radius:50%;border:0.5px solid var(--dsw-alias-border-l3);cursor:pointer}',
   '.acpb-swatch.is-default{background:conic-gradient(var(--dsw-alias-brand-primary) 0 50%,var(--dsw-alias-label-tertiary) 0)}',
@@ -519,7 +536,7 @@ const CSS = [
   '.acpb-error{margin:0;font-size:12px;line-height:18px;color:var(--dsw-alias-state-error-primary)}',
   '.acpb-agentList{list-style:none;margin:4px 0 0;padding:0;display:flex;flex-direction:column;gap:8px}',
   '.acpb-agent{border:0.5px solid var(--dsw-alias-settings-card-stroke);background:var(--dsw-alias-settings-card-fill);border-radius:var(--dsw-radius-xl);padding:12px 14px}',
-  '.acpb-agentHead{display:flex;align-items:center;gap:8px}',
+  '.acpb-agentHead{display:flex;flex-wrap:wrap;align-items:center;gap:8px}',
   '.acpb-agentDot{flex:none;width:8px;height:8px;border-radius:50%;background:var(--dsw-alias-label-tertiary)}',
   '.acpb-agentDot[data-status=ready]{background:var(--dsw-alias-state-success-primary)}',
   '.acpb-agentDot[data-status=adapter]{background:var(--dsw-alias-state-warn-primary)}',

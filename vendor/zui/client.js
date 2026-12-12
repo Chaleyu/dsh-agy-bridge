@@ -144,6 +144,8 @@
       'model.listLoading': '正在刷新模型列表…',
       'model.retry': '重试',
       'model.empty': '暂无可用模型',
+      'model.search': '搜索提供商或模型',
+      'model.noMatch': '没有匹配的模型',
       'model.error': '模型操作失败：{message}',
       'model.sessionInUse': '当前会话已被占用，可能是其他正在运行的 DSH 导致的，请退出其他正在运行的 DSH 后重试。',
       'model.accountProvider': 'DeepSeek 账号',
@@ -246,6 +248,8 @@
       'model.listLoading': 'Refreshing model list…',
       'model.retry': 'Retry',
       'model.empty': 'No models available.',
+      'model.search': 'Search providers or models',
+      'model.noMatch': 'No matching models.',
       'model.error': 'Model action failed: {message}',
       'model.sessionInUse': 'This session is already in use. Quit other running DSH instances and try again.',
       'model.accountProvider': 'DeepSeek Account',
@@ -423,6 +427,7 @@
     // 零宽——滑杆「消失」就是这个原因。现在两列包进 -cols 行，底部区域纵向堆叠占满整行。
     '.dsc-popover--wide{min-width:min(300px,100vw - 24px);max-width:min(460px,100vw - 24px)}',
     '.dsc-modelpop{display:flex;flex-direction:column;gap:1px;box-sizing:border-box;padding:3px}',
+    '.dsc-modelsearch{box-sizing:border-box;width:100%;min-width:0;padding:6px 8px;margin-bottom:4px;border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-md);background:transparent;color:var(--dsw-alias-label-primary);font:inherit}',
     '.dsc-modelpop-cols{display:flex;gap:6px;align-items:stretch;min-height:0}',
     '.dsc-modelpop-side{flex:none;width:36px;max-height:min(280px,38dvh);overflow:hidden auto;display:flex;flex-direction:column;align-items:center;gap:2px;padding-right:5px;border-right:0.5px solid var(--dsw-alias-border-l1)}',
     '.dsc-modelpop-side .dsc-mrow{justify-content:center;width:32px;min-height:32px;height:32px;padding:0}',
@@ -443,7 +448,7 @@
     // 模型列按最宽行收紧（width:max-content）；行自身放开 100% 宽，
     // 由列的 flex stretch 对齐——短名字后面不再拖一长段空白。
     '.dsc-modelpop-main{flex:0 1 auto;width:max-content;max-width:100%;min-width:0;max-height:min(280px,38dvh);overflow:hidden auto;display:flex;flex-direction:column;gap:1px}',
-    '.dsc-modelpop-main .dsc-mrow{width:auto}',
+    '.dsc-modelpop-main .dsc-mrow{width:auto;flex:none;height:auto;white-space:normal}',
     '.dsc-mrow{box-sizing:border-box;display:flex;align-items:center;gap:6px;width:100%;min-height:28px;margin:0;padding:3px 8px;border:0;border-radius:var(--dsw-radius-md);background:none;color:var(--dsw-alias-label-secondary);font:inherit;font-size:13px;line-height:19px;text-align:left;cursor:pointer}',
     '@media(hover:hover){.dsc-mrow:hover:not([aria-disabled=true]){background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}}',
     '.dsc-mrow[aria-checked=true],.dsc-mrow[aria-selected=true]{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}',
@@ -451,7 +456,7 @@
     // 防重复提交靠点击守卫，进行中的那一行用行内 spinner 作反馈（ZCode 同样只用 aria-disabled / inert）。
     '.dsc-mrow[aria-disabled=true]{cursor:default}',
     '.dsc-mrow-copy{flex:1;min-width:0;display:flex;align-items:center;gap:6px;overflow:hidden}',
-    '.dsc-mrow-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+    '.dsc-mrow-name{min-width:0;overflow-wrap:anywhere}',
     '.dsc-mrow-check{flex:none;display:inline-flex;width:16px;height:16px;align-items:center;justify-content:center;color:var(--dsw-alias-state-success-primary)}',
     '.dsc-mrow-check svg{width:14px;height:14px}',
     '.dsc-badge{flex:none;display:inline-flex;align-items:center;padding:0 6px;border-radius:999px;background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-secondary);font-size:11px;font-weight:400;line-height:18px}',
@@ -620,7 +625,7 @@
       }
 
       function makeT(t, lang) {
-        const dict = DICTS[lang] || DICTS.zh;
+        const dict = DICTS[lang] || DICTS.en;
         return function tt(key, params) {
           let text;
           try {
@@ -628,7 +633,7 @@
           } catch (error) {
             text = undefined;
           }
-          if (typeof text !== 'string' || text === '' || text === key) text = dict[key] ?? DICTS.zh[key] ?? key;
+          if (typeof text !== 'string' || text === '' || text === key) text = dict[key] ?? DICTS.en[key] ?? key;
           if (params) {
             for (const name of Object.keys(params)) {
               const token = '{' + name + '}';
@@ -2407,7 +2412,14 @@
       const EMPTY_DIRECTORY = { current: null, groups: [], failures: [], status: 'idle', pending: null, error: null };
 
       /** 目录的 provider 排序：账号最前、官方次之，其余保持目录顺序（与宿主一致）。 */
-      function orderProviders(groups) {
+      function orderProviders(groups, query, providerName) {
+        const needle = query.trim().toLowerCase();
+        if (needle) {
+          const match = (id, name) => [id, name].some(value => String(value).toLowerCase().includes(needle));
+          groups = groups.map(group => match(group.id, providerName(group)) ? group : {
+            ...group, models: group.models.filter(model => match(model.id, model.name)),
+          }).filter(group => group.models.length);
+        }
         const rank = (id) => (id === 'deepseek-account' ? 0 : id === 'deepseek-official' ? 1 : 2);
         return groups.slice().sort((left, right) => rank(left.id) - rank(right.id));
       }
@@ -2759,6 +2771,7 @@
         useForeignSlotVersion(foreign, 'conversation.input.model.pane');
         useForeignSlotVersion(foreign, 'conversation.input.model.label');
         const [open, setOpen] = useState(false);
+        const [query, setQuery] = useState('');
         const [providerId, setProviderId] = useState(null);
         const [errorText, setErrorText] = useState(null);
         // 拖动滑杆时的乐观档位：onChange 只改本地视觉（滑块跟手），
@@ -2775,6 +2788,7 @@
         };
         const close = () => {
           setOpen(false);
+          setQuery('');
           setPane(null);
         };
 
@@ -2794,7 +2808,8 @@
           : effectiveEffort === undefined
             ? t('model.providerDefault')
             : reasoning.efforts.find((level) => level.id === effectiveEffort)?.name ?? effectiveEffort;
-        const ordered = orderProviders(state.groups);
+        const providerName = (group) => (group.id === 'deepseek-account' ? t('model.accountProvider') : group.name);
+        const ordered = orderProviders(state.groups, query, providerName);
         const activeId = providerId ?? (current ? current.provider : null) ?? (ordered[0] ? ordered[0].id : null);
         const activeGroup = ordered.find((group) => group.id === activeId) ?? ordered[0] ?? null;
         const busy = state.pending !== null;
@@ -2867,7 +2882,6 @@
 
         if (!available || !directory) return null;
 
-        const providerName = (group) => (group.id === 'deepseek-account' ? t('model.accountProvider') : group.name);
         const renderName = (group, model, placement, selected) => {
           const badge = model.badge ? h('span', { className: 'dsc-badge', 'data-tone': model.badge.tone }, badgeText(resolveText, model.badge.text)) : null;
           const fallback = h(
@@ -2979,6 +2993,11 @@
               'div',
               { className: 'dsc-modelpop', 'data-pane': pane ? pane.key : undefined },
               pane ? renderPaneView() : null,
+              h('input', {
+                className: 'dsc-modelsearch', type: 'search', value: query,
+                placeholder: t('model.search'), 'aria-label': t('model.search'),
+                onChange: event => setQuery(event.target.value),
+              }),
               // 双列区：provider 列 + 模型列（必须包在 -cols 行里，底部区才能纵向堆叠占满）
               h(
                 'div',
@@ -3023,7 +3042,7 @@
                       (failure.id === 'deepseek-account' ? t('model.accountProvider') : failure.name) + ' · ' + failure.message),
                   ),
                   activeGroup === null || (state.status === 'ready' && totalModels === 0)
-                    ? h('div', { className: 'dsc-modelpop-note' }, t('model.empty'))
+                    ? h('div', { className: 'dsc-modelpop-note' }, t(query.trim() ? 'model.noMatch' : 'model.empty'))
                     : activeGroup.models.map((model) => {
                           const selected = current !== null && activeGroup.id === current.provider && model.id === current.model;
                           const pendingRow = state.pending !== null && state.pending.provider === activeGroup.id && state.pending.model === model.id;
@@ -4035,12 +4054,12 @@
               services.sidebarRight = undefined;
             };
           });
-          let lang = 'zh';
+          let lang = 'en';
           try {
             const active = ctx.locale?.getLocale?.()?.active;
             if (typeof active === 'string') lang = active.toLowerCase().startsWith('zh') ? 'zh' : 'en';
           } catch (error) {
-            lang = 'zh';
+            lang = 'en';
           }
           // 界面语言可以在运行中切换：凡是要按语言格式化日期 / 时间的地方，渲染时现取一次，
           // 不要在加载时把语言钉死（额度面板的「12月6日 / Dec 6」就是这么来的）。

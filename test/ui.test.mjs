@@ -13,8 +13,8 @@ test('vendored zui host half keeps its identity', async () => {
 });
 
 test('quota keeps all windows and distinguishes unknown, exhausted, stale and empty results', async () => {
-  const { window } = await mountClientBundle(new URL('client.js', root), { inspectQuota: true });
-  const { parseQuota, QuotaPanel } = window.inspectQuota;
+  const { window } = await mountClientBundle(new URL('client.js', root), { inspectZui: true });
+  const { parseQuota, QuotaPanel } = window.inspectZui;
   const limits = [null, '', 0, 99.9, '100'].map(percentage => ({ type: 'TOKENS_LIMIT', unit: 6, percentage }));
   limits.push({ type: 'EXTRA', percentage: 30 });
   const snap = parseQuota({ ok: true, quota: { limits } });
@@ -172,4 +172,21 @@ test('flipping the picker preference withdraws and re-registers the seat', async
   bundle.window.localStorage.setItem('acp-bridge:model-picker', 'panel');
   bundle.window.dispatchEvent({ type: 'acp-bridge:model-picker' });
   assert.equal(liveSeats().length, 1);
+});
+
+test('model search matches provider and model IDs or names without changing the catalog', async () => {
+  const { window } = await mountClientBundle(new URL('client.js', root), { inspectZui: true });
+  const { orderProviders, makeT } = window.inspectZui;
+  const groups = [
+    { id: 'a', name: 'Claude', models: [{ id: 'fast', name: 'Small' }, { id: 'slow', name: 'Large' }] },
+    { id: 'codex-acp', name: 'Codex', models: [{ id: 'other', name: 'Small' }] },
+  ];
+  const search = query => orderProviders(groups, query, group => group.name);
+  assert.deepEqual(search(' SMALL ').map(g => g.models.length), [1, 1]);
+  assert.equal(search('fast')[0].models[0].name, 'Small');
+  assert.equal(search('claude')[0].models.length, 2);
+  assert.equal(search('codex-acp')[0].id, 'codex-acp');
+  assert.deepEqual(search('absent'), []);
+  assert.deepEqual(search(''), groups);
+  assert.equal(makeT(null, 'fr')('model.search'), 'Search providers or models');
 });
