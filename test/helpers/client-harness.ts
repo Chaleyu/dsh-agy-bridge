@@ -7,6 +7,7 @@ type Dispose = () => void;
 type EventHandler = (state: object, reset: boolean) => void;
 interface Options {
   inspectZui?: boolean;
+  dockEntries?: SlotProps[];
   storage?: Record<string, string>;
   missingServices?: string[];
   main?: { getSnapshot(): { key: string } };
@@ -130,8 +131,20 @@ export async function mountClientBundle(file: URL, options: Options = {}) {
   const teamCalls: [string, boolean][] = [];
   const injectCalls: string[][] = [];
   const services = new Proxy({}, { get: () => noop });
+  const dockListeners = new Set<() => void>();
   const ctx = {
     slots: {
+      entries(name: string) {
+        return [
+          ...(options.dockEntries ?? []),
+          ...registered.filter(item => item.live && item.name === name).map(item => ({ options: item, component: item.Component })),
+        ];
+      },
+      entriesOfSlot(name: string) { return this.entries(name); },
+      subscribe(name: string, notify: () => void) {
+        if (name === 'conversation.input.dock') dockListeners.add(notify);
+        return () => dockListeners.delete(notify);
+      },
       inject(slot: string, setup: () => void) {
         const owned: Registration[] = [];
         const previous = activeOwned;
@@ -190,6 +203,7 @@ export async function mountClientBundle(file: URL, options: Options = {}) {
   const module = loads[0].factory(requireModule);
   module.apply(ctx);
   return {
+    refreshDock: () => dockListeners.forEach(notify => notify()),
     registered, failures, configNamespaces, teamCalls, injectCalls, registrations: loads, module,
     window: window as typeof window & { inspectZui: Inspect; __DSH_ACP_BRIDGE_TEAM_TOGGLE__?: unknown; __DSH_ACP_BRIDGE_SKIN__?: unknown },
   };

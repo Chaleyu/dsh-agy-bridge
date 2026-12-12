@@ -270,6 +270,14 @@ const QUOTA_FOOTER = '>[data-slot="sidebar.footer.action"]>:only-child';
 const CSS = [
   '.dsc-row{box-sizing:border-box;flex:none;position:relative;width:calc(100% - var(--dsh-composer-side-clearance,16px) - var(--dsh-composer-side-clearance,16px) - var(--dsh-composer-dock-inset,8px) - var(--dsh-composer-dock-inset,8px) - var(--dsh-composer-dock-inset,8px) - var(--dsh-composer-dock-inset,8px));max-width:calc(var(--dsh-composer-card-max-width,780px) - 4 * var(--dsh-composer-dock-inset,8px));margin:0 auto;padding:0 0 2px;display:flex;align-items:center;justify-content:center;gap:8px;font-size:13px;line-height:20px;container-type:inline-size}',
   '.dsc-row:empty{display:none}',
+  '.dsc-row:has(>.timeline-dock){flex-wrap:wrap;row-gap:4px}',
+  '.dsc-row>.timeline-dock{flex:0 1 auto;width:auto;max-width:100%;min-width:0;margin:0}',
+  '.dsc-row .timeline-dock-bar{height:32px;max-width:100%;padding:0 2px 0 10px;gap:6px;border:0.5px solid var(--dsw-alias-border-l2);border-radius:999px;corner-shape:round}',
+  '.dsc-row .timeline-dock-bar:hover,.dsc-row .timeline-dock-bar:focus-within{border-color:var(--dsw-alias-border-l3)}',
+  '.dsc-row .timeline-dock-title{max-width:min(16ch,24cqi);font-weight:400}',
+  '.dsc-row .timeline-dock .timeline-progress{flex:0 1 clamp(32px,9cqi,72px);width:clamp(32px,9cqi,72px);height:6px}',
+  '.dsc-row .timeline-dock-action{width:24px;height:24px}',
+  '@container (max-width:420px){.dsc-row .timeline-dock-bar{gap:4px}.dsc-row .timeline-dock-title{max-width:18cqi}}',
   '.dsc-capsule-wrap{display:inline-flex;min-width:0;max-width:100%}',
 
   '.dsc-presence{transform-origin:bottom}',
@@ -2192,11 +2200,50 @@ export default {
         const jobsHolder = { current: undefined };
         const jobsWatch = createRevisionSource();
         const entryProps = (props: SlotProps) => ({ ...props, jobs: jobsHolder, jobsWatch, actions, lang, t });
-        ctx.slots.inject(SLOT, () =>
-          ctx.slots.register({ name: SLOT, id: TODO_ID, priority: TODO_PRIORITY, order: 0, locale: NS }, (props) =>
-            h(StatusBoundary, { fallbackProps: entryProps(props) }, h(StatusDock, { ...entryProps(props), key: props.sessionId })),
-          ),
-        );
+        ctx.slots.inject(SLOT, () => {
+          const { slots } = ctx;
+          const row = (props: SlotProps, timeline?: React.ReactNode) => {
+            const status = entryProps(props);
+            return h(
+              'div',
+              { className: 'dsc-row', 'data-dsc-row': '', key: props.sessionId },
+              h(StatusBoundary, { fallbackProps: status }, h(StatusDock, status)),
+              timeline,
+            );
+          };
+          let source: SlotProps | undefined;
+          let release: (() => void) | undefined;
+          let combined: ((props: SlotProps) => React.ReactNode) | undefined;
+          const subscribe = (notify: () => void) => slots.subscribe(SLOT, notify);
+          const merged = () => !!combined && slots.entriesOfSlot(SLOT).some(entry => entry.component === combined);
+          const todo = slots.register({ name: SLOT, id: TODO_ID, priority: TODO_PRIORITY, order: 0, locale: NS }, (props) =>
+            useSyncExternalStore(subscribe, merged) ? null : row(props),
+          );
+          const sync = () => {
+            const entries = slots.entries(SLOT).filter(entry => entry.options.id === 'timeline' && entry.component !== combined);
+            const next = entries.length === 1 && entries[0]?.locale === 'timeline' && entries[0].store &&
+              typeof entries[0].inject === 'function' && typeof entries[0].component === 'function' &&
+              (entries[0].options.priority ?? 0) === 0 ? entries[0] : undefined;
+            if (next === source) return;
+            release?.();
+            source = next;
+            release = undefined;
+            combined = undefined;
+            if (!next) return;
+            combined = (props: SlotProps) => row(props, h(next.component, props));
+            release = slots.register({
+              name: SLOT, id: 'timeline', priority: -1, order: 0,
+              store: next.store, inject: next.inject, locale: next.locale,
+            }, combined);
+          };
+          const unsubscribe = slots.subscribe(SLOT, sync);
+          sync();
+          return () => {
+            unsubscribe();
+            release?.();
+            todo();
+          };
+        });
         ctx.inject(['jobs'], (scope) => {
           jobsHolder.current = scope.jobs;
           jobsWatch.bump();

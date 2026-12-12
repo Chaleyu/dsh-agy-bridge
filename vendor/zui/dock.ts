@@ -552,8 +552,8 @@ export function createDock(widgets: Widgets, faces: Faces) {
     }, [openId, target]);
 
     return h(
-      'div',
-      { className: 'dsc-row', 'data-dsc-row': '' },
+      React.Fragment,
+      null,
       showTodo
         ? h(TodoCapsule, {
             key: 'todo',
@@ -620,11 +620,11 @@ export function createDock(widgets: Widgets, faces: Faces) {
     const summary = todoSummary(Array.isArray(todos) ? todos : EMPTY);
     const message = props.error ? errorText(props.error) : String(props.reason ?? 'fallback');
     return h(
-      'div',
-      { className: 'dsc-row', 'data-dsc-fallback': '' },
+      React.Fragment,
+      null,
       h(
         'button',
-        { type: 'button', className: 'dsc-capsule', 'aria-label': t('fallback.label'), title: 'dsc-status: ' + message },
+        { type: 'button', className: 'dsc-capsule', 'data-dsc-fallback': '', 'aria-label': t('fallback.label'), title: 'dsc-status: ' + message },
         h('span', { className: 'dsc-capsule-icon' }, ICON.checks()),
         h('span', { className: 'dsc-capsule-label' }, t('todo.' + summary.status)),
         h('span', { className: 'dsc-capsule-count' }, summary.completed + '/' + summary.total),

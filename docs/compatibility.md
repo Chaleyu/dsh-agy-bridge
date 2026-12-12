@@ -68,3 +68,8 @@ Single source of truth for the host and client contracts of dsh-acp-bridge. Keep
 - `pnpm check` runs the source audit, typecheck, build, tests and package inspection locally. `test/ui.test.ts` mounts the minified package against stubbed slots and primitives and builds an instrumented variant in memory for internal assertions.
 - 本地执行 `pnpm check` 完成源码扫描、类型检查、构建、测试和包内容检查。桌面安装后重新启用插件并刷新界面，检查设置、模型菜单与侧栏额度。
 - Live: `scripts/install-local.ts` plus a bundle toggle, then a GUI pass over settings, model popover and sidebar quota.
+
+## Timeline
+
+- When the sole default-priority `timeline` dock entry exposes the native locale, store and injection, the bridge shadows it and renders its original TaskDock alongside Todo and activity. The renderer resolves the shared store per session. Slot changes restore the standalone row on unload or conflicts. See `packages/experimental/timeline/src/client/{index.ts,TaskDock.tsx}` and `ui-renderer/src/client/registry.ts`.
+- 仅在默认优先级的 `timeline` 入口唯一且具备原生语言、状态和注入接口时合并。任务树与待办、活动胶囊共用一行，进度、侧栏和草稿删除沿用原组件。卸载或入口冲突时恢复独立布局。

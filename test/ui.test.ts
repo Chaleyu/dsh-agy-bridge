@@ -592,3 +592,35 @@ test('the host directory owns model changes for supported continuable children o
   }
   assert.deepEqual(selections, [['parent', 'model'], ['continuable', 'model'], ['parent', 'model']]);
 });
+
+test('Timeline shares the capsule row and keeps native session props across reloads', async () => {
+  const dockEntries: SlotProps[] = [];
+  const bundle = await mountClientBundle(new URL('client.js', root), { dockEntries });
+  const todo = bundle.registered.find(entry => entry.id === 'todo')!;
+  const props = { sessionId: 'parent', actions: { update() {} }, t: () => 'Tasks', useStore() {} };
+  assert.equal(todo.Component(props).props.className, 'dsc-row');
+  const native = { options: { id: 'timeline' }, store: {}, locale: 'timeline', component() {}, inject() {} };
+  const active = () => bundle.registered.filter(entry => entry.live && entry.id === 'timeline');
+  for (const sessionId of ['parent', 'child']) {
+    dockEntries.push(native);
+    bundle.refreshDock();
+    bundle.refreshDock();
+    assert.equal(active().length, 1);
+    assert.equal(todo.Component(props), null);
+    const seat = active()[0]!;
+    assert.equal(seat.inject, native.inject);
+    assert.equal((seat as SlotProps).store, native.store);
+    assert.equal((seat as SlotProps).locale, native.locale);
+    const row = seat.Component({ ...props, sessionId });
+    assert.equal(row.props.className, 'dsc-row');
+    const [status, timeline] = row.children;
+    assert.equal(timeline.type, native.component);
+    assert.deepEqual(timeline.props, { ...props, sessionId });
+    assert.notEqual(status.props.fallbackProps.actions, timeline.props.actions);
+    dockEntries.pop();
+    bundle.refreshDock();
+    assert.equal(active().length, 0);
+    assert.equal(todo.Component(props).props.className, 'dsc-row');
+  }
+  assert.deepEqual(bundle.failures, []);
+});
