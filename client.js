@@ -467,6 +467,7 @@
     `div:has(>div${QUOTA_FOOTER}.dsc-quota-trigger,>div${QUOTA_FOOTER}>.dsc-quota-trigger){flex-direction:row-reverse;align-items:center}`,
     `div:has(${QUOTA_FOOTER}.dsc-quota-trigger,${QUOTA_FOOTER}>.dsc-quota-trigger){width:auto;flex:none}`,
     `div:has(${QUOTA_FOOTER}.dsc-quota-trigger,${QUOTA_FOOTER}>.dsc-quota-trigger)+div{flex:1;min-width:0}`,
+    '.dsc-quota-trigger,.dsc-quota-mark{corner-shape:round}',
     '.dsc-quota-trigger{box-sizing:border-box;display:grid;place-items:center;flex:none;margin-inline-start:auto;width:36px;height:36px;border:none;padding:0;border-radius:50%;background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer}',
     '.dsc-quota-trigger:is(:hover,[aria-expanded=true]){background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}',
     '.dsc-quota-trigger[data-stale=true]{color:var(--dsw-alias-state-warn-primary)}',
