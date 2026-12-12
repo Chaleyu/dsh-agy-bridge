@@ -40,6 +40,7 @@ export declare const Config: z<Schemastery.ObjectS<NoInfer<{
     searchOverride: z<boolean, boolean, "volatile-defined">;
     delegationGuide: z<boolean, boolean, "volatile-defined">;
     registerSubagentTools: z<boolean, boolean, "volatile-defined">;
+    acpSubagentProvider: z<string, string, "volatile-defined">;
     readImageAgy: z<boolean, boolean, "volatile-defined">;
     agyImageTool: z<boolean, boolean, "volatile-defined">;
     imageModel: z<string, string, "volatile-defined">;
@@ -47,7 +48,6 @@ export declare const Config: z<Schemastery.ObjectS<NoInfer<{
     imageTimeoutMs: z<number, number, "volatile-defined">;
     imageMaxBytes: z<number, number, "volatile-defined">;
     imageOutputDir: z<string, string, "volatile-defined">;
-    sessionsEnabled: z<boolean, boolean, "volatile-defined">;
     uiEnabled: z<boolean, boolean, "volatile-defined">;
     quotaEndpoint: z<string, string, "volatile-defined">;
     quotaApiKeyRef: z<string, string, "volatile-defined">;
@@ -81,6 +81,7 @@ export declare const Config: z<Schemastery.ObjectS<NoInfer<{
     searchOverride: z<boolean, boolean, "volatile-defined">;
     delegationGuide: z<boolean, boolean, "volatile-defined">;
     registerSubagentTools: z<boolean, boolean, "volatile-defined">;
+    acpSubagentProvider: z<string, string, "volatile-defined">;
     readImageAgy: z<boolean, boolean, "volatile-defined">;
     agyImageTool: z<boolean, boolean, "volatile-defined">;
     imageModel: z<string, string, "volatile-defined">;
@@ -88,7 +89,6 @@ export declare const Config: z<Schemastery.ObjectS<NoInfer<{
     imageTimeoutMs: z<number, number, "volatile-defined">;
     imageMaxBytes: z<number, number, "volatile-defined">;
     imageOutputDir: z<string, string, "volatile-defined">;
-    sessionsEnabled: z<boolean, boolean, "volatile-defined">;
     uiEnabled: z<boolean, boolean, "volatile-defined">;
     quotaEndpoint: z<string, string, "volatile-defined">;
     quotaApiKeyRef: z<string, string, "volatile-defined">;

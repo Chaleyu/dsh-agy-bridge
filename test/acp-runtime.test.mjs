@@ -4,6 +4,9 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { Context } from '@deepseek-ai/cordis';
+import SubagentRuntime from '@deepseek-ai/dsh-subagent';
+import ToolsService from '@deepseek-ai/dsh-tools';
+import { bindAcpSubagentTool } from '../dist/tools/subagent-tool.js';
 import { LlmRuntime } from '@deepseek-ai/dsh-llm';
 import { AgyAcpAdapter, Semaphore, resolveBridgeConfig } from '../dist/core.js';
 import { createGenericAcpDriver } from '../dist/drivers/generic.js';
@@ -445,4 +448,115 @@ test('a single ACP prompt survives repeated MCP handoffs with one shared slot', 
   const reply = await stream();
   assert.equal(reply.find(chunk => chunk.type === 'text-delta').text, 'fixture reply');
   assert.equal((await calls()).filter(c => c.method === 'session/prompt').length, 4);
+});
+
+async function subagentHost(t) {
+  const { opts, calls } = await setup(t);
+  const agent = { id: 'parent', session: { header: {} } };
+  const ctx = new Context();
+  t.after(() => ctx.fiber.dispose());
+  ctx.provide('agents', { get: id => id === agent.id ? agent : undefined });
+  ctx.provide('workingDirectory', { ensure: () => opts.getConfig().workingDirectory });
+  ctx.provide('sessionProjections', { register: () => ({ stateOf: () => ({}) }) });
+  ctx.provide('systemPrompt', { tools() {} });
+  await ctx.plugin(SubagentRuntime);
+  await ctx.plugin(ToolsService);
+  ctx.tools.setRoot?.({
+    include(source) { this.source = source; return () => {}; },
+    get(name) { return this.source.get(name); },
+    getAll() { return this.source.getAll(); },
+  });
+  const sync = bindAcpSubagentTool(ctx, opts.limiter, opts.getConfig);
+  sync();
+  const tool = () => ctx.tools.get('subagent_acp');
+  const run = (signal = new AbortController().signal) =>
+    tool().execute({ description: 'Fixture task', prompt: 'Reply once' }, { signal, agent });
+  return { ctx, opts, calls, tool, sync, run };
+}
+
+test('ACP delegation follows the configured provider and cancels queued and accepted calls', { timeout: 5000 }, async t => {
+  const { ctx, opts, tool, sync, run } = await subagentHost(t);
+  const config = opts.getConfig();
+  const started = Promise.withResolvers();
+  const result = Promise.withResolvers();
+  let disposed = 0;
+  const provider = {
+    name: 'custom', inheritsParentContext: false,
+    capabilities: { agentOptions: false, agentPreset: false, outputSchema: false, depthLimit: false },
+    async start(request) {
+      started.resolve(request);
+      return {
+        result: result.promise,
+        async dispose() { disposed++; result.resolve({ stopReason: 'aborted', output: [] }); },
+      };
+    },
+  };
+  const local = ctx.subagents.registerProvider({ ...provider, name: 'acp', inheritsParentContext: true });
+  assert.equal(tool(), undefined);
+  local();
+  const remove = ctx.subagents.registerProvider(provider);
+  assert.equal(tool(), undefined);
+  config.acpSubagentProvider = 'custom';
+  sync();
+  assert.deepEqual(Object.keys(tool().parameters.properties).sort(), ['description', 'prompt']);
+  const controller = new AbortController();
+  const active = run(controller.signal);
+  const request = await started.promise;
+  assert.equal(request.cwd, config.workingDirectory);
+  assert.equal(request.agentOptions, undefined);
+  assert.equal(request.maxDepth, undefined);
+  const queued = new AbortController();
+  const pending = run(queued.signal);
+  assert.equal(opts.limiter.stats.queued, 1);
+  queued.abort(new Error('queue cancelled'));
+  await assert.rejects(pending, /queue cancelled/);
+  controller.abort(new Error('active cancelled'));
+  await assert.rejects(active, /active cancelled/);
+  assert.equal(disposed, 1);
+  assert.equal(opts.limiter.stats.inUse, 0);
+  const release = await opts.limiter.acquire();
+  const stale = run();
+  remove();
+  assert.equal(tool(), undefined);
+  ctx.subagents.registerProvider({ ...provider, async start() {
+    return {
+      result: Promise.resolve({ stopReason: 'error', diagnostic: 'safe detail', output: [{ type: 'text', text: 'partial' }] }),
+      async dispose() {},
+    };
+  } });
+  release();
+  await assert.rejects(stale, { name: 'AbortError' });
+  await assert.rejects(run(), /safe detail[\s\S]*partial/);
+  assert.equal(opts.limiter.stats.inUse, 0);
+  config.acpSubagentProvider = 'none';
+  sync();
+  assert.equal(tool(), undefined);
+  config.acpSubagentProvider = 'custom';
+  sync();
+  assert.ok(tool());
+  config.registerSubagentTools = false;
+  sync();
+  assert.equal(tool(), undefined);
+});
+
+if (process.env.DSH_HOST_CHECK) test('official DSH ACP provider drives a fresh stdio child through the bridge', { timeout: 15000 }, async t => {
+  const { ctx, calls, tool, opts, run } = await subagentHost(t);
+  const { default: LocalSubprocess } = await import('@deepseek-ai/dsh-subprocess-local');
+  const acp = await import('@deepseek-ai/dsh-subagent-acp');
+  await ctx.plugin(LocalSubprocess);
+  const plugin = ctx.plugin(acp, { command: process.execPath, args: [server, '--fixed'] });
+  await plugin;
+  const reply = await run();
+  assert.equal(reply.kind, 'foreground');
+  assert.equal(tool().output.render({}, reply)[0].text, 'fixture reply');
+  const second = await run();
+  assert.notEqual(second.runId, reply.runId);
+  const rpc = await calls();
+  const methods = ['initialize', 'session/new', 'session/prompt'];
+  assert.deepEqual(rpc.map(r => r.method), [...methods, ...methods]);
+  assert.equal(rpc[1].params.cwd, opts.getConfig().workingDirectory);
+  assert.equal(rpc[2].params.prompt[0].text, 'Reply once');
+  await plugin.dispose();
+  assert.equal(tool(), undefined);
+  assert.equal(opts.limiter.stats.inUse, 0);
 });

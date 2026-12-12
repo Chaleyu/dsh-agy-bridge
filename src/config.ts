@@ -54,7 +54,7 @@ export const Config = z.object({
     .max(MAX_POOL_SIZE)
     .default(DEFAULT_POOL_SIZE)
     .volatile()
-    .description('Global concurrent `agy` call limit shared by the main conversation, deep search, subagents, image understanding and image generation.'),
+    .description('Concurrency limit shared by local ACP providers, search, subagents and image tools.'),
   defaultModel: z
     .string()
     .default('')
@@ -131,7 +131,12 @@ export const Config = z.object({
     .boolean()
     .default(true)
     .volatile()
-    .description('Register the dedicated AGY subagent tools (subagent_agy_ui).'),
+    .description('Register subagent_agy_ui and the optional subagent_acp tool.'),
+  acpSubagentProvider: z
+    .string()
+    .default('acp')
+    .volatile()
+    .description('Provider name configured in @deepseek-ai/dsh-subagent-acp. Set to "none" to disable subagent_acp.'),
   readImageAgy: z
     .boolean()
     .default(true)
@@ -171,16 +176,11 @@ export const Config = z.object({
     .default('')
     .volatile()
     .description('Optional directory that generated images are copied into by default.'),
-  sessionsEnabled: z
-    .boolean()
-    .default(true)
-    .volatile()
-    .description('Bundle the archived-session manager (会话管理 settings section and /archived-sessions routes). It only mounts in profiles that expose the session storage services, and takes effect on the next profile start.'),
   uiEnabled: z
     .boolean()
     .default(true)
     .volatile()
-    .description('Bundle the ZCode-style conversation UI (status capsule over the Todo dock, model and permission seats, quota capsule). Takes effect on the next profile start.'),
+    .description('Serve the GLM quota route for the sidebar card. Takes effect when the plugin loads.'),
   quotaEndpoint: z
     .string()
     .default('')
@@ -277,6 +277,7 @@ export function resolveBridgeConfig(raw: RawPluginConfig = {}): ResolvedBridgeCo
     searchOverride: plain.searchOverride !== false,
     delegationGuide: plain.delegationGuide !== false,
     registerSubagentTools: plain.registerSubagentTools !== false,
+    acpSubagentProvider: text(plain.acpSubagentProvider) ?? 'acp',
     readImageAgy: plain.readImageAgy !== false,
     agyImageTool: plain.agyImageTool !== false,
     imageModel: text(plain.imageModel),
@@ -284,7 +285,6 @@ export function resolveBridgeConfig(raw: RawPluginConfig = {}): ResolvedBridgeCo
     imageTimeoutMs,
     imageMaxBytes,
     imageOutputDir: text(plain.imageOutputDir),
-    sessionsEnabled: plain.sessionsEnabled !== false,
     uiEnabled: plain.uiEnabled !== false,
     quota: {
       endpoint: text(plain.quotaEndpoint),

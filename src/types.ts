@@ -150,6 +150,7 @@ export interface ResolvedBridgeConfig extends ResolvedAgyAcpConfig {
   searchOverride: boolean;
   delegationGuide: boolean;
   registerSubagentTools: boolean;
+  acpSubagentProvider: string;
   readImageAgy: boolean;
   agyImageTool: boolean;
   imageModel?: string;
@@ -157,8 +158,6 @@ export interface ResolvedBridgeConfig extends ResolvedAgyAcpConfig {
   imageTimeoutMs: number;
   imageMaxBytes: number;
   imageOutputDir?: string;
-  /** Mount the bundled archived-session manager (host routes + settings section). */
-  sessionsEnabled: boolean;
   uiEnabled: boolean;
   quota: {
     endpoint?: string;

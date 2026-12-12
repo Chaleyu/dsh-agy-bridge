@@ -4,13 +4,6 @@ import { Config, resolveBridgeConfig, type RawPluginConfig } from './config.js';
 export declare const name = "dsh-acp-bridge";
 export declare const inject: readonly ["llm", "tools", "web", "subagents", "systemPrompt"];
 export { Config, AgyAcpAdapter, resolveBridgeConfig };
-/**
- * Unified, TOS-safe Antigravity plugin:
- * - main conversation via the official `agy acp --stdio` hot-session pool;
- * - deep search, subagents, image understanding and CLI image generation;
- * - one global `poolSize` semaphore for every local `agy` call;
- * - anti-nesting guard when the main model is already Antigravity.
- */
 export declare function apply(ctx: Context, config?: RawPluginConfig): void;
 declare const _default: {
     name: string;
@@ -35,6 +28,7 @@ declare const _default: {
         searchOverride: import("@deepseek-ai/schemastery").default<boolean, boolean, "volatile-defined">;
         delegationGuide: import("@deepseek-ai/schemastery").default<boolean, boolean, "volatile-defined">;
         registerSubagentTools: import("@deepseek-ai/schemastery").default<boolean, boolean, "volatile-defined">;
+        acpSubagentProvider: import("@deepseek-ai/schemastery").default<string, string, "volatile-defined">;
         readImageAgy: import("@deepseek-ai/schemastery").default<boolean, boolean, "volatile-defined">;
         agyImageTool: import("@deepseek-ai/schemastery").default<boolean, boolean, "volatile-defined">;
         imageModel: import("@deepseek-ai/schemastery").default<string, string, "volatile-defined">;
@@ -42,7 +36,6 @@ declare const _default: {
         imageTimeoutMs: import("@deepseek-ai/schemastery").default<number, number, "volatile-defined">;
         imageMaxBytes: import("@deepseek-ai/schemastery").default<number, number, "volatile-defined">;
         imageOutputDir: import("@deepseek-ai/schemastery").default<string, string, "volatile-defined">;
-        sessionsEnabled: import("@deepseek-ai/schemastery").default<boolean, boolean, "volatile-defined">;
         uiEnabled: import("@deepseek-ai/schemastery").default<boolean, boolean, "volatile-defined">;
         quotaEndpoint: import("@deepseek-ai/schemastery").default<string, string, "volatile-defined">;
         quotaApiKeyRef: import("@deepseek-ai/schemastery").default<string, string, "volatile-defined">;
@@ -68,6 +61,7 @@ declare const _default: {
         searchOverride: import("@deepseek-ai/schemastery").default<boolean, boolean, "volatile-defined">;
         delegationGuide: import("@deepseek-ai/schemastery").default<boolean, boolean, "volatile-defined">;
         registerSubagentTools: import("@deepseek-ai/schemastery").default<boolean, boolean, "volatile-defined">;
+        acpSubagentProvider: import("@deepseek-ai/schemastery").default<string, string, "volatile-defined">;
         readImageAgy: import("@deepseek-ai/schemastery").default<boolean, boolean, "volatile-defined">;
         agyImageTool: import("@deepseek-ai/schemastery").default<boolean, boolean, "volatile-defined">;
         imageModel: import("@deepseek-ai/schemastery").default<string, string, "volatile-defined">;
@@ -75,7 +69,6 @@ declare const _default: {
         imageTimeoutMs: import("@deepseek-ai/schemastery").default<number, number, "volatile-defined">;
         imageMaxBytes: import("@deepseek-ai/schemastery").default<number, number, "volatile-defined">;
         imageOutputDir: import("@deepseek-ai/schemastery").default<string, string, "volatile-defined">;
-        sessionsEnabled: import("@deepseek-ai/schemastery").default<boolean, boolean, "volatile-defined">;
         uiEnabled: import("@deepseek-ai/schemastery").default<boolean, boolean, "volatile-defined">;
         quotaEndpoint: import("@deepseek-ai/schemastery").default<string, string, "volatile-defined">;
         quotaApiKeyRef: import("@deepseek-ai/schemastery").default<string, string, "volatile-defined">;

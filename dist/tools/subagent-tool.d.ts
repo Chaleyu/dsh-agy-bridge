@@ -1,3 +1,5 @@
+import type { Semaphore } from '../concurrency.js';
+import type { ResolvedBridgeConfig } from '../types.js';
 import type { Context } from '@deepseek-ai/cordis';
 export interface SubagentToolOptions {
     providerId: string;
@@ -16,3 +18,4 @@ export interface SubagentToolOptions {
  * consume the same small pool and recursively spawn more Antigravity agents.
  */
 export declare function registerAgySubagentTool(ctx: Context, options: SubagentToolOptions): (() => void) | undefined;
+export declare function bindAcpSubagentTool(ctx: Context, limiter: Semaphore, settings: () => ResolvedBridgeConfig): () => void;

@@ -1,14 +1,10 @@
 import type { Context } from '@deepseek-ai/cordis';
 import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment';
-import { join } from 'node:path';
-import { appendFileSync, mkdirSync } from 'node:fs';
-import { homedir } from 'node:os';
 import { AgyAcpAdapter } from './adapter.js';
 import { registerAcpProvider } from './providers.js';
 import { Config, resolveBridgeConfig, type RawPluginConfig } from './config.js';
 import { Semaphore } from './concurrency.js';
 import { detectAcpCapableAgents, mountAgents } from './agents.js';
-import { mountSessionManager } from './session-manager.js';
 import { mountZui } from './zui.js';
 import { agyDriver } from './drivers/agy.js';
 import { driverForAgent } from './drivers/generic.js';
@@ -23,7 +19,7 @@ import {
 import { applySearchTakeover, providerSelectionEditor } from './tools/provider-selection.js';
 import { AgySearchProvider } from './tools/search-provider.js';
 import { registerAgySearchTool } from './tools/search-tool.js';
-import { registerAgySubagentTool } from './tools/subagent-tool.js';
+import { bindAcpSubagentTool, registerAgySubagentTool } from './tools/subagent-tool.js';
 
 export const name = 'dsh-acp-bridge';
 
@@ -31,13 +27,6 @@ export const inject = ['llm', 'tools', 'web', 'subagents', 'systemPrompt'] as co
 
 export { Config, AgyAcpAdapter, resolveBridgeConfig };
 
-/**
- * Unified, TOS-safe Antigravity plugin:
- * - main conversation via the official `agy acp --stdio` hot-session pool;
- * - deep search, subagents, image understanding and CLI image generation;
- * - one global `poolSize` semaphore for every local `agy` call;
- * - anti-nesting guard when the main model is already Antigravity.
- */
 export function apply(ctx: Context, config: RawPluginConfig = {}): void {
   const settings = () => resolveBridgeConfig(config);
   const initial = settings();
@@ -88,41 +77,10 @@ export function apply(ctx: Context, config: RawPluginConfig = {}): void {
   }
   const routes = [...mountedBackends.values()].join(',');
   ctx.logger?.info?.('dsh-acp-bridge: ACP provider routes: ' + routes);
-  try {
-    const bootDir = initial.cacheDir ?? join(homedir(), '.dsh', 'cache');
-    mkdirSync(bootDir, { recursive: true });
-    appendFileSync(join(bootDir, 'dsh-acp-bridge-boot.log'),
-      new Date().toISOString() + ' mounted=' + routes + ' detected=' +
-      detectedAgents.map((agent) => agent.id + ':' + agent.path).join(',') + '\n');
-  } catch {
-    /* diagnostics are advisory */
-  }
-  // -------------------------------------------------------------------------
-  // Tool layer: every entry point funnels back into the shared pool.
-  // -------------------------------------------------------------------------
+
   const tracker = installSessionModelTracker(ctx, initial.providerId);
   const disposers: Array<() => void> = [];
 
-  // -------------------------------------------------------------------------
-  // Bundled session manager: the archived-session host routes plus the
-  // "会话管理" settings section. Its host half needs the web-profile session
-  // services, so it mounts through ctx.inject and simply never activates in
-  // profiles that do not provide them (TUI, headless). The flag is read once:
-  // turning it off takes effect on the next profile start.
-  // -------------------------------------------------------------------------
-  if (initial.sessionsEnabled) {
-    try {
-      mountSessionManager(ctx, () => import(new URL('./sessions/index.js', import.meta.url).href));
-    } catch (error) {
-      ctx.logger?.warn?.('dsh-acp-bridge: session manager unavailable: ' + String(error));
-    }
-  }
-
-  // -------------------------------------------------------------------------
-  // ZCode UI host half: the GLM Coding Plan quota route the browser half polls
-  // (GET /api/dsh-zui/quota). Same optional-mount pattern: profiles without the
-  // connection and credentials services simply never activate it.
-  // -------------------------------------------------------------------------
   if (initial.uiEnabled) {
     try {
       mountZui(ctx, initial.quota);
@@ -131,11 +89,6 @@ export function apply(ctx: Context, config: RawPluginConfig = {}): void {
     }
   }
 
-  // -------------------------------------------------------------------------
-  // Local ACP agent discovery (GET /api/dsh-acp-bridge/agents). The merged
-  // settings surface lists what this machine can actually run; the route is
-  // optional in the same way the others are.
-  // -------------------------------------------------------------------------
   try {
     mountAgents(ctx, mountedBackends);
   } catch (error) {
@@ -201,9 +154,10 @@ export function apply(ctx: Context, config: RawPluginConfig = {}): void {
   };
   syncGuide();
 
-  // Dedicated Antigravity subagent (anti-nesting enforced inside execute()).
+  const syncAcpSubagent = bindAcpSubagentTool(ctx, limiter, settings);
   let disposeSubagent: (() => void) | undefined;
   const syncSubagent = (): void => {
+    syncAcpSubagent();
     const enabled = settings().registerSubagentTools;
     if (enabled && disposeSubagent === undefined) {
       disposeSubagent = registerAgySubagentTool(ctx, {

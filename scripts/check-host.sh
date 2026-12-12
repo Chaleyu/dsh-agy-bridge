@@ -1,4 +1,11 @@
 set -eu
+if [ "$#" -eq 0 ]; then
+  bash "$0" 0.2.3-alpha.2 1
+  bash "$0" 0.2.3-alpha.3 2
+  bash "$0" 0.2.3-alpha.4 3
+  bash "$0" 0.3.0-alpha.1 4
+  exit 0
+fi
 dsh_version=$1
 cordis_revision=$2
 mkdir -p .tmp
@@ -8,8 +15,8 @@ package=$(npm pack --silent --ignore-scripts --pack-destination "$workspace")
 cp -R test src tsconfig.json "$workspace/"
 cd "$workspace"
 echo '{"private":true}' > package.json
-npm install --ignore-scripts --no-audit --no-fund --no-save "./$package" \
-  @deepseek-ai/{dsh-app-boot,dsh-llm,dsh-attachment,dsh-subagent,dsh-tools,dsh-web,dsh-util-values}@"$dsh_version" \
+npm install --prefer-offline --ignore-scripts --no-audit --no-fund --no-save "./$package" \
+  @deepseek-ai/{dsh-app-boot,dsh-llm,dsh-attachment,dsh-subagent,dsh-subagent-acp,dsh-subprocess-local,dsh-tools,dsh-web,dsh-util-values}@"$dsh_version" \
   @deepseek-ai/cordis-plugin-{group,loader,include}@"1.2.0-alpha.$cordis_revision" \
   "@deepseek-ai/cordis@4.2.0-alpha.$cordis_revision" "@deepseek-ai/cosmokit@1.10.0-alpha.$cordis_revision" \
   "@deepseek-ai/schemastery@3.20.0-alpha.$cordis_revision"
@@ -25,4 +32,4 @@ console.log('Loaded', manifest.name, manifest.version, 'on DSH', getDshRuntimeVe
 JS
 cp -R node_modules/dsh-acp-bridge/{dist,client.js,package.json} .
 node ../../node_modules/typescript/bin/tsc --noEmit
-node --test --test-force-exit test/*.test.mjs
+DSH_HOST_CHECK=1 node --test --test-force-exit test/*.test.mjs

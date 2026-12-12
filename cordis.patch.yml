@@ -1,6 +1,3 @@
-# dsh-acp-bridge bundle patch: registers the unified Antigravity route and its
-# tool layer in any DSH profile that installs this bundle.
-# All traffic goes through the locally installed, unmodified `agy` binary.
 - insert:
     - id: acp-bridge
       name: dsh-acp-bridge
